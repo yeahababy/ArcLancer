@@ -742,7 +742,7 @@ function sm(geo, mat, parent, pos, scl, rot, shadow = true) {
   if (rot) m.rotation.set(rot[0], rot[1], rot[2]);
   m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m;
 }
-let KNIGHT, HEROINE;
+let KNIGHT, HERO_F, HERO_M, HAIR_LONG, HAIR_PARTED, EYE_URL;
 async function loadB64(mod) {
   const { default: b64 } = await import(mod);
   const str = atob(b64), bin = new Uint8Array(str.length);
@@ -751,7 +751,9 @@ async function loadB64(mod) {
 }
 try {
   // .glb files ship as base64 modules because the artifact host serves scripts but not .glb
-  [KNIGHT, HEROINE] = await Promise.all([loadB64('./assets/knight.glb.js'), loadB64('./assets/heroine.glb.js')]);
+  [KNIGHT, HERO_F, HERO_M, HAIR_LONG, HAIR_PARTED, { default: EYE_URL }] = await Promise.all([
+    loadB64('./assets/knight.glb.js'), loadB64('./assets/hero_f.glb.js'), loadB64('./assets/hero_m.glb.js'),
+    loadB64('./assets/hair_long.glb.js'), loadB64('./assets/hair_parted.glb.js'), import('./assets/eye.png.js')]);
 }
 catch (err) { const b = $('startBtn'); b.textContent = '캐릭터 파일을 불러오지 못했어요'; b.disabled = true; throw err; }
 const CLIP = {}; KNIGHT.animations.forEach(c => { CLIP[c.name] = c; });
@@ -1007,158 +1009,157 @@ class Trail {
 
 const matShaftP = matShaft.clone(); matShaftP.emissive = new THREE.Color(0, 0, 0);
 const matTipBase = matTip.color.clone();
-/* ---- the hero: no armor. A person in light field clothes, two body types (see README).
-   Clothes are painted onto the skinned body per vertex from its bone weights, so they bend with it;
-   only hair, belt, boot cuffs and scarf are separate rigid pieces. ---- */
-// white tee + blue jeans + sneakers for both
+/* ---- the hero: no armor. A person in a white tee, jeans and sneakers, two genders x three body types (see README).
+   Body, eyes and brows come from Quaternius Universal Base Characters; hair is one of its hairstyle meshes.
+   Clothes are separate skinned meshes made from the body surface (see makeGarment), so they bend with it. ---- */
 const HERO_PAL = {
-  skin: new THREE.Color(0xc8977a), top: new THREE.Color(0xd8d6d0), pants: new THREE.Color(0x2e4870),
-  boot: new THREE.Color(0x2a2a2e), glove: new THREE.Color(0xc8977a)
+  skin: new THREE.Color(0xc8977a), top: new THREE.Color(0xd8d6d0), pants: new THREE.Color(0x2e4870), boot: new THREE.Color(0x2a2a2e)
 };
-// which bones wear what (short tee sleeves cover the upper arm)
+// clothing cut lines in the bind (T) pose, as fractions of body height (y) and metres from the centre line (x):
+// tee from the waistline to the neckline with sleeves to mid upper arm, jeans from the waist to the ankle, sneakers below
 const HERO_STYLE = {
-  // athletic woman, long straight hair
-  f: { Head: 'skin', neck_01: 'skin', clavicle: 'top', spine: 'top', pelvis: 'pants', upperarm: ['top', 0.13, 'skin'], lowerarm: 'skin', hand: 'skin', thigh: 'pants', calf: 'pants', foot: 'boot', ball: 'boot', scale: 0.97 },
-  // average man, pomade (slicked back)
-  m: { Head: 'skin', neck_01: 'skin', clavicle: 'top', spine: 'top', pelvis: 'pants', upperarm: ['top', 0.15, 'skin'], lowerarm: 'skin', hand: 'skin', thigh: 'pants', calf: 'pants', foot: 'boot', ball: 'boot', scale: 1.0 }
+  f: { scale: 0.96, waist: 0.575, neck: 0.818, sleeve: 0.27, ankle: 0.052, neckHalf: 0.085 },
+  m: { scale: 1.0, waist: 0.565, neck: 0.818, sleeve: 0.3, ankle: 0.052, neckHalf: 0.095 }
 };
-function regionOf(style, name) {
-  if (name === 'scale') return 'skin';
-  if (style[name]) return style[name];
-  const base = name.replace(/_(l|r)$/, '').replace(/_0\d$/, '');
-  if (style[base]) return style[base];
-  if (/^spine/.test(name)) return style.spine;
-  return 'skin';
-}
-const _pc = new THREE.Color(), _pv = new V3();
-function paintBody(mesh, style) {
-  const g = mesh.geometry;
-  const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = si.count;
-  const col = new Float32Array(n * 3), bones = mesh.skeleton.bones, inv = mesh.skeleton.boneInverses;
-  // a region is a color name, or [nearColor, cutY, farColor]: split along the bone (e.g. a tee sleeve ending mid-arm)
-  const reg = bones.map(b => regionOf(style, b.name));
-  const colorAt = (bi, i) => {
-    const r = reg[bi];
-    if (typeof r === 'string') return HERO_PAL[r];
-    _pv.fromBufferAttribute(g.attributes.position, i).applyMatrix4(mesh.bindMatrix).applyMatrix4(inv[bi]);
-    return HERO_PAL[_pv.y < r[1] ? r[0] : r[2]];
-  };
+function bodyRegions(mesh, st) {
+  const P = mesh.geometry.attributes.position, n = P.count, v = new V3();
+  let y0 = 1e9, y1 = -1e9, cx = 0;
+  for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i).applyMatrix4(mesh.bindMatrix); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); cx += v.x; }
+  cx /= n; const H = y1 - y0, out = new Array(n);
   for (let i = 0; i < n; i++) {
-    // sharpened weights: crisp seams at cuffs and hems, still soft over a couple of vertices
-    let r = 0, gg = 0, b = 0, tot = 0;
-    for (let k = 0; k < 4; k++) {
-      const w = Math.pow(sw.getComponent(i, k), 4); if (!w) continue;
-      const c = colorAt(si.getComponent(i, k), i); r += c.r * w; gg += c.g * w; b += c.b * w; tot += w;
-    }
-    _pc.setRGB(r / tot, gg / tot, b / tot); _pc.toArray(col, i * 3);
+    v.fromBufferAttribute(P, i).applyMatrix4(mesh.bindMatrix);
+    const t = (v.y - y0) / H, ax = Math.abs(v.x - cx);
+    // the neckline dips a little at the front
+    const neck = st.neck - (v.z > 0 ? 0.012 : 0);
+    out[i] = t < st.ankle ? "boot" : t < st.waist ? "pants" : ax > st.sleeve ? "skin" : t > 0.87 ? "skin" : (ax < st.neckHalf && t > neck) ? "skin" : "top";
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return out;
+}
+function paintBody(mesh, st) {
+  const regions = bodyRegions(mesh, st), col = new Float32Array(regions.length * 3);
+  regions.forEach((r, i) => HERO_PAL[r].toArray(col, i * 3));
+  mesh.geometry.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  mesh.userData.regions = regions;
 }
 const matHero = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, envMapIntensity: 0.35, emissive: new THREE.Color(0, 0, 0) });
-const matHair = new THREE.MeshStandardMaterial({ color: 0x241a16, roughness: 0.55, metalness: 0.05, envMapIntensity: 0.5, side: THREE.DoubleSide });
-const matScarf = new THREE.MeshStandardMaterial({ color: 0x7a1d22, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
-const shell = (t0, t1, p0 = 0, p1 = Math.PI * 2) => new THREE.SphereGeometry(1, 24, 14, p0, p1, t0, t1 - t0);
-const FRONT = Math.PI / 2; // sphere phi that faces +Z (the face)
-// head extents in Head-bone space were measured from the meshes (f: x±.083 y-.011….240 z-.097….121; m: x±.087 y-.016….260 z-.123….110)
-// scalp: the head's own triangles above a hairline, pushed outward, so hair hugs the real skull shape.
-// hairline y rises from the nape (back, z<0) to the forehead (front); bob shells add volume on top of it.
-const HAIR = {
-  // long straight hair: smooth crown, side curtains framing the face, a long fall down the back (see dressHero)
-  f: { line: [0.03, 0.172], lift: 0.012, shells: [
-      [shell(1.05, 2.45, FRONT + 1.15, Math.PI * 2 - 2.3), [0, 0.108, 0.0], [0.11, 0.152, 0.134]]] },
-  // pomade: short sides, volume swept up and back on top
-  m: { line: [0.075, 0.19], lift: 0.006, shells: [] }
-};
-const matPomade = new THREE.MeshStandardMaterial({ color: 0x1c1512, roughness: 0.36, metalness: 0.08, envMapIntensity: 0.7 });
-const SWEEP = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2); // dome for the pompadour volume
-function scalpGeometry(rig, hair) {
-  const v = new V3(), C = new V3(0, 0.115, 0.005), pos = [];
-  rig.model.updateMatrixWorld(true);
-  const inv = rig.bones.Head.matrixWorld.clone().invert();
-  rig.model.traverse(o => {
-    if (!o.isSkinnedMesh || !o.geometry.index) return;
-    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bones = o.skeleton.bones, idx = g.index.array;
-    const cache = new Map();
-    const at = i => {
-      if (cache.has(i)) return cache.get(i);
-      let best = 0, bw = 0; for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > bw) { bw = w; best = si.getComponent(i, c); } }
-      let r = null;
-      if (bones[best] === rig.bones.Head) {
-        v.fromBufferAttribute(g.attributes.position, i); o.applyBoneTransform(i, v); v.applyMatrix4(o.matrixWorld).applyMatrix4(inv);
-        const t = clamp((v.z + 0.02) / 0.09, 0, 1), line = lerp(hair.line[0], hair.line[1], t * t * (3 - 2 * t));
-        if (v.y > line) r = v.clone().addScaledVector(v.clone().sub(C).normalize(), hair.lift);
-      }
-      cache.set(i, r); return r;
-    };
-    for (let k = 0; k < idx.length; k += 3) {
-      const a = at(idx[k]), b2 = at(idx[k + 1]), c = at(idx[k + 2]);
-      if (a && b2 && c) pos.push(a.x, a.y, a.z, b2.x, b2.y, b2.z, c.x, c.y, c.z);
-    }
-  });
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  // radial normals read as one smooth mass of hair instead of the scalp's facets
-  const nrm = new Float32Array(pos.length);
-  for (let i = 0; i < pos.length; i += 3) v.set(pos[i] - C.x, pos[i + 1] - C.y, pos[i + 2] - C.z).normalize().toArray(nrm, i);
-  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-  return geo;
+const matHair = new THREE.MeshStandardMaterial({ color: 0x2a1d17, roughness: 0.55, metalness: 0.04, envMapIntensity: 0.5, side: THREE.DoubleSide });
+const matPomade = new THREE.MeshStandardMaterial({ color: 0x17110e, roughness: 0.3, metalness: 0.08, envMapIntensity: 0.8, side: THREE.DoubleSide });
+const matBrow = new THREE.MeshStandardMaterial({ color: 0x241913, roughness: 0.8, metalness: 0 });
+const eyeTex = new THREE.TextureLoader().load(EYE_URL); eyeTex.flipY = false; eyeTex.colorSpace = THREE.SRGBColorSpace;
+const matEyeball = new THREE.MeshStandardMaterial({ map: eyeTex, roughness: 0.15, metalness: 0, envMapIntensity: 0.9 });
+// hairstyle meshes are skinned to the Head bone of the same skeleton: rebind one to a rig by bone name
+function attachHair(rig, src, mat) {
+  let hm = null, body = null;
+  src.scene.traverse(o => { if (o.isSkinnedMesh && !hm) hm = o; });
+  rig.model.traverse(o => { if (o.isSkinnedMesh && !body) body = o; });
+  src.scene.updateMatrixWorld(true);
+  const mesh = new THREE.SkinnedMesh(hm.geometry, mat);
+  mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+  body.parent.add(mesh);
+  mesh.bind(new THREE.Skeleton(hm.skeleton.bones.map(b => rig.bones[b.name]), hm.skeleton.boneInverses), hm.bindMatrix);
+  return mesh;
 }
-// front-surface depth of the face in Head space at (x, y), read from the bind-pose mesh,
-// so eyes and brows sit exactly on each body's face
-function faceSampler(rig) {
-  const pts = [], v = new V3(); rig.model.updateMatrixWorld(true);
-  const inv = rig.bones.Head.matrixWorld.clone().invert();
-  rig.model.traverse(o => {
-    if (!o.isSkinnedMesh) return;
-    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bones = o.skeleton.bones;
-    for (let i = 0; i < si.count; i++) {
-      let best = 0, bw = 0; for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > bw) { bw = w; best = si.getComponent(i, c); } }
-      if (bones[best] !== rig.bones.Head) continue;
-      v.fromBufferAttribute(g.attributes.position, i); o.applyBoneTransform(i, v);
-      v.applyMatrix4(o.matrixWorld).applyMatrix4(inv); pts.push(v.x, v.y, v.z);
-    }
-  });
-  return (x, y, r = 0.02) => { let z = -1; for (let i = 0; i < pts.length; i += 3) if (Math.abs(pts[i] - x) < r && Math.abs(pts[i + 1] - y) < r) z = Math.max(z, pts[i + 2]); return z; };
-}
-const matEyeH = new THREE.MeshStandardMaterial({ color: 0x1a120e, roughness: 0.3, metalness: 0, envMapIntensity: 0.6 });
 function dressHero(rig, kind) {
-  const b = rig.bones;
-  const hair = HAIR[kind], hm = kind === 'm' ? matPomade : matHair;
-  sm(scalpGeometry(rig, hair), hm, b.Head, [0, 0, 0]);
-  for (const [geo, pos, scl] of hair.shells) sm(geo, hm, b.Head, pos, scl);
-  if (kind === 'm') {
-    // pompadour: a raised front swept back, set slightly to one side of a side part
-    sm(SWEEP, matPomade, b.Head, [0.008, 0.222, 0.012], [0.072, 0.04, 0.085], [-0.3, 0, 0]);
-    sm(SWEEP, matPomade, b.Head, [0.004, 0.214, -0.045], [0.08, 0.035, 0.08], [0.25, 0, 0]);
-    sm(GEO.box, matSlit, b.Head, [-0.042, 0.236, 0.02], [0.004, 0.004, 0.11], [0, 0, 0.5], false); // part line
-  } else {
-    // long fall down the back, hung from the upper back so it doesn't swing through the body when the head nods
-    const fall = new THREE.Group(); fall.position.set(0, 0.26, -0.085); b.spine_03.add(fall);
-    const curtain = new THREE.CylinderGeometry(0.105, 0.12, 1, 14, 1, true, Math.PI - 1.15, 2.3);
-    sm(curtain, matHair, fall, [0, -0.17, 0.03], [1, 0.36, 1]);
-    rig.hairFall = fall;
+  // woman: long straight hair; man: side-parted hair worn glossy and combed back (pomade)
+  attachHair(rig, kind === "f" ? HAIR_LONG : HAIR_PARTED, kind === "f" ? matHair : matPomade);
+}
+/* garments: a copy of the body surface for one clothing region, pushed out along the normals and smoothed
+   (Taubin smoothing, which doesn't shrink), so a tee hangs over the torso instead of reading as body paint.
+   It keeps the body's skin weights, so it moves with every animation. */
+const matTee = new THREE.MeshStandardMaterial({ color: 0xdcdad4, roughness: 0.92, metalness: 0, envMapIntensity: 0.3, emissive: new THREE.Color(0, 0, 0) });
+const matJeans = new THREE.MeshStandardMaterial({ color: 0x2f4a73, roughness: 0.85, metalness: 0, envMapIntensity: 0.3, emissive: new THREE.Color(0, 0, 0) });
+const matShoe = new THREE.MeshStandardMaterial({ color: 0x26262b, roughness: 0.6, metalness: 0.05, envMapIntensity: 0.4, emissive: new THREE.Color(0, 0, 0) });
+// [region, material, distance off the skin (m), relaxation passes]: more passes = looser fabric
+const GARMENTS = [['top', matTee, 0.01, 160], ['pants', matJeans, 0.006, 40], ['boot', matShoe, 0.008, 12]];
+function makeGarment(body, region, regions, mat, inflate, iters) {
+  const g = body.geometry, P = g.attributes.position, N = g.attributes.normal, idx = g.index.array;
+  // weld UV-seam duplicates so smoothing sees one connected surface
+  const key = new Map(), weld = new Int32Array(P.count);
+  for (let i = 0; i < P.count; i++) {
+    const k = Math.round(P.getX(i) * 1e4) + ',' + Math.round(P.getY(i) * 1e4) + ',' + Math.round(P.getZ(i) * 1e4);
+    if (!key.has(k)) key.set(k, i); weld[i] = key.get(k);
   }
-  const fz = faceSampler(rig), eyeY = kind === 'f' ? 0.112 : 0.122;
-  [-1, 1].forEach(s => {
-    const x = 0.031 * s;
-    sm(SPH, matEyeH, b.Head, [x, eyeY, fz(x, eyeY) - 0.003], [0.009, 0.0055, 0.004], null, false);                          // eye
-    sm(GEO.box, matHair, b.Head, [x + 0.003 * s, eyeY + 0.021, fz(x, eyeY + 0.021) + 0.001], [0.026, 0.005, 0.006], [0, 0, -0.12 * s], false); // brow
-  });
-  sm(GEO.band, matLeather, b.pelvis, [0, 0.03, 0], [0.155, 0.04, 0.125], null, false);     // belt
-  sm(GEO.box, matTrimP, b.pelvis, [0, 0.03, 0.125], [0.04, 0.032, 0.012], null, false);     // buckle
+  // a triangle belongs to the garment if any corner is in the region, so neighbouring garments overlap a little
+  // (the tee hem lies over the jeans waistband instead of leaving a gap); the hem is every vertex that also touches a bare triangle
+  const tris = [], inG = new Uint8Array(P.count), bare = new Uint8Array(P.count), border = new Uint8Array(P.count);
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2], n = (regions[a] === region) + (regions[b] === region) + (regions[c] === region);
+    if (n > 0) { tris.push(a, b, c); inG[weld[a]] = inG[weld[b]] = inG[weld[c]] = 1; }
+    else bare[weld[a]] = bare[weld[b]] = bare[weld[c]] = 1;
+  }
+  for (let i = 0; i < P.count; i++) if (inG[i] && bare[i]) border[i] = 1;
+  if (!tris.length) return null;
+  const nb = new Map();
+  const link = (x, y) => { if (!nb.has(x)) nb.set(x, new Set()); nb.get(x).add(y); };
+  for (let t = 0; t < tris.length; t += 3) { const [a, b, c] = [weld[tris[t]], weld[tris[t + 1]], weld[tris[t + 2]]]; link(a, b); link(a, c); link(b, a); link(b, c); link(c, a); link(c, b); }
+  const ids = [...nb.keys()], pos = new Map(), base = new Map(), nrm = new Map();
+  for (const w of ids) {
+    base.set(w, new V3(P.getX(w), P.getY(w), P.getZ(w))); nrm.set(w, new V3(N.getX(w), N.getY(w), N.getZ(w)).normalize());
+    pos.set(w, base.get(w).clone().addScaledVector(nrm.get(w), inflate));
+  }
+  // hem vertices smooth only along the hem line (straightens the stair-stepped edge); others over all neighbors
+  const hemNb = new Map(); for (const w of ids) if (border[w]) hemNb.set(w, [...nb.get(w)].filter(o => border[o]));
+  const step = f => {
+    const next = new Map();
+    for (const w of ids) {
+      const list = border[w] ? hemNb.get(w) : nb.get(w), p = pos.get(w);
+      if (!list || !list.length) { next.set(w, p); continue; }
+      const avg = new V3(); let n = 0; for (const o of list) { avg.add(pos.get(o)); n++; }
+      const q = p.clone().lerp(avg.divideScalar(n), f);
+      // cloth never sinks into the body: keep at least the inflate distance out along the body normal,
+      // so smoothing bridges hollows (it drapes) instead of following every contour
+      const d = q.clone().sub(base.get(w)).dot(nrm.get(w));
+      if (d < inflate) q.addScaledVector(nrm.get(w), inflate - d);
+      next.set(w, q);
+    }
+    for (const [w, p] of next) pos.set(w, p);
+  };
+  // plain Laplacian passes: the outward clamp already stops shrinkage, so cloth relaxes toward a draped hull
+  for (let i = 0; i < iters; i++) step(0.6);
+  // build the garment: same vertices (so skin weights carry over), welded positions, smoothed normals
+  const used = [...new Set(tris)], remap = new Map(); used.forEach((v, i) => remap.set(v, i));
+  const geo = new THREE.BufferGeometry(), out = new Float32Array(used.length * 3);
+  used.forEach((v, i) => pos.get(weld[v]).toArray(out, i * 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+  const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+  const sI = new Uint16Array(used.length * 4), sW = new Float32Array(used.length * 4);
+  used.forEach((v, i) => { for (let k = 0; k < 4; k++) { sI[i * 4 + k] = si.getComponent(v, k); sW[i * 4 + k] = sw.getComponent(v, k); } });
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(sI, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sW, 4));
+  geo.setIndex(tris.map(v => remap.get(v)));
+  geo.computeVertexNormals();
+  const m = new THREE.SkinnedMesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+  body.parent.add(m); m.bind(body.skeleton, body.bindMatrix);
+  return m;
+}
+function dressGarments(rig, style) {
+  let body = null; rig.model.traverse(o => { if (o.isSkinnedMesh && o.material === matHero) body = o; });
+  if (!body || !body.geometry.index) return;
+  const regions = body.userData.regions || bodyRegions(body, style);
+  for (const [r, mat, inflate, iters] of GARMENTS) makeGarment(body, r, regions, mat, inflate, iters);
+}
+// each body file has three meshes: the body itself, eyes, and eyebrows
+function heroMaterial(mesh, style, shape) {
+  const n = mesh.material.name || "";
+  if (/Eyes/.test(n)) return matEyeball;
+  if (/^Eyebrows/.test(mesh.name)) return matBrow;
+  mesh.geometry = mesh.geometry.clone(); shapeBody(mesh, shape); paintBody(mesh, style);
+  return matHero;
 }
 /* ---- body types (the reference sheet: three women, three men) ----
    Each type thickens or slims the body mesh around each bone's own axis (bone-local Y runs along the limb / up the spine),
    so the skeleton and every animation stay untouched. Values are [width, depth] multipliers per bone group; h = height. */
 const BUILDS = {
   f: [
-    { name: '슬림', h: 0.99, shape: { upperarm: 0.78, lowerarm: 0.8, thigh: [0.8, 0.82], calf: 0.82, spine_03: [0.86, 0.84], spine_02: [0.84, 0.84], spine_01: [0.84, 0.86], pelvis: [0.88, 0.88], clavicle: 0.88, neck_01: 0.86 } },
-    { name: '보통', h: 0.97, shape: { thigh: [1.12, 1.08], pelvis: [1.12, 1.06], spine_03: [1.02, 1.08], spine_01: [1.04, 1.04], calf: 1.04, upperarm: 1.02 } },
-    { name: '운동형', h: 1.0, shape: { upperarm: 1.26, lowerarm: 1.15, thigh: [1.2, 1.16], calf: 1.2, spine_03: [1.15, 1.08], spine_02: [1.06, 1.02], spine_01: [0.98, 0.96], clavicle: 1.22, neck_01: 1.1, pelvis: [1.02, 1.0] } }
+    // the base female body is already athletic ("superhero" proportions), so the other two slim it down
+    { name: '슬림', h: 0.98, shape: { upperarm: 0.8, lowerarm: 0.84, thigh: [0.84, 0.86], calf: 0.86, spine_03: [0.88, 0.88], spine_02: [0.86, 0.86], spine_01: [0.86, 0.88], pelvis: [0.9, 0.9], clavicle: 0.9, neck_01: 0.88 } },
+    { name: '보통', h: 0.98, shape: { upperarm: 0.9, lowerarm: 0.92, thigh: [1.0, 1.0], calf: 0.96, spine_03: [0.94, 0.97], spine_02: [0.94, 0.95], spine_01: [0.98, 0.98], pelvis: [1.04, 1.02], clavicle: 0.94 } },
+    { name: '운동형', h: 1.0, shape: {} }
   ],
   m: [
-    { name: '마름', h: 1.0, shape: { upperarm: 0.66, lowerarm: 0.72, hand: 0.9, thigh: [0.68, 0.7], calf: 0.72, spine_03: [0.8, 0.7], spine_02: [0.78, 0.72], spine_01: [0.78, 0.78], pelvis: [0.84, 0.82], clavicle: 0.78, neck_01: 0.76 } },
-    { name: '보통', h: 1.0, shape: { upperarm: 0.9, lowerarm: 0.94, spine_03: [0.95, 0.92], clavicle: 0.94, thigh: 0.96 } },
-    { name: '근육형', h: 1.03, shape: { upperarm: 1.55, lowerarm: 1.35, hand: 1.12, thigh: [1.62, 1.52], calf: 1.45, spine_03: [1.32, 1.28], spine_02: [1.22, 1.16], spine_01: [1.06, 1.1], clavicle: 1.45, neck_01: 1.45, pelvis: [1.12, 1.06] } }
+    // the base male body is muscular: skinny and average slim it, the third bulks it further
+    { name: '마름', h: 0.99, shape: { upperarm: 0.68, lowerarm: 0.76, hand: 0.92, thigh: [0.72, 0.74], calf: 0.76, spine_03: [0.8, 0.74], spine_02: [0.8, 0.76], spine_01: [0.82, 0.82], pelvis: [0.86, 0.85], clavicle: 0.8, neck_01: 0.78 } },
+    { name: '보통', h: 1.0, shape: { upperarm: 0.82, lowerarm: 0.88, thigh: [0.88, 0.88], calf: 0.9, spine_03: [0.9, 0.87], spine_02: [0.9, 0.88], spine_01: [0.94, 0.94], clavicle: 0.88, neck_01: 0.88 } },
+    { name: '근육형', h: 1.02, shape: { upperarm: 1.18, lowerarm: 1.1, thigh: [1.14, 1.12], calf: 1.1, spine_03: [1.1, 1.1], spine_02: [1.06, 1.05], clavicle: 1.12, neck_01: 1.12 } }
   ]
 };
 function shapeFactor(shape, name) {
@@ -1195,7 +1196,8 @@ try {
 // the body alone (no spear): used for the player and for the body-type lineup
 function makeHeroRig(kind, build) {
   const st = HERO_STYLE[kind], B = BUILDS[kind][build];
-  const rig = new Rig(mesh => { mesh.geometry = mesh.geometry.clone(); shapeBody(mesh, B.shape); paintBody(mesh, st); return matHero; }, st.scale * B.h, kind === 'f' ? HEROINE : KNIGHT);
+  const rig = new Rig(mesh => heroMaterial(mesh, st, B.shape), st.scale * B.h, kind === 'f' ? HERO_F : HERO_M);
+  dressGarments(rig, st);
   dressHero(rig, kind);
   return rig;
 }

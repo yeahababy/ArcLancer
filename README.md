@@ -4,11 +4,20 @@
 
 ## 실행
 
-`index.html`은 three.js를 jsDelivr에서 불러오므로 인터넷 연결이 필요하다. 파일을 브라우저로 바로 열어도 되고, 로컬 서버로 띄워도 된다.
+`index.html`은 three.js를 jsDelivr에서 불러오므로 인터넷 연결이 필요하다. 캐릭터 파일(`assets/knight.glb`)을 fetch로 읽기 때문에 파일을 더블클릭으로 열면 안 되고, 로컬 서버로 띄워야 한다.
 
 ```
 npx serve .
 ```
+
+## 캐릭터와 동작
+
+- 몸과 동작: Quaternius **Universal Animation Library 1·2** (CC0 1.0, 출처 표기 의무 없음). 원본은 `assets/source/`(git 제외)에 두고, `tools/build-knight.mjs`가 필요한 동작 23개를 골라 `assets/knight.glb` 하나로 합친다. 1편 동작은 A_TPose 기준 월드 회전 차이로 2편 뼈대에 옮긴다.
+  ```
+  cd tools && npm install && node build-knight.mjs
+  ```
+- 그 위에 코드로 얹는 것: 뼈에 붙인 갑옷, 오른손 무기(팔뚝 방향을 따라감), 이동 방향으로 도는 다리와 조준 방향을 유지하는 상체, 뒤로 걸을 때 걸음 역재생.
+- 원본 받는 곳: https://opengameart.org/content/universal-animation-library , https://opengameart.org/content/universal-animation-library-2
 
 ## 조작
 

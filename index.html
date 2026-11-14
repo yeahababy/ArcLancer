@@ -22,6 +22,9 @@
 html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--f-body)}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
 .vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 45%,transparent 55%,rgba(0,0,0,.6) 100%)}
+.lb{position:fixed;left:0;right:0;height:0;background:#000;pointer-events:none;z-index:5;transition:height .35s cubic-bezier(.2,.8,.2,1)}
+.lb-top{top:0}.lb-bot{bottom:0}
+body.lbox .lb{height:12vh}
 #dim{position:fixed;inset:0;pointer-events:none;background:#020205;opacity:0}
 #hurt{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(100% 80% at 50% 50%,transparent 45%,rgba(255,40,20,.45) 100%);transition:opacity .35s}
 #hurt.on{opacity:1;transition:none}
@@ -42,6 +45,10 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font
 .tl .row span:last-child{color:var(--ink)}
 .tl .row.ultrow span:last-child{color:var(--violet)}
 
+#bossbar{left:50%;transform:translateX(-50%);bottom:calc(52px + env(safe-area-inset-bottom,0px));width:min(520px,calc(100vw - 32px));display:grid;gap:6px;text-align:center;color:#e8b4a8;letter-spacing:.24em}
+#bossbar .bar{height:10px}
+#bossbar .bar i{background:#d23a2a}
+@media (pointer:coarse){#bossbar{bottom:auto;top:calc(110px + env(safe-area-inset-top,0px))}}
 #combo{position:fixed;left:50%;top:calc(18% + env(safe-area-inset-top,0px));transform:translateX(-50%);pointer-events:none;text-align:center;opacity:0;transition:opacity .4s}
 #combo.on{opacity:1;transition:none}
 #combo b{display:block;font-family:var(--f-display);font-weight:800;font-size:64px;line-height:.9;color:var(--ember-hot);text-shadow:0 0 18px rgba(255,122,42,.7);font-variant-numeric:tabular-nums}
@@ -100,6 +107,7 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font
 <canvas id="c" tabindex="0" aria-label="게임 화면"></canvas>
 <div class="vignette"></div>
 <div id="dim"></div>
+<div class="lb lb-top"></div><div class="lb lb-bot"></div>
 <div id="hurt"></div>
 
 <div class="hud tl">
@@ -115,6 +123,7 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font
 </div>
 <button id="mute" type="button">소리 ON</button>
 <div id="combo"><b id="comboN">0</b><span>HIT</span></div>
+<div id="bossbar" class="hud" hidden><span>흑창 기사단장</span><div class="bar boss"><i id="bossHp"></i></div></div>
 <div id="banner"><b id="bannerT">WAVE 1</b><span id="bannerS"></span></div>
 <div class="hud keys" id="keys">
   <span><kbd>WASD</kbd>이동</span>
@@ -695,12 +704,12 @@ function mk(geo, mat, x, y, z, parent, shadow = true) {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m;
 }
 // spear model along +z; offset = z of the grip
-function makeSpear(offset) {
+function makeSpear(offset, tipMat = matTip) {
   const spear = new THREE.Group();
   mk(new THREE.CylinderGeometry(0.028, 0.028, 3.0, 8), matShaft, 0, 0, 0.6 - offset, spear).rotation.x = Math.PI / 2;
   mk(Bx(0.06, 0.06, 0.14), matDark, 0, 0, -0.92 - offset, spear);
   mk(new THREE.CylinderGeometry(0.065, 0.05, 0.16, 8), matDark, 0, 0, 2.06 - offset, spear).rotation.x = Math.PI / 2;
-  const tip = mk(new THREE.ConeGeometry(0.075, 0.52, 4), matTip, 0, 0, 2.39 - offset, spear, false); tip.rotation.x = Math.PI / 2;
+  const tip = mk(new THREE.ConeGeometry(0.075, 0.52, 4), tipMat, 0, 0, 2.39 - offset, spear, false); tip.rotation.x = Math.PI / 2;
   return { spear, tip };
 }
 /* humanoid rig helpers: tapered limbs + two-bone IK arms that grip the weapon */
@@ -759,49 +768,56 @@ function makeLeg(parent, m, x, hipY, thighL, shinL, r) {
 const _w1 = new V3(), _w2 = new V3(), _pole = new V3();
 function poleFor(root, side) { return _pole.set(side * 0.8, -1, -0.35).applyQuaternion(root.quaternion); }
 
-function buildPlayer() {
-  const m = { armor: matMetal, under: matDark };
-  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-  // pelvis + fauld plates
-  sm(Bx(0.3, 0.15, 0.2), matDark, body, [0, 0.98, 0]);
+/* spear-knight rig shared by the player and the rival lancers */
+function buildLancerRig(m, o = {}) {
+  const sc = o.scale || 1;
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); body.scale.setScalar(sc);
+  sm(Bx(0.3, 0.15, 0.2), m.under, body, [0, 0.98, 0]);
   [-1, 1].forEach(s => {
-    sm(Bx(0.14, 0.2, 0.03), matMetal, body, [0.08 * s, 0.9, 0.115], null, [-0.22, 0, 0.08 * s]);
-    sm(Bx(0.03, 0.2, 0.16), matMetal, body, [0.17 * s, 0.9, 0], null, [0, 0, 0.25 * s]);
+    sm(Bx(0.14, 0.2, 0.03), m.armor, body, [0.08 * s, 0.9, 0.115], null, [-0.22, 0, 0.08 * s]);
+    sm(Bx(0.03, 0.2, 0.16), m.armor, body, [0.17 * s, 0.9, 0], null, [0, 0, 0.25 * s]);
   });
-  sm(Bx(0.24, 0.2, 0.03), matDark, body, [0, 0.9, -0.115], null, [0.22, 0, 0]);
+  sm(Bx(0.24, 0.2, 0.03), m.under, body, [0, 0.9, -0.115], null, [0.22, 0, 0]);
   const torso = new THREE.Group(); torso.position.y = 1.06; body.add(torso);
-  sm(limbGeo(0.12, 0.13, 8), matDark, torso, [0, 0.1, 0], [1, 0.22, 0.75]);
-  sm(limbGeo(0.21, 0.15, 8), matMetal, torso, [0, 0.34, 0], [1, 0.32, 0.72]);
-  sm(Bx(0.04, 0.26, 0.05), matDark, torso, [0, 0.34, 0.125], null, [0.12, 0, 0]);
-  sm(Bx(0.05, 0.05, 0.02), matVisor, torso, [0.08, 0.4, 0.15], null, null, false);
-  sm(limbGeo(0.075, 0.1, 8), matDark, torso, [0, 0.53, 0], [1, 0.08, 1]);
+  sm(limbGeo(0.12, 0.13, 8), m.under, torso, [0, 0.1, 0], [1, 0.22, 0.75]);
+  sm(limbGeo(0.21, 0.15, 8), m.armor, torso, [0, 0.34, 0], [1, 0.32, 0.72]);
+  sm(Bx(0.04, 0.26, 0.05), m.under, torso, [0, 0.34, 0.125], null, [0.12, 0, 0]);
+  sm(Bx(0.05, 0.05, 0.02), m.visor, torso, [0.08, 0.4, 0.15], null, null, false);
+  sm(limbGeo(0.075, 0.1, 8), m.under, torso, [0, 0.53, 0], [1, 0.08, 1]);
   [-1, 1].forEach(s => {
-    sm(Bx(0.035, 0.36, 0.13), matDark, torso, [0.07 * s, 0.38, -0.17], null, [0.3, 0, 0.12 * s]);
-    sm(DOME, matMetal, torso, [0.25 * s, 0.47, 0], [0.13, 0.1, 0.14], [0, 0, -0.45 * s]);
-    sm(DOME, matDark, torso, [0.29 * s, 0.4, 0], [0.11, 0.08, 0.13], [0, 0, -0.85 * s]);
+    sm(Bx(0.035, 0.36, 0.13), m.under, torso, [0.07 * s, 0.38, -0.17], null, [0.3, 0, 0.12 * s]);
+    sm(DOME, m.armor, torso, [0.25 * s, 0.47, 0], [0.13, 0.1, 0.14], [0, 0, -0.45 * s]);
+    sm(DOME, m.under, torso, [0.29 * s, 0.4, 0], [0.11, 0.08, 0.13], [0, 0, -0.85 * s]);
   });
+  let cape = null;
+  if (o.cape) { cape = new THREE.Group(); cape.position.set(0, 0.5, -0.19); torso.add(cape); sm(Bx(0.44, 0.95, 0.02), o.cape, cape, [0, -0.47, 0]); }
   const shL = new THREE.Object3D(); shL.position.set(0.22, 0.44, 0); torso.add(shL);
   const shR = new THREE.Object3D(); shR.position.set(-0.22, 0.44, 0); torso.add(shR);
   const head = new THREE.Group(); head.position.y = 0.64; torso.add(head);
-  sm(SPH, matMetal, head, [0, 0, 0], [0.12, 0.145, 0.14]);
-  sm(Bx(0.17, 0.1, 0.07), matDark, head, [0, -0.035, 0.1]);
-  sm(Bx(0.16, 0.022, 0.02), matVisor, head, [0, 0.012, 0.133], null, null, false);
-  sm(Bx(0.024, 0.07, 0.26), matDark, head, [0, 0.14, -0.02]);
-  sm(Bx(0.02, 0.2, 0.02), matDark, head, [0.09, 0.14, -0.07], null, [-0.5, 0, 0]);
+  sm(SPH, m.armor, head, [0, 0, 0], [0.12, 0.145, 0.14]);
+  sm(Bx(0.17, 0.1, 0.07), m.under, head, [0, -0.035, 0.1]);
+  sm(Bx(0.16, 0.022, 0.02), m.visor, head, [0, 0.012, 0.133], null, null, false);
+  if (o.plume) sm(Bx(0.035, 0.13, 0.34), o.plume, head, [0, 0.17, -0.04]);
+  else sm(Bx(0.024, 0.07, 0.26), m.under, head, [0, 0.14, -0.02]);
+  sm(Bx(0.02, 0.2, 0.02), m.under, head, [0.09, 0.14, -0.07], null, [-0.5, 0, 0]);
   const hips = [], knees = [];
   [1, -1].forEach(s => { const L = makeLeg(body, m, 0.1 * s, 0.94, 0.44, 0.44, 0.068); hips.push(L.hip); knees.push(L.knee); });
   const pivot = new THREE.Group(); pivot.position.set(-0.16, 1.2, 0.22); body.add(pivot);
-  const { spear, tip } = makeSpear(0); pivot.add(spear);
+  const { spear, tip } = makeSpear(0, m.tip); pivot.add(spear);
   const gripR = new THREE.Object3D(); gripR.position.z = -0.06; spear.add(gripR);
   const gripL = new THREE.Object3D(); gripL.position.z = 0.32; spear.add(gripL);
   const restR = new THREE.Object3D(); restR.position.set(-0.27, 0.95, 0.1); body.add(restR);
   const restL = new THREE.Object3D(); restL.position.set(0.27, 0.95, 0.1); body.add(restL);
   const tipAnchor = new THREE.Object3D(); tipAnchor.position.z = 2.5; spear.add(tipAnchor);
-  const tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); tipLight.position.z = 2.35; spear.add(tipLight);
   const chest = new THREE.Object3D(); chest.position.set(0, 0.35, 0.3); torso.add(chest);
-  const armL = makeArm(m, 0.34, 0.33, 0.05), armR = makeArm(m, 0.34, 0.33, 0.05);
-  scene.add(root);
-  return { root, body, torso, head, hips, knees, pivot, spear, tip, tipAnchor, tipLight, chest, shL, shR, gripL, gripR, restL, restR, armL, armR };
+  const armL = makeArm(m, 0.34 * sc, 0.33 * sc, 0.05 * sc), armR = makeArm(m, 0.34 * sc, 0.33 * sc, 0.05 * sc);
+  return { root, body, torso, head, hips, knees, pivot, spear, tip, tipAnchor, chest, shL, shR, gripL, gripR, restL, restR, armL, armR, cape };
+}
+function buildPlayer() {
+  const r = buildLancerRig({ armor: matMetal, under: matDark, visor: matVisor, tip: matTip });
+  r.tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); r.tipLight.position.z = 2.35; r.spear.add(r.tipLight);
+  scene.add(r.root);
+  return r;
 }
 const PM = buildPlayer();
 
@@ -980,7 +996,7 @@ function damageEnemy(e, dmg, dir, power) {
   e.hp -= dmg; e.flash = 0.07; e.heat = Math.min(1.4, e.heat + 0.35 + power * 0.06);
   e.kv.addScaledVector(dir, power * (e.big ? 0.45 : 1));
   if (!e.big || power >= 9) {
-    if (e.state === 'windup') { e.state = 'walk'; e.cd = 0.8; e.ring.visible = false; }
+    if (e.state === 'windup') { e.state = 'walk'; e.cd = 0.8; e.ring.visible = false; if (e.line) e.line.visible = false; }
     e.stagger = Math.max(e.stagger, power >= 8 ? 0.45 : power >= 3 ? 0.25 : 0.12);
   }
   score += Math.round(dmg * (1 + hitCombo * 0.05));
@@ -998,7 +1014,15 @@ function killEnemy(e, dir) {
   scorchFX(e.pos.clone().addScaledVector(dir, -0.5), e.pos.clone().addScaledVector(dir, 1.6), 0.8, 2.5);
   Snd.shatter();
   shake = Math.min(1.1, shake + 0.2);
-  score += e.big ? 400 : 150;
+  score += e.type === 'boss' ? 2500 : e.type === 'lancer' ? 250 : e.big ? 400 : 150;
+  if (e.type === 'boss') {
+    hitstop = Math.max(hitstop, 0.3); Snd.boom();
+    flareFX(c, 3.2, 0.9, 0.05, new THREE.Color(5, 1.2, 0.5));
+    burst(c, null, 160, 14, 0.6, 4, 1.2);
+    chunksFX(c, 12, 1.2);
+    $('bannerT').textContent = '기사단장 격파'; $('bannerS').textContent = '+2,500';
+    const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  }
 }
 const _r = new V3();
 function attackCone(range, half, dmg, power, yaw = P.attackYaw, center = P.pos) {
@@ -1326,17 +1350,25 @@ function updateEnemies(dt) {
     e.t += dt; e.flash -= dt; e.stagger -= dt; e.cd -= dt; e.heat = Math.max(0, e.heat - dt * 0.75);
     const d = new V3().subVectors(P.pos, e.pos); d.y = 0; const dist = d.length();
     const tYaw = Math.atan2(d.x, d.z);
+    if (e.state === 'drop') {
+      const k = clamp(e.t / 0.24, 0, 1);
+      e.root.position.set(e.pos.x, 12 * (1 - k * k), e.pos.z);
+      e.facing = tYaw; e.root.rotation.y = e.facing;
+      if (k >= 1) { e.state = 'walk'; e.cd = 1.6; e.root.position.y = 0; bossLand(e); }
+      animAny(e); continue;
+    }
     if (e.state === 'rise') {
       const k = clamp(e.t / 0.9, 0, 1);
       e.root.position.set(e.pos.x, -2.4 * (1 - easeOut(k)), e.pos.z);
       e.facing = tYaw; e.root.rotation.y = e.facing;
       if (Math.random() < 0.6) emitSpark(e.pos.x + rand(-0.4, 0.4), 0.05, e.pos.z + rand(-0.4, 0.4), rand(-2, 2), rand(2, 5), rand(-2, 2), 0.5);
       if (k >= 1) e.state = 'walk';
-      animEnemy(e); continue;
+      animAny(e); continue;
     }
     e.pos.addScaledVector(e.kv, dt); e.kv.multiplyScalar(Math.exp(-7 * dt));
     e.moving = 0;
     if (P.state === 'dead') { /* idle */ }
+    else if (e.kind === 'lancer') lancerAI(e, dt, d, dist, tYaw);
     else if (e.state === 'walk') {
       if (e.stagger <= 0) {
         e.facing = angLerp(e.facing, tYaw, 1 - Math.exp(-6 * dt));
@@ -1365,7 +1397,7 @@ function updateEnemies(dt) {
     if (P.state !== 'dead' && dist < e.radius + 0.45 && dist > 0.001) { const push = e.radius + 0.45 - dist; e.pos.addScaledVector(d, -push / dist); }
     e.root.position.set(e.pos.x, 0, e.pos.z); e.root.rotation.y = e.facing;
     e.phase += dt * (e.moving ? 7 : 0);
-    animEnemy(e);
+    animAny(e);
   }
 }
 function animEnemy(e) {
@@ -1399,7 +1431,182 @@ function animEnemy(e) {
 }
 function disposeEnemy(e) {
   scene.remove(e.root); e.arms.forEach(a => a.list.forEach(p => scene.remove(p)));
-  e.mats.forEach(m => m.dispose()); e.ringMat.dispose();
+  e.mats.forEach(m => m.dispose()); e.ringMat.dispose(); (e.extra || []).forEach(m => m.dispose());
+}
+function animAny(e) { (e.kind === 'lancer' ? animLancer : animEnemy)(e); }
+function spawnEnemy(type, x, z) {
+  if (type === 'boss') return bossIntro(x, z);
+  return type === 'lancer' ? makeLancer(false, x, z) : makeEnemy(type, x, z);
+}
+
+/* rival spear knights: same rig as the player, red visor; boss adds cape + plume */
+const RED = new V3(2.6, 0.3, 0.12), RHOT = new V3(3.6, 1.4, 1.0), RFR = new V3(1.4, 0.15, 0.5);
+const lineGeo = new THREE.PlaneGeometry(0.55, 1); lineGeo.translate(0, 0.5, 0); lineGeo.rotateX(Math.PI / 2);
+function makeLancer(boss, x, z) {
+  const s = boss ? 1.22 : 1.05;
+  const armor = new THREE.MeshStandardMaterial({ color: boss ? 0x2c2527 : 0x373b43, emissive: new THREE.Color(0, 0, 0), roughness: 0.34, metalness: 0.8, envMapIntensity: 0.65 });
+  const under = new THREE.MeshStandardMaterial({ color: 0x131214, emissive: new THREE.Color(0, 0, 0), roughness: 0.6, metalness: 0.5, envMapIntensity: 0.4 });
+  const tipMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.35, 0.15), toneMapped: false });
+  const cloth = boss ? new THREE.MeshStandardMaterial({ color: 0x5c1015, roughness: 0.9, metalness: 0, side: THREE.DoubleSide }) : null;
+  const rig = buildLancerRig({ armor, under, visor: matEye, tip: tipMat }, { scale: s, cape: cloth, plume: cloth });
+  const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.35, 0.1), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const ring = new THREE.Mesh(ringGeo, ringMat); ring.position.y = 0.03; ring.visible = false; rig.root.add(ring);
+  const lineMat = ringMat.clone();
+  const line = new THREE.Mesh(lineGeo, lineMat); line.position.y = 0.03; line.visible = false; rig.root.add(line);
+  rig.root.position.set(x, -2.4, z); scene.add(rig.root);
+  const e = {
+    kind: 'lancer', boss, rig, root: rig.root, body: rig.body, mats: [armor, under], extra: [tipMat, lineMat].concat(cloth ? [cloth] : []),
+    arms: [rig.armL, rig.armR], legs: rig.hips, knees: rig.knees, ring, ringMat, line, lineMat, tipMat,
+    shL: rig.shL, shR: rig.shR, gripL: rig.gripL, gripR: rig.gripR, armL: rig.armL, armR: rig.armR,
+    type: boss ? 'boss' : 'lancer', big: boss, scale: s,
+    hp: boss ? 480 : 75, maxHp: boss ? 480 : 75, pos: new V3(x, 0, z), kv: new V3(), facing: 0, state: 'rise', t: 0, cd: rand(1.2, 2),
+    flash: 0, heat: 0, stagger: 0, phase: Math.random() * 6, moving: 0, strafe: Math.random() < 0.5 ? -1 : 1,
+    speed: boss ? 2.4 : 2.7, radius: boss ? 0.6 : 0.5, dmg: boss ? 22 : 14, windDur: 0.6, reach: boss ? 6.5 : 5.5,
+    attack: 'thrust', pose: { pz: 0, rx: 0.22, ry: 0.12, lean: 0 }
+  };
+  e.facing = Math.atan2(P.pos.x - x, P.pos.z - z);
+  enemies.push(e);
+  Snd.rise();
+  burst(new V3(x, 0.1, z), null, boss ? 60 : 30, 6, 0.6, 3, 0.8, 0.9);
+  smokeFX(new V3(x, 0.2, z), boss ? 8 : 4, 0.6, 1.6);
+  return e;
+}
+
+/* boss entrance: growing shadow -> 0.5s silence -> drop -> slow-mo landing with letterbox, cracks, shockwave, name */
+const shadowTex = cnv(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.92)'); gr.addColorStop(0.55, 'rgba(0,0,0,.7)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
+let introBusy = 0, slowmo = 0, letterbox = 0;
+function bossIntro(x, z) {
+  introBusy++;
+  const smat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0 });
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), smat); sh.position.set(x, 0.025, z); scene.add(sh);
+  const rmat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 0.25, 0.08), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const rg = new THREE.Mesh(ringGeo, rmat); rg.position.set(x, 0.03, z); scene.add(rg);
+  Snd.rise(); Snd.servo(0, 0.35, 1.5);
+  let t = 0, ducked = false, dropped = false;
+  addFX({
+    update(dt) {
+      t += dt; const k = clamp(t / 1.4, 0, 1);
+      sh.scale.setScalar(lerp(0.4, 3.4, easeOut(k))); smat.opacity = 0.2 + 0.75 * k;
+      rg.scale.setScalar(lerp(0.5, 2.0, k) + Math.sin(t * 18) * 0.05); rmat.opacity = k * (0.5 + 0.5 * Math.sin(t * 14));
+      if (Math.random() < k * 0.7) emitSpark(x + rand(-1, 1) * k * 1.5, 0.05, z + rand(-1, 1) * k * 1.5, rand(-1, 1), rand(1, 3), rand(-1, 1), 0.4, 0.6);
+      shake = Math.max(shake, 0.15 * k);
+      if (!ducked && t >= 0.95) { ducked = true; Snd.duck(0.5); }
+      if (!dropped && t >= 1.25) {
+        dropped = true;
+        const e = makeLancer(true, x, z);
+        e.state = 'drop'; e.t = 0; e.root.position.y = 12;
+      }
+      return t < 1.5;
+    },
+    dispose() { scene.remove(sh, rg); smat.dispose(); rmat.dispose(); introBusy--; }
+  });
+}
+function bossLand(e) {
+  const c = e.pos.clone();
+  slowmo = 0.7; letterbox = 2.4; hitstop = Math.max(hitstop, 0.06);
+  shake = 1.2; P.inv = Math.max(P.inv, 1.0);
+  Snd.boom(); Snd.shatter(); Snd.crackle(0, 0.4, 0.1);
+  // ground cracks radiating out
+  for (let i = 0; i < 11; i++) {
+    const a = i / 11 * Math.PI * 2 + rand(-0.2, 0.2), len = rand(2.2, 5.5);
+    scorchFX(c.clone().addScaledVector(fwd(a), 0.5), c.clone().addScaledVector(fwd(a + rand(-0.15, 0.15)), len), rand(0.14, 0.26), rand(5, 7));
+  }
+  scarArcFX(c, 0, 1.6, 0, Math.PI * 2, 0.2, 6);
+  arcFX({ pos: c.clone().setY(0.25), yaw: 0, mode: 'flat', r0: 0.6, r1: 1.3, a0: 0, a1: Math.PI * 2, sweep: 0.03, dur: 0.6, grow: 4.5, col: RED, hot: RHOT, fringe: RFR });
+  arcFX({ pos: c.clone().setY(0.1), yaw: 1, mode: 'flat', r0: 1.0, r1: 1.4, a0: 0, a1: Math.PI * 2, sweep: 0.03, dur: 0.9, grow: 6, col: DEEP, fringe: RFR, fade: 0.8 });
+  for (let i = 0; i < 24; i++) { const d = fwd(i / 24 * Math.PI * 2); burst(c.clone().addScaledVector(d, 0.8).setY(0.1), d, 3, 12, 0.3, 2, 0.8, 0.8); }
+  for (let i = 0; i < 10; i++) smokeFX(c.clone().addScaledVector(fwd(i / 10 * Math.PI * 2), 1.4).setY(0.3), 1, 0.4, 2.2, 0x4a4650);
+  flareFX(c.clone().setY(1.3), 1.3, 0.6, 0.04, new THREE.Color(5, 0.9, 0.4));
+  hitLightAt(c.clone().setY(1), 45);
+  // shockwave knocks the player back
+  const d = new V3().subVectors(P.pos, c).setY(0); const dist = d.length();
+  if (dist < 5 && dist > 0.01) P.kv.addScaledVector(d.divideScalar(dist), 9 * (1 - dist / 5));
+  $('bannerT').textContent = '흑창 기사단장'; $('bannerS').textContent = '찌르기 돌진과 회전 베기를 섞어 씁니다';
+  const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+}
+function lancerAI(e, dt, d, dist, tYaw) {
+  const f = fwd(e.facing);
+  if (e.state === 'walk') {
+    if (e.stagger > 0) return;
+    e.facing = angLerp(e.facing, tYaw, 1 - Math.exp(-7 * dt));
+    const nd = d.clone().divideScalar(dist || 1);
+    if (dist > 3.8) { e.pos.addScaledVector(nd, e.speed * dt); e.moving = 1; }
+    else {
+      e.pos.addScaledVector(new V3(nd.z, 0, -nd.x), e.strafe * e.speed * 0.45 * dt);
+      if (dist < 2.2) e.pos.addScaledVector(nd, -e.speed * 0.5 * dt);
+      e.moving = 0.6;
+    }
+    if (e.cd <= 0 && dist < e.reach + 0.5) {
+      const sweep = e.boss ? dist < 3.0 && Math.random() < 0.55 : dist < 2.4 && Math.random() < 0.3;
+      e.attack = sweep ? 'sweep' : 'thrust'; e.state = 'windup'; e.t = 0;
+      e.windDur = sweep ? (e.boss ? 0.6 : 0.7) : (e.boss ? 0.55 : 0.65);
+      if (sweep) e.ring.visible = true; else e.line.visible = true;
+      Snd.servo(0, 0.55, 0.8); Snd.crackle(0, 0.2, 0.03);
+    }
+  } else if (e.state === 'windup') {
+    const k = e.t / e.windDur;
+    if (k < 0.7) e.facing = angLerp(e.facing, tYaw, 1 - Math.exp(-9 * dt));
+    if (e.attack === 'thrust') { e.line.scale.set(1, 1, e.reach); e.lineMat.opacity = 0.2 + 0.8 * k; }
+    else { e.ring.scale.setScalar(lerp(0.8, 3.0, k)); e.ringMat.opacity = 0.3 + 0.7 * k; }
+    if (e.t >= e.windDur) {
+      e.state = 'strike'; e.t = 0; e.struck = false; e.line.visible = false; e.ring.visible = false;
+      if (e.attack === 'thrust') {
+        Snd.whoosh(0, 0.2, 700, 3600, 0.3); Snd.servo(0, 0.9, 1);
+        streakFX(e.pos.clone().setY(1.15 * e.scale), f, e.reach + 1.5, 0.4, 0.3, RED, RHOT);
+      } else {
+        Snd.whoosh(0, 0.28, 400, 2600, 0.32);
+        arcFX({ pos: e.pos.clone().setY(1.0), yaw: e.facing, mode: 'flat', r0: 1.0, r1: 3.0, a0: -0.3, a1: Math.PI * 2 + 0.2, sweep: 0.16, dur: 0.4, col: RED, hot: RHOT, fringe: RFR });
+      }
+    }
+  } else if (e.state === 'strike') {
+    if (e.attack === 'thrust') {
+      const dur = 0.18;
+      if (e.t < dur) {
+        e.pos.addScaledVector(f, (e.reach / dur) * dt);
+        if (Math.random() < 0.6) emitSpark(e.pos.x, 0.05, e.pos.z, -f.x * 4 + rand(-1, 1), rand(1, 3), -f.z * 4 + rand(-1, 1), 0.35, 0.8);
+      }
+      if (!e.struck && P.inv <= 0 && e.pos.distanceTo(P.pos) < 1.0 + e.radius) { e.struck = true; hurtPlayer(e.dmg, f.clone()); }
+      if (e.t >= dur) { e.state = 'recover'; e.t = 0; e.recDur = e.boss ? 0.45 : 0.6; }
+    } else {
+      if (!e.struck && e.t >= 0.08) { e.struck = true; if (dist < 3.2 && P.inv <= 0) hurtPlayer(e.dmg, d.clone().divideScalar(dist || 1)); }
+      if (e.t >= 0.35) { e.state = 'recover'; e.t = 0; e.recDur = e.boss ? 0.35 : 0.5; }
+    }
+  } else if (e.state === 'recover') {
+    if (e.t >= e.recDur) { e.state = 'walk'; e.cd = e.boss ? rand(0.7, 1.4) : rand(1.4, 2.4); e.strafe = Math.random() < 0.5 ? -1 : 1; }
+  }
+}
+function animLancer(e) {
+  const r = e.rig, ps = e.pose;
+  const sw = Math.sin(e.phase) * 0.55 * e.moving;
+  e.legs[0].rotation.x = sw; e.legs[1].rotation.x = -sw;
+  e.knees[0].rotation.x = Math.max(0, -Math.sin(e.phase)) * 0.8 * e.moving;
+  e.knees[1].rotation.x = Math.max(0, Math.sin(e.phase)) * 0.8 * e.moving;
+  const T = { pz: 0, rx: 0.22, ry: 0.12, lean: 0 };
+  const k = e.state === 'windup' ? clamp(e.t / e.windDur, 0, 1) : 0;
+  if (e.state === 'windup') { if (e.attack === 'thrust') { T.pz = -0.6; T.rx = 0.05; T.lean = -0.18; } else { T.ry = -1.9; T.pz = 0.25; T.lean = -0.1; } }
+  else if (e.state === 'strike') { if (e.attack === 'thrust') { T.pz = 1.0; T.rx = 0.02; T.lean = 0.4; } else { T.ry = lerp(-1.9, 1.9, clamp(e.t / 0.12, 0, 1)); T.pz = 0.3; T.lean = 0.2; } }
+  else if (e.state === 'recover') { T.pz = 0.5; T.rx = 0.45; T.lean = 0.2; }
+  if (e.stagger > 0) { T.lean = -0.45; T.rx = 0.5; }
+  const fast = e.state === 'strike' ? 0.6 : 0.25;
+  for (const key in T) ps[key] = lerp(ps[key], T[key], fast);
+  if (e.state === 'windup') ps.pz += rand(-0.02, 0.02) * k;
+  r.pivot.position.set(-0.16, 1.2, 0.22 + ps.pz); r.pivot.rotation.set(ps.rx, ps.ry, 0);
+  r.torso.rotation.y = clamp(-0.45 + ps.ry * 0.32, -1.0, 0.25);
+  r.body.rotation.x = ps.lean;
+  if (r.cape) r.cape.rotation.x = lerp(r.cape.rotation.x, 0.12 + e.moving * 0.35 + (e.state === 'strike' ? 0.7 : 0) + Math.max(0, ps.lean), 0.15);
+  e.tipMat.color.setRGB(2.4, 0.35, 0.15).multiplyScalar(1 + k * 1.5);
+  if (e.flash > 0) {
+    e.mats.forEach((m, i) => { m.emissive.setRGB(1, 0.8, 0.6); m.emissiveIntensity = i ? 1.2 : 2.6; });
+    r.body.scale.set(e.scale * 1.04, e.scale * 0.95, e.scale * 1.04);
+  } else {
+    const h = clamp(e.heat, 0, 1.4);
+    _hc.copy(HEAT_LO).lerp(HEAT_HI, clamp(h - 0.3, 0, 1));
+    e.mats.forEach((m, i) => { m.emissive.copy(_hc); m.emissiveIntensity = Math.min(h, 1.1) * 1.35 * (i ? 0.45 : 1) + 0.02; });
+    r.body.scale.setScalar(e.scale);
+  }
+  e.root.updateMatrixWorld(true);
+  solveArm(e.armL, e.shL.getWorldPosition(_w1), e.gripL.getWorldPosition(_w2), poleFor(e.root, 1));
+  solveArm(e.armR, e.shR.getWorldPosition(_w1), e.gripR.getWorldPosition(_w2), poleFor(e.root, -1));
 }
 function hurtPlayer(dmg, dir) {
   P.hp -= dmg; P.inv = 0.6; P.kv.addScaledVector(dir, 7);
@@ -1416,21 +1623,33 @@ function die() {
 }
 function updateWaves(dt) {
   if (!running) return;
-  for (let i = spawnQueue.length - 1; i >= 0; i--) { const q = spawnQueue[i]; q.t -= dt; if (q.t <= 0) { makeEnemy(q.type, q.x, q.z); spawnQueue.splice(i, 1); } }
-  if (enemies.length === 0 && spawnQueue.length === 0) {
+  for (let i = spawnQueue.length - 1; i >= 0; i--) { const q = spawnQueue[i]; q.t -= dt; if (q.t <= 0) { spawnEnemy(q.type, q.x, q.z); spawnQueue.splice(i, 1); } }
+  if (enemies.length === 0 && spawnQueue.length === 0 && !introBusy) {
     waveTimer -= dt;
     if (waveTimer <= 0) {
       if (wave > 0) P.hp = Math.min(100, P.hp + 15);
       wave++;
-      const n = Math.min(3 + wave * 2, 18), brutes = wave >= 3 ? Math.min(4, Math.floor((wave - 1) / 2)) : 0;
-      for (let i = 0; i < n; i++) {
+      const bossWave = wave % 3 === 0;
+      const n = Math.min(3 + wave * 2, 18) - (bossWave ? 4 : 0);
+      const brutes = wave >= 3 ? Math.min(4, Math.floor((wave - 1) / 2)) : 0;
+      const lancers = wave >= 2 ? Math.min(3, Math.floor(wave / 2)) : 0;
+      const place = () => {
         const a = Math.random() * Math.PI * 2, r = rand(8, 12);
         let x = P.pos.x + Math.sin(a) * r, z = P.pos.z + Math.cos(a) * r;
         const l = Math.hypot(x, z); if (l > 28) { x *= 28 / l; z *= 28 / l; }
-        spawnQueue.push({ t: 0.4 + i * 0.28, type: i < brutes ? 'brute' : 'husk', x, z });
+        return { x, z };
+      };
+      for (let i = 0; i < n; i++) {
+        const type = i < brutes ? 'brute' : i < brutes + lancers ? 'lancer' : 'husk';
+        spawnQueue.push({ t: 0.4 + i * 0.28, type, ...place() });
       }
+      if (bossWave) spawnQueue.push({ t: 1.6, type: 'boss', ...place() });
       $('bannerT').textContent = `WAVE ${wave}`;
-      $('bannerS').textContent = brutes ? `기갑병 ${n - brutes}기 · 중장형 ${brutes}기 접근` : `기갑병 ${n}기 접근`;
+      const parts = [`대검 기사 ${n - brutes - lancers}기`];
+      if (brutes) parts.push(`중장형 ${brutes}기`);
+      if (lancers) parts.push(`흑창 기사 ${lancers}기`);
+      if (bossWave) parts.push('기사단장');
+      $('bannerS').textContent = parts.join(' · ') + ' 접근';
       const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
       Snd.servo(0, 0.45, 1.5);
       waveTimer = 2.2;
@@ -1518,6 +1737,9 @@ function updateHUD(dt) {
   }
   $('ult').style.transform = `scaleX(${1 - P.ultCd / ULT_CD})`;
   $('chg').style.transform = `scaleX(${P.state === 'charge' ? P.charge : 0})`;
+  const boss = enemies.find(e => e.type === 'boss' && !e.dead && e.state !== 'rise');
+  $('bossbar').hidden = !boss;
+  if (boss) $('bossHp').style.transform = `scaleX(${Math.max(0, boss.hp / boss.maxHp)})`;
 }
 
 /* ---------------- game flow ---------------- */
@@ -1558,6 +1780,9 @@ function frame(now) {
   const rdt = Math.min(0.05, (now - last) / 1000); last = now; time += rdt;
   let dt = rdt;
   if (hitstop > 0) { hitstop -= rdt; dt = rdt * 0.04; }
+  else if (slowmo > 0) { slowmo -= rdt; dt = rdt * 0.25; }
+  if (letterbox > 0) letterbox -= rdt;
+  document.body.classList.toggle('lbox', letterbox > 0);
   updateAim();
   updatePlayer(dt);
   updateWheel(dt);
@@ -1573,5 +1798,5 @@ function frame(now) {
   composer.render();
 }
 requestAnimationFrame(frame);
-if (location.hash === '#test') window.__arc = { makeEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; } };
+if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; } };
 </script>

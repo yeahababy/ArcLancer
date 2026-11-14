@@ -170,8 +170,11 @@ body.lbox .lb{height:12vh}
       <div>최고 기록<b id="rBest">0</b></div>
     </div>
     <div class="hero-pick" role="group" aria-label="주인공 선택">
-      <button type="button" data-hero="f" aria-pressed="true"><b>여</b>날렵한 창술사</button>
-      <button type="button" data-hero="m" aria-pressed="false"><b>남</b>균형형 창술사</button>
+      <button type="button" data-hero="f" aria-pressed="true"><b>여</b>창술사</button>
+      <button type="button" data-hero="m" aria-pressed="false"><b>남</b>창술사</button>
+    </div>
+    <div class="hero-pick build-pick" role="group" aria-label="체형 선택">
+      <button type="button">슬림</button><button type="button">보통</button><button type="button">운동형</button>
     </div>
     <button class="btn" id="startBtn" type="button" disabled>출격</button>
   </div>
@@ -1029,7 +1032,7 @@ function regionOf(style, name) {
 }
 const _pc = new THREE.Color(), _pv = new V3();
 function paintBody(mesh, style) {
-  const g = mesh.geometry = mesh.geometry.clone();
+  const g = mesh.geometry;
   const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = si.count;
   const col = new Float32Array(n * 3), bones = mesh.skeleton.bones, inv = mesh.skeleton.boneInverses;
   // a region is a color name, or [nearColor, cutY, farColor]: split along the bone (e.g. a tee sleeve ending mid-arm)
@@ -1143,13 +1146,62 @@ function dressHero(rig, kind) {
   sm(GEO.band, matLeather, b.pelvis, [0, 0.03, 0], [0.155, 0.04, 0.125], null, false);     // belt
   sm(GEO.box, matTrimP, b.pelvis, [0, 0.03, 0.125], [0.04, 0.032, 0.012], null, false);     // buckle
 }
-let heroKind = 'f';
-try { heroKind = localStorage.getItem('arcLancerHero') === 'm' ? 'm' : 'f'; } catch (e) {}
+/* ---- body types (the reference sheet: three women, three men) ----
+   Each type thickens or slims the body mesh around each bone's own axis (bone-local Y runs along the limb / up the spine),
+   so the skeleton and every animation stay untouched. Values are [width, depth] multipliers per bone group; h = height. */
+const BUILDS = {
+  f: [
+    { name: '슬림', h: 0.99, shape: { upperarm: 0.78, lowerarm: 0.8, thigh: [0.8, 0.82], calf: 0.82, spine_03: [0.86, 0.84], spine_02: [0.84, 0.84], spine_01: [0.84, 0.86], pelvis: [0.88, 0.88], clavicle: 0.88, neck_01: 0.86 } },
+    { name: '보통', h: 0.97, shape: { thigh: [1.12, 1.08], pelvis: [1.12, 1.06], spine_03: [1.02, 1.08], spine_01: [1.04, 1.04], calf: 1.04, upperarm: 1.02 } },
+    { name: '운동형', h: 1.0, shape: { upperarm: 1.26, lowerarm: 1.15, thigh: [1.2, 1.16], calf: 1.2, spine_03: [1.15, 1.08], spine_02: [1.06, 1.02], spine_01: [0.98, 0.96], clavicle: 1.22, neck_01: 1.1, pelvis: [1.02, 1.0] } }
+  ],
+  m: [
+    { name: '마름', h: 1.0, shape: { upperarm: 0.66, lowerarm: 0.72, hand: 0.9, thigh: [0.68, 0.7], calf: 0.72, spine_03: [0.8, 0.7], spine_02: [0.78, 0.72], spine_01: [0.78, 0.78], pelvis: [0.84, 0.82], clavicle: 0.78, neck_01: 0.76 } },
+    { name: '보통', h: 1.0, shape: { upperarm: 0.9, lowerarm: 0.94, spine_03: [0.95, 0.92], clavicle: 0.94, thigh: 0.96 } },
+    { name: '근육형', h: 1.03, shape: { upperarm: 1.55, lowerarm: 1.35, hand: 1.12, thigh: [1.62, 1.52], calf: 1.45, spine_03: [1.32, 1.28], spine_02: [1.22, 1.16], spine_01: [1.06, 1.1], clavicle: 1.45, neck_01: 1.45, pelvis: [1.12, 1.06] } }
+  ]
+};
+function shapeFactor(shape, name) {
+  const base = name.replace(/_(l|r)$/, '');
+  const f = shape[name] ?? shape[base];
+  return f == null ? null : Array.isArray(f) ? f : [f, f];
+}
+const _bm = new THREE.Matrix4(), _bv = new V3(), _acc = new V3();
+function shapeBody(mesh, shape) {
+  const g = mesh.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+  const sk = mesh.skeleton, inv = sk.boneInverses;
+  const fac = sk.bones.map(b => shapeFactor(shape, b.name));
+  if (!fac.some(Boolean)) return;
+  const fwdM = inv.map(m => m.clone().invert()), bindInv = mesh.bindMatrixInverse;
+  for (let i = 0; i < pos.count; i++) {
+    const p0 = _bv.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix).clone();
+    _acc.set(0, 0, 0); let moved = false;
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(i, k); if (!w) continue;
+      const bi = si.getComponent(i, k), f = fac[bi];
+      const q = p0.clone();
+      if (f) { q.applyMatrix4(inv[bi]); q.x *= f[0]; q.z *= f[1]; q.applyMatrix4(fwdM[bi]); moved = true; }
+      _acc.addScaledVector(q, w);
+    }
+    if (moved) { _acc.applyMatrix4(bindInv); pos.setXYZ(i, _acc.x, _acc.y, _acc.z); }
+  }
+  pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
+}
+let heroKind = 'f', heroBuild = { f: 2, m: 1 };
+try {
+  heroKind = localStorage.getItem('arcLancerHero') === 'm' ? 'm' : 'f';
+  const b = JSON.parse(localStorage.getItem('arcLancerBuild') || 'null'); if (b && b.f != null && b.m != null) heroBuild = b;
+} catch (e) {}
+// the body alone (no spear): used for the player and for the body-type lineup
+function makeHeroRig(kind, build) {
+  const st = HERO_STYLE[kind], B = BUILDS[kind][build];
+  const rig = new Rig(mesh => { mesh.geometry = mesh.geometry.clone(); shapeBody(mesh, B.shape); paintBody(mesh, st); return matHero; }, st.scale * B.h, kind === 'f' ? HEROINE : KNIGHT);
+  dressHero(rig, kind);
+  return rig;
+}
 function buildPlayer(kind = heroKind, old = null) {
   if (old) { scene.remove(old.root); old.rig.mixer.stopAllAction(); }
-  const st = HERO_STYLE[kind];
-  const rig = new Rig(mesh => { paintBody(mesh, st); return matHero; }, st.scale, kind === 'f' ? HEROINE : KNIGHT);
-  dressHero(rig, kind);
+  const rig = makeHeroRig(kind, heroBuild[kind]);
   const w = addSpear(rig, matTip, matShaftP);
   const chest = new THREE.Object3D(); chest.position.set(0, 0.05, 0.25); rig.bones.spine_03.add(chest);
   const tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); tipLight.position.z = 2.35; w.spear.add(tipLight);
@@ -1157,10 +1209,18 @@ function buildPlayer(kind = heroKind, old = null) {
   return { kind, rig, root: rig.root, spear: w.hold, tip: w.tip, tipAnchor: w.tipAnchor, midAnchor: w.midAnchor, tipLight, chest, trail: old ? old.trail : new Trail() };
 }
 let PM = buildPlayer();
-function setHero(kind) {
-  heroKind = kind; try { localStorage.setItem('arcLancerHero', kind); } catch (e) {}
+function syncHeroUI() {
+  document.querySelectorAll('.hero-pick button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.hero === heroKind)));
+  document.querySelectorAll('.build-pick button').forEach((btn, i) => {
+    btn.textContent = BUILDS[heroKind][i].name;
+    btn.setAttribute('aria-pressed', String(i === heroBuild[heroKind]));
+  });
+}
+function setHero(kind, build = heroBuild[kind]) {
+  heroKind = kind; heroBuild[kind] = build;
+  try { localStorage.setItem('arcLancerHero', kind); localStorage.setItem('arcLancerBuild', JSON.stringify(heroBuild)); } catch (e) {}
   PM = buildPlayer(kind, PM);
-  document.querySelectorAll('.hero-pick button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.hero === kind)));
+  syncHeroUI();
 }
 
 /* enemies: dark armor that turns white-hot when struck, then cools */
@@ -2186,7 +2246,8 @@ function toggleMute() {
 }
 $('mute').addEventListener('click', toggleMute);
 document.querySelectorAll('.hero-pick button').forEach(btn => btn.addEventListener('click', () => setHero(btn.dataset.hero)));
-document.querySelectorAll('.hero-pick button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.hero === heroKind)));
+document.querySelectorAll('.build-pick button').forEach((btn, i) => btn.addEventListener('click', () => setHero(heroKind, i)));
+syncHeroUI();
 function showGameOver() {
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('ovEyebrow').textContent = '쓰러짐 · 전투 기록';
@@ -2222,5 +2283,10 @@ function frame(now) {
   composer.render();
 }
 requestAnimationFrame(frame);
-if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE, start: () => $('startBtn').click() };
+if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
+  // six bodies side by side in a relaxed stance: x positions are returned for framing
+  lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
+    const r = makeHeroRig(kind, i); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);
+    r.play('Idle', { from: 0.4 }); r.update(0.016); return x0 + i * gap;
+  }), start: () => $('startBtn').click() };
 </script>

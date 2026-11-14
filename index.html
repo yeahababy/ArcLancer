@@ -729,7 +729,13 @@ function sm(geo, mat, parent, pos, scl, rot, shadow = true) {
   m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m;
 }
 let KNIGHT;
-try { KNIGHT = await new GLTFLoader().loadAsync('assets/knight.glb'); }
+try {
+  // knight.glb ships as a base64 module because the artifact host serves scripts but not .glb
+  const { default: b64 } = await import('./assets/knight.glb.js');
+  const str = atob(b64), bin = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) bin[i] = str.charCodeAt(i);
+  KNIGHT = await new GLTFLoader().parseAsync(bin.buffer, '');
+}
 catch (err) { const b = $('startBtn'); b.textContent = '캐릭터 파일을 불러오지 못했어요'; b.disabled = true; throw err; }
 const CLIP = {}; KNIGHT.animations.forEach(c => { CLIP[c.name] = c; });
 $('startBtn').disabled = false;
@@ -766,8 +772,9 @@ class Rig {
       a.timeScale = speed; a.play(); return a;
     }
     a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); a.clampWhenFinished = true;
-    a.time = from; a.timeScale = speed; a.setEffectiveWeight(1); a.fadeIn(fade).play();
-    if (this.cur) this.cur.fadeOut(fade);
+    a.time = from; a.timeScale = speed; a.setEffectiveWeight(1);
+    if (this.cur) { a.fadeIn(fade); this.cur.fadeOut(fade); }
+    a.play();
     this.cur = a; this.curName = name; return a;
   }
   // play toward time t and freeze there (wind-ups, crouches)

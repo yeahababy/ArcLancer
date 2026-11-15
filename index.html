@@ -3059,7 +3059,7 @@ function animatePlayer(dt) {
   g.tipLight.intensity = 0.8 + glow * 6 + ch * 26 + (P.state === 'pierce' && P.t < 0.25 ? 40 : 0) + Math.random() * ch * 6;
   g.tipLight.color.set(0xff8040).lerp(_gn.copy(_gc).multiplyScalar(1 / Math.max(0.001, _gc.r, _gc.g, _gc.b)), glow);
   // the editor shows the person, not the weapon
-  g.spear.visible = g.armed && !ED.open;
+  g.spear.visible = g.armed && !ED.open && !P.spearOut; // spearOut: it's flying as the thrown wheel
   if (!g.spear.visible) g.tipLight.intensity = 0;
   g.tip.scale.setScalar(1 + ch * 0.7 + glow * 0.15);
   // i-frames after a hit: the body flickers pale

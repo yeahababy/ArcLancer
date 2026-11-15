@@ -45,10 +45,23 @@ body.lbox .lb{height:12vh}
 .tl .row span:last-child{color:var(--ink)}
 .tl .row.ultrow span:last-child{color:var(--violet)}
 
-#bossbar{left:50%;transform:translateX(-50%);bottom:calc(52px + env(safe-area-inset-bottom,0px));width:min(520px,calc(100vw - 32px));display:grid;gap:6px;text-align:center;color:#e8b4a8;letter-spacing:.24em}
-#bossbar .bar{height:10px}
-#bossbar .bar i{background:#d23a2a}
-@media (pointer:coarse){#bossbar{bottom:auto;top:calc(110px + env(safe-area-inset-top,0px))}}
+/* raid boss bar: top center, name + phase, three segments with a lagging damage chip */
+#bossbar{left:50%;transform:translateX(-50%);top:calc(18px + env(safe-area-inset-top,0px));width:min(560px,calc(100vw - 32px));display:grid;gap:6px;text-transform:none;letter-spacing:.04em}
+.bb-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.bb-head b{font-family:var(--f-display);font-weight:700;font-size:22px;line-height:1;color:var(--ink);letter-spacing:.06em}
+.bb-phase{font-family:var(--f-mono);font-size:11px;letter-spacing:.2em;color:var(--ember)}
+.bb-pct{font-family:var(--f-mono);font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+#bossbar .bar{height:12px;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%)}
+#bossbar .bar::after{display:none}
+#bossbar .bar i{background:#d23a2a;transition:none}
+#bossbar .bar i.chip{background:#f1dccb}
+#bossbar .bar s{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:var(--bg);z-index:2}
+#bossbar.p2 .bar i:not(.chip){background:#e2482a}
+#bossbar.p3 .bar i:not(.chip){background:linear-gradient(90deg,#c21f1a,#ff7a2a);animation:enrage .6s ease-in-out infinite alternate}
+#bossbar.p3 .bb-phase{color:#ff5a3a}
+@keyframes enrage{from{filter:brightness(1)}to{filter:brightness(1.45)}}
+#bossbar.flash .bb-head b{animation:pop .3s ease-out}
+@media (max-width:900px){#bossbar{top:calc(96px + env(safe-area-inset-top,0px))}}
 #combo{position:fixed;left:50%;top:calc(18% + env(safe-area-inset-top,0px));transform:translateX(-50%);pointer-events:none;text-align:center;opacity:0;transition:opacity .4s}
 #combo.on{opacity:1;transition:none}
 #combo b{display:block;font-family:var(--f-display);font-weight:800;font-size:64px;line-height:.9;color:var(--ember-hot);text-shadow:0 0 18px rgba(255,122,42,.7);font-variant-numeric:tabular-nums}
@@ -143,7 +156,8 @@ body.lbox .lb{height:12vh}
   <div class="bar thin ult"><i id="ult"></i></div>
 </div>
 <div class="hud tr">
-  <div class="stat"><span>Wave</span><b id="wave">0</b></div>
+  <div class="stat"><span>Phase</span><b id="wave">0</b></div>
+  <div class="stat"><span>Time</span><b id="rtime">0:00</b></div>
   <div class="stat"><span>Score</span><b id="score">0</b></div>
 </div>
 <button id="mute" type="button">소리 ON</button>
@@ -168,7 +182,10 @@ body.lbox .lb{height:12vh}
   </div>
 </div>
 <div id="combo"><b id="comboN">0</b><span>HIT</span></div>
-<div id="bossbar" class="hud" hidden><span>흑창 기사단장</span><div class="bar boss"><i id="bossHp"></i></div></div>
+<div id="bossbar" class="hud" hidden>
+  <div class="bb-head"><span class="bb-phase" id="bossPhase">PHASE 1</span><b id="bossName">흑창 기사단장</b><span class="bb-pct" id="bossPct">100%</span></div>
+  <div class="bar boss"><i class="chip" id="bossChip"></i><i id="bossHp"></i><s style="left:33.3%"></s><s style="left:66.6%"></s></div>
+</div>
 <div id="banner"><b id="bannerT">WAVE 1</b><span id="bannerS"></span></div>
 <div class="hud keys" id="keys">
   <span><kbd>WASD</kbd>이동</span>
@@ -193,9 +210,9 @@ body.lbox .lb{height:12vh}
 
 <div id="overlay">
   <div class="panel">
-    <div class="eyebrow" id="ovEyebrow">에너지 창 근접전 · 갑옷 없는 창술사</div>
+    <div class="eyebrow" id="ovEyebrow">보스 레이드 · 흑창 기사단장</div>
     <h1 id="ovTitle">ARC<br><em>LANCER</em></h1>
-    <p id="ovText">어두운 갑주 기사들은 창에 닿는 순간 하얗게 달아올랐다가 천천히 식습니다. 휩쓸고, 꿰뚫고, 창을 바퀴처럼 던져 갈아내세요.</p>
+    <p id="ovText">흑창 기사단장은 체력이 줄 때마다 모습을 바꿔 세 번의 페이즈로 싸웁니다. 붉은 표식을 읽고 대시로 피한 뒤, 틈이 보이면 창을 꽂으세요.</p>
     <dl class="ctl" id="ovCtl">
       <dt><kbd>좌클릭</kbd></dt><dd>가로 휩쓸기 3연격 · 바닥에 원호 흉터가 남음</dd>
       <dt><kbd>우클릭</kbd> 길게</dt><dd>플레어를 모았다가 일직선으로 길게 관통</dd>
@@ -205,7 +222,7 @@ body.lbox .lb{height:12vh}
       <dt><kbd>ESC</kbd></dt><dd>일시 정지 · 옵션 · 타이틀로 나가기</dd>
     </dl>
     <div class="result" id="ovResult" hidden>
-      <div>도달 웨이브<b id="rWave">0</b></div>
+      <div><span id="rWaveL">도달 페이즈</span><b id="rWave">0</b></div>
       <div>점수<b id="rScore">0</b></div>
       <div>최고 기록<b id="rBest">0</b></div>
     </div>
@@ -1341,6 +1358,8 @@ const matClothB = new THREE.MeshStandardMaterial({ color: 0x5c1015, roughness: 0
 const ringGeo = new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2);
 const HEAT_LO = new THREE.Color(1, 0.2, 0.03), HEAT_HI = new THREE.Color(1, 0.52, 0.2), _hc = new THREE.Color();
 const enemies = [];
+// out of reach: dead, still rising from the floor, dropping in, or mid-leap in the air
+const gone = e => e.dead || e.state === 'rise' || e.state === 'drop' || e.air;
 function applyHeat(e, extra = 0) {
   if (e.flash > 0) { e.mats.forEach((m, i) => { m.emissive.setRGB(1, 0.8, 0.6); m.emissiveIntensity = i ? 1.2 : 2.6; }); return; }
   const h = clamp(e.heat, 0, 1.4);
@@ -1474,6 +1493,10 @@ function onHit(n, power, sound = true) {
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('on', 'pop');
 }
 function damageEnemy(e, dmg, dir, power) {
+  if (e.invuln > 0) { // phase change: blows glance off
+    const c = e.pos.clone().addScaledVector(dir, -e.radius).setY(1.2 * e.scale);
+    burst(c, dir.clone().negate(), 6, 5, 0.8, 1, 0.3, 0.6); return;
+  }
   e.hp -= dmg; e.flash = 0.07; e.hitId = (e.hitId || 0) + 1; e.heat = Math.min(1.4, e.heat + 0.35 + power * 0.06);
   e.kv.addScaledVector(dir, power * (e.big ? 0.45 : 1));
   if (!e.big || power >= 9) {
@@ -1483,6 +1506,11 @@ function damageEnemy(e, dmg, dir, power) {
     if (e.state === 'recover') { e.state = 'walk'; e.cd = Math.max(e.cd, 0.8); }
   }
   score += Math.round(dmg * (1 + hitCombo * 0.05));
+  // the boss can't be burst past a phase: hp stops at the threshold and the next phase begins
+  if (e.type === 'boss' && e.phaseN < 3) {
+    const th = PHASE_AT[e.phaseN] * e.maxHp;
+    if (e.hp <= th) { e.hp = th; startPhase(e, e.phaseN + 1); return; }
+  }
   if (e.hp <= 0) killEnemy(e, dir);
 }
 function killEnemy(e, dir) {
@@ -1505,13 +1533,16 @@ function killEnemy(e, dir) {
     chunksFX(c, 12, 1.2);
     $('bannerT').textContent = '기사단장 격파'; $('bannerS').textContent = '+2,500';
     const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+    raid.clear = true; raid.clearT = 0; slowmo = 1.2;
+    // the boss's death takes its summoned knights with it
+    for (const o of enemies) if (o !== e && !o.dead) killEnemy(o, new V3().subVectors(o.pos, e.pos).setY(0).normalize());
   }
 }
 const _r = new V3();
 function attackCone(range, half, dmg, power, yaw = P.attackYaw, center = P.pos) {
   const f = fwd(yaw), hits = [];
   for (const e of enemies) {
-    if (e.dead || e.state === 'rise') continue;
+    if (gone(e)) continue;
     _r.subVectors(e.pos, center); _r.y = 0; const dist = _r.length();
     if (dist > range + e.radius) continue;
     if (dist > e.radius + 0.5) { const ang = Math.acos(clamp(_r.dot(f) / dist, -1, 1)); if (ang > half) continue; }
@@ -1529,7 +1560,7 @@ function attackCone(range, half, dmg, power, yaw = P.attackYaw, center = P.pos) 
 function attackLine(origin, dir, len, width, dmg, power) {
   const hits = [];
   for (const e of enemies) {
-    if (e.dead || e.state === 'rise') continue;
+    if (gone(e)) continue;
     _r.subVectors(e.pos, origin); _r.y = 0;
     const along = _r.dot(dir); if (along < -0.5 || along > len + e.radius) continue;
     const perp = Math.abs(_r.x * dir.z - _r.z * dir.x); if (perp > width + e.radius) continue;
@@ -1580,7 +1611,7 @@ function updateWheel(dt) {
   let speed = 0, target = null;
   if (W.phase === 'out') {
     speed = 13;
-    for (const e of enemies) if (!e.dead && e.state !== 'rise' && e.pos.distanceTo(W.pos) < e.radius + 1.2) { W.phase = 'grind'; W.t = 0; W.grindDur = 1.0; break; }
+    for (const e of enemies) if (!gone(e) && e.pos.distanceTo(W.pos) < e.radius + 1.2) { W.phase = 'grind'; W.t = 0; W.grindDur = 1.0; break; }
     if (W.phase === 'out' && W.t > 0.5) { W.phase = 'grind'; W.t = 0; W.grindDur = 0.3; }
   } else if (W.phase === 'grind') {
     speed = 1.4;
@@ -1600,7 +1631,7 @@ function updateWheel(dt) {
   if (W.tick <= 0) {
     W.tick = 0.1; let n = 0;
     for (const e of enemies) {
-      if (e.dead || e.state === 'rise') continue;
+      if (gone(e)) continue;
       if (e.pos.distanceTo(W.pos) < e.radius + 1.3) {
         const dir = W.dir.clone();
         const contact = e.pos.clone().addScaledVector(W.dir, -e.radius).setY(1.0 * e.scale);
@@ -1711,7 +1742,7 @@ if (isTouch) {
 const SPEED_MUL = { idle: 1, charge: 0.32, sweep1: 0.3, sweep2: 0.3, sweep3: 0.15, pierce: 0, thrust: 0.2, throw: 0.3, ult: 0, dash: 0, dead: 0 };
 function nearestEnemy(maxD) {
   let best = null, bd = maxD;
-  for (const e of enemies) { if (e.dead || e.state === 'rise') continue; const d = e.pos.distanceTo(P.pos); if (d < bd) { bd = d; best = e; } }
+  for (const e of enemies) { if (gone(e)) continue; const d = e.pos.distanceTo(P.pos); if (d < bd) { bd = d; best = e; } }
   return best;
 }
 let aimLock = null; // test hook: fixed aim yaw for posed captures
@@ -1967,6 +1998,8 @@ function updateEnemies(dt) {
     const e = enemies[i];
     if (e.dead) { enemies.splice(i, 1); continue; }
     e.t += dt; e.flash -= dt; e.stagger -= dt; e.cd -= dt; e.heat = Math.max(0, e.heat - dt * 0.75); e.landT = (e.landT || 0) - dt;
+    e.invuln = (e.invuln || 0) - dt;
+    if (e.boss) { e.rainCd -= dt; e.leapCd -= dt; }
     const d = new V3().subVectors(P.pos, e.pos); d.y = 0; const dist = d.length();
     const tYaw = Math.atan2(d.x, d.z);
     if (e.state === 'drop') {
@@ -1989,13 +2022,16 @@ function updateEnemies(dt) {
     if (P.state === 'dead') { /* idle */ }
     else if (e.kind === 'lancer') lancerAI(e, dt, d, dist, tYaw);
     else swordAI(e, dt, d, dist, tYaw);
-    for (const o of enemies) {
-      if (o === e || o.dead) continue;
-      const dx = e.pos.x - o.pos.x, dz = e.pos.z - o.pos.z, dd = Math.hypot(dx, dz), m = e.radius + o.radius;
-      if (dd < m && dd > 0.001) { const push = (m - dd) * 0.5; e.pos.x += dx / dd * push; e.pos.z += dz / dd * push; }
+    if (!e.air) {
+      for (const o of enemies) {
+        if (o === e || o.dead || o.air) continue;
+        const dx = e.pos.x - o.pos.x, dz = e.pos.z - o.pos.z, dd = Math.hypot(dx, dz), m = e.radius + o.radius;
+        if (dd < m && dd > 0.001) { const push = (m - dd) * 0.5; e.pos.x += dx / dd * push; e.pos.z += dz / dd * push; }
+      }
+      if (P.state !== 'dead' && dist < e.radius + 0.45 && dist > 0.001) { const push = e.radius + 0.45 - dist; e.pos.addScaledVector(d, -push / dist); }
     }
-    if (P.state !== 'dead' && dist < e.radius + 0.45 && dist > 0.001) { const push = e.radius + 0.45 - dist; e.pos.addScaledVector(d, -push / dist); }
-    e.root.position.set(e.pos.x, 0, e.pos.z); e.root.rotation.y = e.facing;
+    const AR = 26, al = Math.hypot(e.pos.x, e.pos.z); if (al > AR) { e.pos.x *= AR / al; e.pos.z *= AR / al; }
+    e.root.position.set(e.pos.x, e.y || 0, e.pos.z); e.root.rotation.y = e.facing;
     if (dt > 1e-4) { e.mv.subVectors(e.pos, e.prev).divideScalar(dt); e.mv.y = 0; }
     e.prev.copy(e.pos);
     animAny(e);
@@ -2056,7 +2092,7 @@ function makeLancer(boss, x, z) {
     kind: 'lancer', boss, rig, root: rig.root, mats: [armor, under, trim], extra: [tipMat, lineMat],
     ring, ringMat, line, lineMat, tipMat,
     type: boss ? 'boss' : 'lancer', big: boss, scale: s,
-    hp: boss ? 480 : 75, maxHp: boss ? 480 : 75, pos: new V3(x, 0, z), prev: new V3(x, 0, z), mv: new V3(), kv: new V3(), facing: 0, state: 'rise', t: 0, cd: rand(1.2, 2),
+    hp: boss ? BOSS_HP : 75, maxHp: boss ? BOSS_HP : 75, phaseN: 1, invuln: 0, rainCd: 0, leapCd: 2.5, combo: 1, y: 0, pos: new V3(x, 0, z), prev: new V3(x, 0, z), mv: new V3(), kv: new V3(), facing: 0, state: 'rise', t: 0, cd: rand(1.2, 2),
     flash: 0, heat: 0, stagger: 0, hitId: 0, landT: 0, phase: Math.random() * 6, moving: 0, strafe: Math.random() < 0.5 ? -1 : 1,
     speed: boss ? 2.4 : 2.7, radius: boss ? 0.6 : 0.5, dmg: boss ? 22 : 14, windDur: 0.6, reach: boss ? 6.5 : 5.5,
     attack: 'thrust'
@@ -2119,7 +2155,7 @@ function bossLand(e) {
   // shockwave knocks the player back
   const d = new V3().subVectors(P.pos, c).setY(0); const dist = d.length();
   if (dist < 5 && dist > 0.01) P.kv.addScaledVector(d.divideScalar(dist), 9 * (1 - dist / 5));
-  $('bannerT').textContent = '흑창 기사단장'; $('bannerS').textContent = '찌르기 돌진과 회전 베기를 섞어 씁니다';
+  $('bannerT').textContent = '흑창 기사단장'; $('bannerS').textContent = 'PHASE 1 · ' + PHASE_TXT[1];
   const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
 }
 function lancerAI(e, dt, d, dist, tYaw) {
@@ -2132,7 +2168,8 @@ function lancerAI(e, dt, d, dist, tYaw) {
     const engage = e.cd <= 0 && (e.boss || attackers < ATTACK_SLOTS);
     steer(e, dt, nd, dist, engage, e.boss ? 3.2 : 4.0);
     if (dist < 2.0 && !engage) e.pos.addScaledVector(nd, -e.speed * 0.6 * dt);
-    if (engage && dist < e.reach + 0.5) {
+    if (e.boss) { if (engage) bossPick(e, dist); }
+    else if (engage && dist < e.reach + 0.5) {
       const sweep = e.boss ? dist < 3.0 && Math.random() < 0.55 : dist < 2.4 && Math.random() < 0.3;
       e.attack = sweep ? 'sweep' : 'thrust'; e.state = 'windup'; e.t = 0; attackers++;
       e.windDur = (sweep ? (e.boss ? 0.6 : 0.7) : (e.boss ? 0.55 : 0.65)) * rand(0.85, 1.2);
@@ -2171,7 +2208,11 @@ function lancerAI(e, dt, d, dist, tYaw) {
         if (Math.random() < 0.6) emitSpark(e.pos.x, 0.05, e.pos.z, -f.x * 4 + rand(-1, 1), rand(1, 3), -f.z * 4 + rand(-1, 1), 0.35, 0.8);
       }
       if (!e.struck && P.inv <= 0 && e.pos.distanceTo(P.pos) < 1.0 + e.radius) { e.struck = true; hurtPlayer(e.dmg, f.clone()); }
-      if (e.t >= dur) { e.state = 'recover'; e.t = 0; e.recDur = e.boss ? 0.45 : 0.6; }
+      if (e.t >= dur) {
+        // phase 2+: the thrust chains into up to three lunges, re-aiming between each
+        if (e.combo > 1) { e.combo--; e.state = 'windup'; e.t = 0; e.windDur = 0.34; e.line.visible = true; Snd.servo(0, 0.7, 0.7); }
+        else { e.state = 'recover'; e.t = 0; e.recDur = e.boss ? 0.45 : 0.6; }
+      }
     } else {
       if (!e.struck && e.t >= 0.08) { e.struck = true; if (dist < 3.2 && P.inv <= 0) hurtPlayer(e.dmg, d.clone().divideScalar(dist || 1)); }
       if (e.t >= 0.35) { e.state = 'recover'; e.t = 0; e.recDur = e.boss ? 0.35 : 0.5; }
@@ -2179,11 +2220,166 @@ function lancerAI(e, dt, d, dist, tYaw) {
   } else if (e.state === 'recover') {
     e.vel.multiplyScalar(Math.exp(-6 * dt)); e.pos.addScaledVector(e.vel, dt);
     if (e.t >= e.recDur) {
-      e.state = 'walk'; e.cd = e.boss ? rand(0.7, 1.4) : rand(1.4, 2.4) * (e.style === 'cautious' ? 1.25 : 1);
+      e.state = 'walk'; e.cd = e.boss ? rand(0.7, 1.4) * [1, 1, 0.85, 0.62][e.phaseN] : rand(1.4, 2.4) * (e.style === 'cautious' ? 1.25 : 1);
       if (Math.random() < 0.5) e.orbit *= -1;
       if (Math.random() < (e.boss ? 0.3 : 0.45)) hopAway(e, nd, rand(-1, 1));
     }
+  } else if (e.state === 'roar') {
+    // phase change: stands its ground, invulnerable, then resumes
+    e.vel.multiplyScalar(Math.exp(-8 * dt));
+    e.facing = angLerp(e.facing, tYaw, 1 - Math.exp(-4 * dt));
+    if (e.t >= 1.6) { e.state = 'walk'; e.cd = 0.5; }
+  } else if (e.state === 'leap') bossLeap(e, dt, tYaw);
+  else if (e.state === 'cast') {
+    e.vel.multiplyScalar(Math.exp(-8 * dt));
+    if (!e.cast && e.t >= 0.55) { e.cast = true; spearRain(e); }
+    if (e.t >= 1.25) { e.state = 'recover'; e.t = 0; e.recDur = 0.35; }
   }
+}
+
+/* ---------------- raid boss: phases and patterns ----------------
+   Phase 1 (100–66%): thrust and spinning sweep.
+   Phase 2 (66–33%): adds the triple-lunge chain and a leap slam that tracks the player.
+   Phase 3 (33–0%): enraged — faster, calls two knights, and rains spears on marked circles. */
+const BOSS_HP = 1400;
+const PHASE_AT = [0, 0.66, 0.33];
+const PHASE_TXT = [, '찌르기 돌진과 회전 베기', '삼연 돌진 · 도약 내려찍기', '분노 · 창의 비가 쏟아집니다'];
+let raid = { clear: false, clearT: 0, time: 0, spawnT: 0, spawned: false, chip: 1 };
+function bossPick(e, dist) {
+  const n = e.phaseN; e.combo = 1; e.feint = false;
+  let atk;
+  if (n >= 3 && e.rainCd <= 0 && Math.random() < 0.45) atk = 'rain';
+  else if (n >= 2 && e.leapCd <= 0 && Math.random() < (dist > 4.5 ? 0.75 : 0.2)) atk = 'leap';
+  else if (dist > e.reach + 0.5) return; // out of spear reach: keep closing in
+  else if (dist < 3.0 && Math.random() < 0.5) atk = 'sweep';
+  else atk = 'thrust';
+  e.attack = atk; e.t = 0; attackers++;
+  if (atk === 'rain') { e.state = 'cast'; e.cast = false; e.rainCd = 8; Snd.servo(0, 0.4, 1.4); Snd.crackle(0, 0.5, 0.05); return; }
+  if (atk === 'leap') {
+    e.state = 'leap'; e.leapCd = n >= 3 ? 4.5 : 6.5; e.leapTo = P.pos.clone(); e.dropping = false;
+    telegraph({ getPos: () => e.leapTo, r: LEAP_R, dur: LEAP.up + LEAP.air + LEAP.drop });
+    Snd.servo(0, 0.35, 1.5); return;
+  }
+  e.state = 'windup';
+  if (atk === 'thrust' && n >= 2 && Math.random() < 0.55) e.combo = 3;
+  e.windDur = (atk === 'sweep' ? 0.6 : 0.55) * (n >= 3 ? 0.8 : 1) * rand(0.9, 1.1);
+  if (atk === 'sweep') e.ring.visible = true; else e.line.visible = true;
+  Snd.servo(0, 0.55, 0.8); Snd.crackle(0, 0.2, 0.03);
+}
+// leap slam: crouch, launch out of reach, the marked circle follows the player, locks, then the boss drops on it
+const LEAP = { up: 0.4, air: 1.25, drop: 0.22 }, LEAP_R = 2.8;
+function bossLeap(e, dt, tYaw) {
+  e.vel.set(0, 0, 0);
+  const lockAt = LEAP.up + LEAP.air - 0.35;
+  if (e.t < lockAt) e.leapTo.lerp(P.pos, 1 - Math.exp(-6 * dt));
+  if (e.t < LEAP.up) { e.facing = angLerp(e.facing, tYaw, 1 - Math.exp(-8 * dt)); return; }
+  if (e.t < LEAP.up + LEAP.air) {
+    if (!e.air) { e.air = true; Snd.whoosh(0, 0.3, 300, 1800, 0.3); smokeFX(e.pos.clone().setY(0.2), 4, 0.6, 1.2); burst(e.pos.clone().setY(0.1), null, 30, 8, 0.6, 4, 0.6); }
+    e.y = 11 * easeOut(clamp((e.t - LEAP.up) / 0.3, 0, 1));
+    return;
+  }
+  if (!e.dropping) { e.dropping = true; e.pos.copy(e.leapTo); e.prev.copy(e.pos); e.facing = tYaw; Snd.whoosh(0, 0.2, 1800, 300, 0.3); }
+  const k = clamp((e.t - LEAP.up - LEAP.air) / LEAP.drop, 0, 1);
+  e.y = 11 * (1 - k * k);
+  if (k >= 1) {
+    e.y = 0; e.air = false; e.landT = 0.75;
+    slam(e.pos.clone(), LEAP_R, 26);
+    e.state = 'recover'; e.t = 0; e.recDur = 0.9;
+  }
+}
+function slam(c, r, dmg) {
+  Snd.boom(); Snd.crackle(0, 0.3, 0.08);
+  shake = Math.min(1.2, shake + 0.8); hitstop = Math.max(hitstop, 0.05);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + rand(-0.2, 0.2); scorchFX(c.clone().addScaledVector(fwd(a), 0.4), c.clone().addScaledVector(fwd(a + rand(-0.15, 0.15)), rand(1.6, r + 0.8)), rand(0.12, 0.22), rand(3, 4.5)); }
+  arcFX({ pos: c.clone().setY(0.2), yaw: 0, mode: 'flat', r0: 0.5, r1: 1.1, a0: 0, a1: Math.PI * 2, sweep: 0.03, dur: 0.5, grow: r * 1.3, col: RED, hot: RHOT, fringe: RFR });
+  for (let i = 0; i < 18; i++) { const d = fwd(i / 18 * Math.PI * 2); burst(c.clone().addScaledVector(d, 0.6).setY(0.1), d, 3, 11, 0.3, 2, 0.7, 0.8); }
+  smokeFX(c.clone().setY(0.3), 6, 1.0, 1.8, 0x4a4650);
+  flareFX(c.clone().setY(1), 1.1, 0.4, 0.04, new THREE.Color(5, 0.9, 0.4));
+  hitLightAt(c.clone().setY(1), 50);
+  const d = new V3().subVectors(P.pos, c).setY(0), dist = d.length();
+  if (dist < r + 0.3 && P.inv <= 0 && !raid.clear) hurtPlayer(dmg, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing));
+}
+// spear rain: marked circles land on and around the player one after another
+function spearRain(e) {
+  Snd.boom(); flareFX(e.pos.clone().setY(2.2), 1.6, 0.5, 0.05, new THREE.Color(5, 0.8, 0.4));
+  for (let i = 0; i < 8; i++) {
+    telegraph({
+      pos: () => i === 0 ? P.pos.clone() : P.pos.clone().add(fwd(rand(0, Math.PI * 2)).multiplyScalar(rand(1.6, 5.2))),
+      r: 1.35, dur: 0.95, delay: i * 0.16,
+      onFire: c => {
+        beamFX(c);
+        const d = new V3().subVectors(P.pos, c).setY(0), dist = d.length();
+        if (dist < 1.6 && P.inv <= 0 && !raid.clear) hurtPlayer(14, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing));
+      }
+    });
+  }
+}
+const discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
+// ground warning: outline + a fill that grows to the rim as the hit approaches
+function telegraph({ pos, getPos, r, dur, delay = 0, onFire }) {
+  const g = new THREE.Group(); g.visible = false; g.scale.setScalar(r); scene.add(g);
+  const rimM = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.35, 0.1), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const fillM = rimM.clone();
+  const rim = new THREE.Mesh(ringGeo, rimM), fill = new THREE.Mesh(discGeo, fillM);
+  rim.position.y = 0.04; fill.position.y = 0.035; g.add(rim, fill);
+  let t = -delay, placed = false;
+  addFX({
+    update(dt) {
+      t += dt; if (t < 0) return true;
+      if (getPos) g.position.copy(getPos()).setY(0);
+      else if (!placed) { g.position.copy(typeof pos === 'function' ? pos() : pos).setY(0); placed = true; }
+      g.visible = true;
+      const k = clamp(t / dur, 0, 1);
+      rimM.opacity = 0.45 + 0.55 * k * (k > 0.8 ? 0.6 + 0.4 * Math.sin(t * 50) : 1);
+      fill.scale.setScalar(Math.max(0.001, k)); fillM.opacity = 0.12 + 0.28 * k;
+      if (t >= dur) { if (onFire) onFire(g.position.clone()); return false; }
+      return true;
+    },
+    dispose() { scene.remove(g); rimM.dispose(); fillM.dispose(); }
+  });
+}
+const beamGeo = new THREE.CylinderGeometry(0.16, 0.05, 16, 10, 1, true); beamGeo.translate(0, 8, 0);
+function beamFX(c) {
+  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.9, 0.35), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+  const b = new THREE.Mesh(beamGeo, m); b.position.copy(c).setY(0); scene.add(b);
+  flashFX(c.clone().setY(0.4), 2.2, new THREE.Color(6, 2, 0.8), 0.2);
+  burst(c.clone().setY(0.1), new V3(0, 1, 0), 26, 9, 0.9, 2, 0.6);
+  scarArcFX(c, rand(0, 6), 1.0, 0, Math.PI * 2, 0.12, 3);
+  hitLightAt(c.clone().setY(0.5), 40);
+  Snd.metal(0.7); Snd.crackle(0, 0.12, 0.06); shake = Math.min(1, shake + 0.18);
+  let t = 0;
+  addFX({ update(dt) { t += dt; const k = t / 0.28; m.opacity = 1 - k; b.scale.set(1 + k * 2, 1, 1 + k * 2); return t < 0.28; }, dispose() { scene.remove(b); m.dispose(); } });
+}
+function startPhase(e, n) {
+  e.phaseN = n; wave = n;
+  e.state = 'roar'; e.t = 0; e.invuln = 1.7; e.combo = 1; e.air = false; e.y = 0;
+  e.ring.visible = false; e.line.visible = false;
+  e.speed *= 1.15;
+  if (n >= 3) { e.react = 1.5; e.tipMat.color.setRGB(3.6, 0.5, 0.2); }
+  P.hp = Math.min(100, P.hp + 20); // a breather between phases
+  slowmo = 0.5; letterbox = 1.8; shake = 1.0; hitstop = Math.max(hitstop, 0.08);
+  Snd.duck(0.18); Snd.boom();
+  const c = e.pos.clone();
+  arcFX({ pos: c.clone().setY(1.0), yaw: 0, mode: 'flat', r0: 0.6, r1: 1.3, a0: 0, a1: Math.PI * 2, sweep: 0.03, dur: 0.7, grow: 5, col: RED, hot: RHOT, fringe: RFR });
+  flareFX(c.clone().setY(1.6), 2.2, 0.8, 0.06, new THREE.Color(5, 0.8, 0.35));
+  burst(c.clone().setY(1.2), null, 90, 12, 0.6, 3, 1);
+  const d = new V3().subVectors(P.pos, c).setY(0), dist = d.length();
+  if (dist < 6 && dist > 0.01) P.kv.addScaledVector(d.divideScalar(dist), 10 * (1 - dist / 6));
+  if (n === 3) for (const s of [-1, 1]) { const p = c.clone().add(new V3(s * 5, 0, rand(-2, 2))); spawnQueue.push({ t: 1.0, type: 'lancer', x: p.x, z: p.z }); }
+  $('bannerT').textContent = `PHASE ${n}`; $('bannerS').textContent = PHASE_TXT[n];
+  const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  const bb = $('bossbar'); bb.classList.remove('flash'); void bb.offsetWidth; bb.classList.add('flash');
+}
+function updateRaid(dt) {
+  for (let i = spawnQueue.length - 1; i >= 0; i--) { const q = spawnQueue[i]; q.t -= dt; if (q.t <= 0) { spawnEnemy(q.type, q.x, q.z); spawnQueue.splice(i, 1); } }
+  if (raid.clear) {
+    raid.clearT += dt;
+    if (raid.clearT > 2.2 && running) { running = false; showVictory(); }
+    return;
+  }
+  if (!running) return;
+  raid.time += dt;
+  if (!raid.spawned) { raid.spawnT -= dt; if (raid.spawnT <= 0) { raid.spawned = true; spawnEnemy('boss', 0, 7); } }
 }
 // rival lancer: crouch-coil (Dash) before the thrust, held SlashA before the spin, LeapLand for the boss drop
 function animLancer(e) {
@@ -2191,7 +2387,12 @@ function animLancer(e) {
   const hitNew = r.hitSeen !== e.hitId; r.hitSeen = e.hitId;
   const k = e.state === 'windup' ? clamp(e.t / e.windDur, 0, 1) : 0;
   if (e.state === 'drop') r.hold('LeapLand', 0, { loop: false, fade: 0.05 });
+  else if (e.state === 'leap') {
+    if (e.dropping) r.hold('LeapLand', 0, { loop: false, fade: 0.05 });
+    else r.play('LeapStart', { loop: false, speed: 1.2, fade: 0.08, restart: fresh });
+  }
   else if (e.landT > 0) r.play('LeapLand', { loop: false, speed: 1.1 });
+  else if (e.state === 'roar' || e.state === 'cast') r.play('Cast', { loop: false, speed: e.state === 'roar' ? 0.9 : 1.3, fade: 0.12, restart: fresh });
   else if (e.state === 'rise') r.play('CombatIdle');
   else if (e.state === 'windup') {
     if (e.attack === 'thrust') r.hold('Dash', 0.28, { loop: false, speed: 0.28 / (e.windDur * 0.6), fade: 0.1, restart: fresh });
@@ -2207,8 +2408,10 @@ function animLancer(e) {
   if (r.tabard) r.tabard.rotation.x = lerp(r.tabard.rotation.x, -sp * 0.35 - (e.state === 'strike' ? 0.3 : 0), 0.2);
   if (r.tabardBack) r.tabardBack.rotation.x = lerp(r.tabardBack.rotation.x, sp * 0.45, 0.2);
   if (r.cape) r.cape.rotation.x = lerp(r.cape.rotation.x, 0.12 + Math.min(1, e.mv.length() / 3) * 0.5 + (e.state === 'strike' ? 0.7 : 0), 0.15);
-  e.tipMat.color.setRGB(2.4, 0.35, 0.15).multiplyScalar(1 + k * 1.5);
-  applyHeat(e);
+  if (e.phaseN >= 3) e.tipMat.color.setRGB(3.6, 0.5, 0.2).multiplyScalar(1 + k * 1.5);
+  else e.tipMat.color.setRGB(2.4, 0.35, 0.15).multiplyScalar(1 + k * 1.5);
+  // enraged: the armor smoulders; a phase change flares it white-hot
+  applyHeat(e, e.state === 'roar' ? 0.8 : e.phaseN >= 3 ? 0.12 + 0.1 * Math.sin(time * 6) : 0);
 }
 function hurtPlayer(dmg, dir) {
   P.hp -= dmg; P.inv = 0.6; P.kv.addScaledVector(dir, 7); P.hurtT = 0.35; P.hurtId = (P.hurtId || 0) + 1;
@@ -2341,19 +2544,30 @@ let lastHud = '';
 function updateHUD(dt) {
   comboTimer -= dt;
   if (comboTimer <= 0 && hitCombo > 0) { hitCombo = 0; $('combo').classList.remove('on'); }
-  const s = `${Math.ceil(P.hp)}|${wave}|${score}|${Math.ceil(P.ultCd)}`;
+  const s = `${Math.ceil(P.hp)}|${wave}|${score}|${Math.ceil(P.ultCd)}|${Math.floor(raid.time)}`;
   if (s !== lastHud) {
     lastHud = s;
     $('hp').style.transform = `scaleX(${P.hp / 100})`; $('hpTxt').textContent = Math.ceil(P.hp);
-    $('wave').textContent = wave; $('score').textContent = score.toLocaleString('ko-KR');
+    $('wave').textContent = wave; $('score').textContent = score.toLocaleString('ko-KR'); $('rtime').textContent = fmtTime(raid.time);
     $('ultTxt').textContent = P.ultCd > 0 ? `${Math.ceil(P.ultCd)}초` : '준비';
   }
   $('ult').style.transform = `scaleX(${1 - P.ultCd / ULT_CD})`;
   $('chg').style.transform = `scaleX(${P.state === 'charge' ? P.charge : 0})`;
-  const boss = enemies.find(e => e.type === 'boss' && !e.dead && e.state !== 'rise');
-  $('bossbar').hidden = !boss;
-  if (boss) $('bossHp').style.transform = `scaleX(${Math.max(0, boss.hp / boss.maxHp)})`;
+  const boss = enemies.find(e => e.type === 'boss' && !e.dead && e.state !== 'drop');
+  const bb = $('bossbar'), show = !!boss || (raid.clear && raid.clearT < 2.5);
+  bb.hidden = !show;
+  if (show) {
+    const k = boss ? Math.max(0, boss.hp / boss.maxHp) : 0;
+    // the pale chip trails the red bar so a big hit reads as a chunk falling away
+    raid.chip = k > raid.chip ? k : lerp(raid.chip, k, 1 - Math.exp(-2.2 * dt));
+    $('bossHp').style.transform = `scaleX(${k})`; $('bossChip').style.transform = `scaleX(${raid.chip})`;
+    $('bossPct').textContent = Math.ceil(k * 100) + '%';
+    const n = boss ? boss.phaseN : 3;
+    $('bossPhase').textContent = `PHASE ${n}`;
+    bb.classList.toggle('p2', n === 2); bb.classList.toggle('p3', n >= 3);
+  }
 }
+const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /* ---------------- game flow ---------------- */
 function resetGame() {
@@ -2362,7 +2576,9 @@ function resetGame() {
   if (wheel) catchWheel();
   stopCharge();
   P.pos.set(0, 0, 0); P.kv.set(0, 0, 0); P.hp = 100; P.inv = 0; P.charge = 0; P.ultCd = 0; setState('idle');
-  wave = 0; waveTimer = 0.6; score = 0; hitCombo = 0; buffer = null; lastHud = ''; dimTarget = 0;
+  wave = 1; score = 0; hitCombo = 0; buffer = null; lastHud = ''; dimTarget = 0;
+  P.pos.set(0, 0, -4); P.facing = 0;
+  raid = { clear: false, clearT: 0, time: 0, spawnT: 0.9, spawned: false, chip: 1 };
   running = true;
 }
 // drop every live effect (incl. a pending boss drop) so a restart or quit starts clean
@@ -2392,7 +2608,7 @@ function showPausePage(p) {
   disarm();
   const opt = p === 'opt';
   $('pMain').hidden = opt; $('pOptPage').hidden = !opt;
-  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : `일시 정지 · WAVE ${wave}`;
+  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : `일시 정지 · PHASE ${wave}`;
   $('pTitle').textContent = opt ? 'OPTIONS' : 'PAUSED';
   (opt ? $('oSound') : $('pResume')).focus();
 }
@@ -2444,7 +2660,20 @@ syncOptUI();
 document.querySelectorAll('.hero-pick button[data-hero]').forEach(btn => btn.addEventListener('click', () => setHero(btn.dataset.hero)));
 document.querySelectorAll('.build-pick button').forEach((btn, i) => btn.addEventListener('click', () => setHero(heroKind, i)));
 syncHeroUI();
+function showVictory() {
+  if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
+  $('pauseBtn').hidden = true;
+  $('ovEyebrow').textContent = '보스 레이드 · 흑창 기사단장 격파';
+  $('ovTitle').innerHTML = 'RAID<br><em>CLEAR</em>';
+  $('ovText').textContent = '세 번의 페이즈를 모두 넘겼습니다. 더 빠른 시간, 더 높은 점수에 도전해 보세요.';
+  $('ovCtl').hidden = true; $('ovResult').hidden = false;
+  $('rWaveL').textContent = '클리어 시간'; $('rWave').textContent = fmtTime(raid.time);
+  $('rScore').textContent = score.toLocaleString('ko-KR'); $('rBest').textContent = best.toLocaleString('ko-KR');
+  $('startBtn').textContent = '다시 도전';
+  $('overlay').hidden = false;
+}
 function showGameOver() {
+  $('rWaveL').textContent = '도달 페이즈'; $('pauseBtn').hidden = true;
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('ovEyebrow').textContent = '쓰러짐 · 전투 기록';
   $('ovTitle').innerHTML = 'SYSTEM<br><em>DOWN</em>';
@@ -2455,10 +2684,11 @@ function showGameOver() {
   $('overlay').hidden = false;
 }
 
-let last = performance.now();
+let last = performance.now(), noRender = false;
 function frame(now) {
   requestAnimationFrame(frame);
-  const rdt = Math.min(0.05, (now - last) / 1000); last = now;
+  // clamp both ways: a rAF timestamp can predate `last`, and time must never run backwards
+  const rdt = clamp((now - last) / 1000, 0, 0.05); last = Math.max(last, now);
   if (paused) { composer.render(); return; }
   time += rdt;
   let dt = rdt;
@@ -2470,7 +2700,7 @@ function frame(now) {
   updatePlayer(dt);
   updateWheel(dt);
   updateEnemies(dt);
-  updateWaves(dt);
+  updateRaid(dt);
   if (P.state === 'dead' && deadTimer > 0) { deadTimer -= rdt; if (deadTimer <= 0) showGameOver(); }
   updateFX(dt);
   updateSparks(hitstop > 0 ? rdt * 0.15 : dt);
@@ -2478,7 +2708,7 @@ function frame(now) {
   updateCamera(rdt);
   hitLight.intensity *= Math.exp(-14 * rdt);
   updateHUD(rdt);
-  composer.render();
+  if (!noRender) composer.render();
 }
 requestAnimationFrame(frame);
 if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
@@ -2486,5 +2716,9 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig(kind, i); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);
     r.play('Idle', { from: 0.4 }); r.update(0.016); return x0 + i * gap;
-  }), start: () => $('startBtn').click() };
+  }), start: () => $('startBtn').click(),
+  // headless runs get no animation frames: advance the game by n fixed 60 fps steps
+  tick: n => { const was = noRender; noRender = true; for (let i = 0; i < n; i++) frame(last + 1000 / 60); noRender = was; },
+  setRender: on => { noRender = !on; },
+  get raid() { return raid; } };
 </script>

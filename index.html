@@ -117,6 +117,43 @@ body.lbox .lb{height:12vh}
 .hero-pick button:hover{border-color:var(--dim)}
 .hero-pick button[aria-pressed="true"]{border-color:var(--ember);color:var(--ink);background:rgba(255,122,42,.1)}
 .hero-pick button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+/* expedition map: rows of nodes joined by dashed paths, read top to bottom toward the bosses */
+#mapview{position:fixed;inset:0;z-index:15;display:grid;grid-template-rows:auto 1fr auto;background:radial-gradient(120% 90% at 50% 40%,rgba(20,23,31,.94),rgba(8,9,13,.98));padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(14px + env(safe-area-inset-bottom,0px))}
+.map-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;width:min(760px,100%);margin:0 auto}
+.map-top h2{margin:4px 0 0;font-family:var(--f-display);font-weight:800;font-size:clamp(34px,6vw,52px);line-height:.9;color:var(--ink)}
+.map-stats{display:flex;gap:20px;font-family:var(--f-mono);font-size:11px;letter-spacing:.12em;color:var(--dim);text-transform:uppercase}
+.map-stats div{display:grid;gap:2px;text-align:right}
+.map-stats b{font-family:var(--f-display);font-size:26px;line-height:1;color:var(--ink);letter-spacing:0;font-variant-numeric:tabular-nums}
+.map-wrap{overflow-y:auto;overflow-x:hidden;margin:12px 0;scrollbar-width:thin}
+.map-board{position:relative;width:min(640px,100%);margin:0 auto}
+#mapLines{position:absolute;inset:0;overflow:visible;pointer-events:none}
+#mapLines path{fill:none;stroke:rgba(236,230,218,.22);stroke-width:2;stroke-dasharray:3 6;stroke-linecap:round}
+#mapLines path.taken{stroke:var(--ember);stroke-dasharray:none;opacity:.85}
+#mapLines path.open{stroke:rgba(255,122,42,.55)}
+.mnode{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:#11141b;color:#8b909b;padding:0;cursor:default;transition:transform .15s,border-color .15s,color .15s}
+.mnode svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mnode .q{font-family:var(--f-display);font-weight:800;font-size:24px;line-height:1}
+.mnode.elite{color:#d98a6a}
+.mnode.boss{width:64px;height:64px;margin:-32px 0 0 -32px;color:#e8b4a8;border-color:#5a2a26}
+.mnode.boss svg{width:34px;height:34px}
+.mnode.locked{opacity:.38}
+.mnode.done{background:#1c1f27;color:#5d6270;opacity:.8}
+.mnode.cur{border-color:var(--ember);color:var(--ink);box-shadow:0 0 0 4px rgba(255,122,42,.18)}
+.mnode.avail{cursor:pointer;border-color:var(--ember);color:var(--ink);background:#1a140f;animation:avail 1.1s ease-in-out infinite alternate}
+.mnode.avail:hover,.mnode.avail:focus-visible{transform:scale(1.12);outline:none;box-shadow:0 0 0 3px var(--cyan)}
+@keyframes avail{from{box-shadow:0 0 0 0 rgba(255,122,42,.0)}to{box-shadow:0 0 18px 2px rgba(255,122,42,.45)}}
+.mlabel{position:absolute;transform:translate(-50%,0);margin-top:38px;font-family:var(--f-body);font-size:12px;color:#e8b4a8;white-space:nowrap;pointer-events:none}
+.map-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;width:min(760px,100%);margin:0 auto}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin:0;padding:0;list-style:none;font-size:12px;color:var(--dim)}
+.legend li{display:flex;align-items:center;gap:6px}
+.legend svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.legend .q{font-family:var(--f-display);font-weight:800;font-size:16px;width:16px;text-align:center}
+#mapQuit{padding:8px 14px;font-size:13px}
+#mapToast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:16;background:#14171f;border:1px solid var(--line);border-left:2px solid var(--ember);padding:10px 16px;font-size:14px;color:var(--ink);pointer-events:none;opacity:0;transition:opacity .25s}
+#mapToast.on{opacity:1}
+body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:none!important}
+@media (prefers-reduced-motion:reduce){.mnode.avail{animation:none;box-shadow:0 0 12px 1px rgba(255,122,42,.4)}}
+
 /* pause menu */
 #pauseBtn{position:fixed;pointer-events:auto;top:calc(100px + env(safe-area-inset-top,0px));right:calc(16px + env(safe-area-inset-right,0px));background:none;border:1px solid var(--line);color:var(--dim);font-family:var(--f-mono);font-size:10px;letter-spacing:.1em;padding:4px 8px;cursor:pointer}
 #pauseBtn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
@@ -156,7 +193,7 @@ body.lbox .lb{height:12vh}
   <div class="bar thin ult"><i id="ult"></i></div>
 </div>
 <div class="hud tr">
-  <div class="stat"><span>Phase</span><b id="wave">0</b></div>
+  <div class="stat"><span id="stageL">Phase</span><b id="wave">0</b></div>
   <div class="stat"><span>Time</span><b id="rtime">0:00</b></div>
   <div class="stat"><span>Score</span><b id="score">0</b></div>
 </div>
@@ -168,7 +205,7 @@ body.lbox .lb{height:12vh}
     <h2 id="pTitle">PAUSED</h2>
     <div class="plist" id="pMain">
       <button type="button" class="pitem" id="pResume">계속하기 <kbd>ESC</kbd></button>
-      <button type="button" class="pitem" id="pRestart" data-label="처음부터 다시">처음부터 다시</button>
+      <button type="button" class="pitem" id="pRestart" data-label="새 원정 시작">새 원정 시작</button>
       <button type="button" class="pitem" id="pOpt">옵션</button>
       <button type="button" class="pitem" id="pQuit" data-label="타이틀로 나가기">타이틀로 나가기</button>
     </div>
@@ -181,6 +218,22 @@ body.lbox .lb{height:12vh}
     </div>
   </div>
 </div>
+<div id="mapview" hidden role="region" aria-label="원정 지도">
+  <div class="map-top">
+    <div><div class="eyebrow" id="mapEyebrow">원정 · 갈림길</div><h2 id="mapTitle">길을 고르세요</h2></div>
+    <div class="map-stats">
+      <div>체력<b id="mapHp">100</b></div>
+      <div>층<b id="mapFloor">0</b></div>
+      <div>점수<b id="mapScore">0</b></div>
+    </div>
+  </div>
+  <div class="map-wrap" id="mapWrap"><div class="map-board" id="mapBoard"><svg id="mapLines" aria-hidden="true"></svg></div></div>
+  <div class="map-foot">
+    <ul class="legend" id="mapLegend"></ul>
+    <button type="button" class="pitem" id="mapQuit" data-label="원정 포기">원정 포기</button>
+  </div>
+</div>
+<div id="mapToast" role="status"></div>
 <div id="combo"><b id="comboN">0</b><span>HIT</span></div>
 <div id="bossbar" class="hud" hidden>
   <div class="bb-head"><span class="bb-phase" id="bossPhase">PHASE 1</span><b id="bossName">흑창 기사단장</b><span class="bb-pct" id="bossPct">100%</span></div>
@@ -210,9 +263,9 @@ body.lbox .lb{height:12vh}
 
 <div id="overlay">
   <div class="panel">
-    <div class="eyebrow" id="ovEyebrow">보스 레이드 · 흑창 기사단장</div>
+    <div class="eyebrow" id="ovEyebrow">원정 · 갈림길 보스 레이드</div>
     <h1 id="ovTitle">ARC<br><em>LANCER</em></h1>
-    <p id="ovText">흑창 기사단장은 체력이 줄 때마다 모습을 바꿔 세 번의 페이즈로 싸웁니다. 붉은 표식을 읽고 대시로 피한 뒤, 틈이 보이면 창을 꽂으세요.</p>
+    <p id="ovText">갈림길 지도에서 길을 골라 내려가고, 맨 아래의 보스를 쓰러뜨리세요. 보스는 세 번의 페이즈로 싸웁니다. 쓰러지면 원정은 새 지도의 첫 층부터 다시 시작됩니다.</p>
     <dl class="ctl" id="ovCtl">
       <dt><kbd>좌클릭</kbd></dt><dd>가로 휩쓸기 3연격 · 바닥에 원호 흉터가 남음</dd>
       <dt><kbd>우클릭</kbd> 길게</dt><dd>플레어를 모았다가 일직선으로 길게 관통</dd>
@@ -2370,17 +2423,182 @@ function startPhase(e, n) {
   const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   const bb = $('bossbar'); bb.classList.remove('flash'); void bb.offsetWidth; bb.classList.add('flash');
 }
+// one battle at a time: a map fight / elite clears when every knight is down, the boss node runs the raid
 function updateRaid(dt) {
   for (let i = spawnQueue.length - 1; i >= 0; i--) { const q = spawnQueue[i]; q.t -= dt; if (q.t <= 0) { spawnEnemy(q.type, q.x, q.z); spawnQueue.splice(i, 1); } }
   if (raid.clear) {
     raid.clearT += dt;
-    if (raid.clearT > 2.2 && running) { running = false; showVictory(); }
+    if (raid.clearT > (raid.mode === 'boss' ? 2.2 : 1.6) && running) { running = false; raid.mode === 'boss' ? showVictory() : battleWon(); }
     return;
   }
   if (!running) return;
   raid.time += dt;
-  if (!raid.spawned) { raid.spawnT -= dt; if (raid.spawnT <= 0) { raid.spawned = true; spawnEnemy('boss', 0, 7); } }
+  if (!raid.spawned) {
+    raid.spawnT -= dt;
+    if (raid.spawnT <= 0) { raid.spawned = true; raid.mode === 'boss' ? spawnEnemy('boss', 0, 7) : queueFight(raid.mode, raid.depth); }
+  } else if (raid.mode !== 'boss' && enemies.length === 0 && spawnQueue.length === 0 && P.state !== 'dead') {
+    raid.clear = true; raid.clearT = 0;
+    $('bannerT').textContent = '전투 승리'; $('bannerS').textContent = `체력 +${FIGHT_HEAL}`;
+    const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+    Snd.ready();
+  }
 }
+
+/* ---------------- expedition: branching map ----------------
+   Read top to bottom. Each row is a floor; paths only go to the row below (straight or one column over)
+   and never cross. The last row holds the boss nodes — which boss you face depends on the path taken.
+   Dying ends the run: the next one starts on a freshly drawn map. */
+const MAP_ROWS = 7, MAP_COLS = 6, MAP_PATHS = 5, ROW_H = 92, FIGHT_HEAL = 10;
+const BOSSES = [{ id: 'blacklance', name: '흑창 기사단장' }]; // more bosses plug in here
+const NODE = {
+  fight: { name: '전투', icon: '<svg viewBox="0 0 24 24"><path d="M5 19 19 5M14.5 5H19v4.5M19 19 5 5M9.5 5H5v4.5M3.5 15.5l5 5M15.5 20.5l5-5"/></svg>' },
+  elite: { name: '정예', icon: '<svg viewBox="0 0 24 24"><path d="M4 5l3.5 5h9L20 5M7 10v5.5a5 5 0 0 0 10 0V10M9.5 14.5h5M12 10v8"/></svg>' },
+  event: { name: '미지', icon: '<span class="q">?</span>' },
+  boss: { name: '보스', icon: '<svg viewBox="0 0 24 24"><path d="M5 9 7 3.5l3 3 2-4 2 4 3-3L19 9zM6 11h12v4.5a6 4.5 0 0 1-12 0zM10 20.5v-2M14 20.5v-2"/><circle cx="9.5" cy="14" r="1.2"/><circle cx="14.5" cy="14" r="1.2"/></svg>' }
+};
+let RUN = null;
+function genMap() {
+  const nodes = {}, key = (r, c) => r + '_' + c;
+  const get = (r, c) => nodes[key(r, c)] || (nodes[key(r, c)] = { id: key(r, c), r, c, next: new Set(), type: null, jx: rand(-0.18, 0.18), jy: rand(-10, 10) });
+  for (let p = 0; p < MAP_PATHS; p++) {
+    // the first two paths start at opposite sides so the map always spreads out
+    let c = p === 0 ? 0 + Math.floor(rand(0, 2)) : p === 1 ? MAP_COLS - 1 - Math.floor(rand(0, 2)) : Math.floor(rand(0, MAP_COLS));
+    get(0, c);
+    for (let r = 0; r < MAP_ROWS - 1; r++) {
+      const cand = [c - 1, c, c + 1].filter(x => x >= 0 && x < MAP_COLS);
+      let nc = cand[Math.floor(Math.random() * cand.length)];
+      // no crossing: a diagonal is refused if the mirror diagonal already exists
+      if (nc !== c && nodes[key(r, nc)] && nodes[key(r, nc)].next.has(key(r + 1, c))) nc = c;
+      get(r, c).next.add(key(r + 1, nc)); get(r + 1, nc);
+      c = nc;
+    }
+  }
+  // bosses: the last row's columns fan into up to three boss gates
+  const bossOf = c => Math.min(2, Math.floor(c / 2));
+  const bossNodes = {};
+  for (const n of Object.values(nodes)) if (n.r === MAP_ROWS - 1) {
+    const b = bossOf(n.c), id = 'B' + b;
+    bossNodes[id] = bossNodes[id] || { id, r: MAP_ROWS, c: b * 2 + 0.5, next: new Set(), type: 'boss', jx: 0, jy: 0, boss: BOSSES[b % BOSSES.length] };
+    n.next.add(id);
+  }
+  Object.assign(nodes, bossNodes);
+  // node types: first floor is always a fight; elites from floor 3; about a quarter are unknown (?) rooms
+  for (const n of Object.values(nodes)) {
+    if (n.type) continue;
+    if (n.r === 0) n.type = 'fight';
+    else { const x = Math.random(); n.type = n.r >= 2 && x < 0.2 ? 'elite' : x < 0.47 && n.r < MAP_ROWS - 1 ? 'event' : 'fight'; }
+  }
+  return nodes;
+}
+function newRun() {
+  RUN = { map: genMap(), cur: null, path: [], hp: 100 };
+  score = 0; raid = { mode: 'none', clear: false, clearT: 0, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
+}
+function availNodes() {
+  const m = RUN.map;
+  if (!RUN.cur) return Object.values(m).filter(n => n.r === 0);
+  return [...m[RUN.cur].next].map(id => m[id]);
+}
+function nodeXY(n, W) { return { x: ((n.c + 0.5 + n.jx) / MAP_COLS) * W, y: 44 + n.r * ROW_H + (n.type === 'boss' ? 26 : 0) + n.jy }; }
+function renderMap() {
+  const board = $('mapBoard'), svg = $('mapLines'), W = board.clientWidth || 600, H = 44 + MAP_ROWS * ROW_H + 80;
+  board.style.height = H + 'px';
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H);
+  board.querySelectorAll('.mnode,.mlabel').forEach(x => x.remove());
+  const avail = new Set(availNodes().map(n => n.id)), visited = new Set(RUN.path);
+  let lines = '';
+  for (const n of Object.values(RUN.map)) for (const id of n.next) {
+    const a = nodeXY(n, W), b = nodeXY(RUN.map[id], W);
+    const taken = visited.has(n.id) && visited.has(id) && RUN.path.indexOf(id) === RUN.path.indexOf(n.id) + 1;
+    const open = n.id === RUN.cur && avail.has(id);
+    // stop the dash short of each circle
+    const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy), ra = 26, rb = RUN.map[id].type === 'boss' ? 36 : 26;
+    lines += `<path class="${taken ? 'taken' : open ? 'open' : ''}" d="M${(a.x + dx / L * ra).toFixed(1)} ${(a.y + dy / L * ra).toFixed(1)}L${(b.x - dx / L * rb).toFixed(1)} ${(b.y - dy / L * rb).toFixed(1)}"/>`;
+  }
+  svg.innerHTML = lines;
+  for (const n of Object.values(RUN.map)) {
+    const { x, y } = nodeXY(n, W), t = NODE[n.type];
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = `mnode ${n.type}`; b.innerHTML = t.icon;
+    b.style.left = x + 'px'; b.style.top = y + 'px';
+    const label = n.type === 'boss' ? `보스 · ${n.boss.name}` : `${n.r + 1}층 · ${t.name}`;
+    b.setAttribute('aria-label', label); b.title = label;
+    if (avail.has(n.id)) { b.classList.add('avail'); b.addEventListener('click', () => enterNode(n)); }
+    else { b.disabled = true; b.classList.add(visited.has(n.id) ? 'done' : 'locked'); }
+    if (n.id === RUN.cur) b.classList.add('cur');
+    board.appendChild(b);
+    if (n.type === 'boss') { const l = document.createElement('div'); l.className = 'mlabel'; l.textContent = n.boss.name; l.style.left = x + 'px'; l.style.top = y + 'px'; board.appendChild(l); }
+  }
+  const floor = RUN.cur ? RUN.map[RUN.cur].r + 1 : 0;
+  $('mapHp').textContent = Math.ceil(RUN.hp); $('mapFloor').textContent = `${floor}/${MAP_ROWS + 1}`; $('mapScore').textContent = score.toLocaleString('ko-KR');
+  $('mapTitle').textContent = floor === 0 ? '길을 고르세요' : floor >= MAP_ROWS ? '보스가 기다립니다' : '다음 길을 고르세요';
+  // keep the choices in view
+  const first = board.querySelector('.mnode.avail');
+  if (first) { const wrap = $('mapWrap'); wrap.scrollTop = Math.max(0, parseFloat(first.style.top) - wrap.clientHeight * 0.4); }
+}
+function showMap(toast) {
+  running = false; paused = false;
+  $('overlay').hidden = true; $('pause').hidden = true; $('pauseBtn').hidden = true; $('bossbar').hidden = true;
+  clearArena();
+  $('mapview').hidden = false; document.body.classList.add('onmap');
+  renderMap();
+  if (toast) mapToast(toast);
+  const a = $('mapBoard').querySelector('.mnode.avail'); if (a) a.focus({ preventScroll: true });
+}
+let toastT = 0;
+function mapToast(msg) { const t = $('mapToast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2200); }
+function enterNode(n) {
+  RUN.cur = n.id; RUN.path.push(n.id);
+  if (n.type === 'event') { renderMap(); mapToast('조용한 방입니다. 아직 아무 일도 일어나지 않았어요.'); Snd.ready(); return; }
+  $('mapview').hidden = true; document.body.classList.remove('onmap');
+  startBattle(n);
+}
+function clearArena() {
+  for (const e of enemies) disposeEnemy(e);
+  enemies.length = 0; spawnQueue = [];
+  if (wheel) catchWheel();
+  stopCharge(); clearFX();
+  hitCombo = 0; buffer = null; lastHud = ''; dimTarget = 0; $('combo').classList.remove('on');
+}
+function startBattle(n) {
+  clearArena();
+  P.pos.set(0, 0, n.type === 'boss' ? -4 : 0); P.kv.set(0, 0, 0); P.hp = RUN.hp; P.inv = 0; P.charge = 0; P.ultCd = 0; P.facing = 0; setState('idle');
+  Object.assign(raid, { mode: n.type, clear: false, clearT: 0, spawnT: n.type === 'boss' ? 0.9 : 0.5, spawned: false, chip: 1, depth: n.r, boss: n.boss });
+  wave = n.type === 'boss' ? 1 : n.r + 1;
+  $('stageL').textContent = n.type === 'boss' ? 'Phase' : 'Floor';
+  $('pauseBtn').hidden = false;
+  running = true; canvas.focus();
+}
+// a map fight: a pack of knights scaled by floor depth; elites bring lancers and heavies
+function queueFight(kind, d) {
+  const elite = kind === 'elite';
+  const husks = elite ? 2 : 3 + d, brutes = elite ? 2 : d >= 3 ? 1 + (d >= 5 ? 1 : 0) : 0, lancers = elite ? 2 + (d >= 5 ? 1 : 0) : d >= 2 ? 1 : 0;
+  const list = [...Array(brutes).fill('brute'), ...Array(lancers).fill('lancer'), ...Array(husks).fill('husk')];
+  list.forEach((type, i) => {
+    const a = rand(0, Math.PI * 2), r = rand(7, 10);
+    spawnQueue.push({ t: 0.2 + i * 0.3, type, x: Math.sin(a) * r, z: Math.cos(a) * r });
+  });
+  $('bannerT').textContent = `${d + 1}층 · ${elite ? '정예' : '전투'}`;
+  const parts = [`대검 기사 ${husks}`];
+  if (brutes) parts.push(`중장형 ${brutes}`);
+  if (lancers) parts.push(`흑창 기사 ${lancers}`);
+  $('bannerS').textContent = parts.join(' · ');
+  const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  Snd.servo(0, 0.45, 1.5);
+}
+function battleWon() {
+  RUN.hp = Math.min(100, P.hp + FIGHT_HEAL);
+  showMap(`${RUN.map[RUN.cur].r + 1}층 돌파 · 체력 ${Math.ceil(RUN.hp)}`);
+}
+function startRun() { newRun(); showMap(); }
+$('mapQuit').addEventListener('click', e => {
+  const b = e.currentTarget;
+  if (b.classList.contains('armed')) { b.classList.remove('armed'); b.textContent = b.dataset.label; $('mapview').hidden = true; toTitle(); return; }
+  b.classList.add('armed'); b.innerHTML = `${b.dataset.label} <small>한 번 더</small>`;
+  setTimeout(() => { b.classList.remove('armed'); b.textContent = b.dataset.label; }, 2500);
+});
+addEventListener('resize', () => { if (!$('mapview').hidden) renderMap(); });
+$('mapLegend').innerHTML = ['fight', 'elite', 'event', 'boss'].map(k => `<li>${NODE[k].icon}${NODE[k].name}</li>`).join('');
 // rival lancer: crouch-coil (Dash) before the thrust, held SlashA before the spin, LeapLand for the boss drop
 function animLancer(e) {
   const r = e.rig, fresh = r.lastState !== e.state; r.lastState = e.state;
@@ -2554,7 +2772,7 @@ function updateHUD(dt) {
   $('ult').style.transform = `scaleX(${1 - P.ultCd / ULT_CD})`;
   $('chg').style.transform = `scaleX(${P.state === 'charge' ? P.charge : 0})`;
   const boss = enemies.find(e => e.type === 'boss' && !e.dead && e.state !== 'drop');
-  const bb = $('bossbar'), show = !!boss || (raid.clear && raid.clearT < 2.5);
+  const bb = $('bossbar'), show = !!boss || (raid.mode === 'boss' && raid.clear && raid.clearT < 2.5);
   bb.hidden = !show;
   if (show) {
     const k = boss ? Math.max(0, boss.hp / boss.maxHp) : 0;
@@ -2570,23 +2788,13 @@ function updateHUD(dt) {
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /* ---------------- game flow ---------------- */
-function resetGame() {
-  for (const e of enemies) disposeEnemy(e);
-  enemies.length = 0; spawnQueue = [];
-  if (wheel) catchWheel();
-  stopCharge();
-  P.pos.set(0, 0, 0); P.kv.set(0, 0, 0); P.hp = 100; P.inv = 0; P.charge = 0; P.ultCd = 0; setState('idle');
-  wave = 1; score = 0; hitCombo = 0; buffer = null; lastHud = ''; dimTarget = 0;
-  P.pos.set(0, 0, -4); P.facing = 0;
-  raid = { clear: false, clearT: 0, time: 0, spawnT: 0.9, spawned: false, chip: 1 };
-  running = true;
-}
+
 // drop every live effect (incl. a pending boss drop) so a restart or quit starts clean
 function clearFX() { for (const f of FX) f.dispose && f.dispose(); FX.length = 0; slowmo = 0; letterbox = 0; hitstop = 0; }
 $('startBtn').addEventListener('click', () => {
   Snd.init();
-  $('overlay').hidden = true; $('pauseBtn').hidden = false;
-  clearFX(); resetGame(); canvas.focus();
+  $('overlay').hidden = true;
+  startRun();
 });
 function toggleMute() {
   Snd.on = !Snd.on;
@@ -2608,7 +2816,7 @@ function showPausePage(p) {
   disarm();
   const opt = p === 'opt';
   $('pMain').hidden = opt; $('pOptPage').hidden = !opt;
-  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : `일시 정지 · PHASE ${wave}`;
+  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : raid.mode === 'boss' ? `일시 정지 · 보스 PHASE ${wave}` : `일시 정지 · ${wave}층`;
   $('pTitle').textContent = opt ? 'OPTIONS' : 'PAUSED';
   (opt ? $('oSound') : $('pResume')).focus();
 }
@@ -2634,7 +2842,7 @@ function confirmTwice(btn, fn) {
   disarm(); btn.classList.add('armed'); btn.innerHTML = `${btn.dataset.label} <small>진행이 사라져요 · 한 번 더</small>`;
 }
 function toTitle() {
-  paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
+  paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true; $('mapview').hidden = true; document.body.classList.remove('onmap');
   for (const e of enemies) disposeEnemy(e);
   enemies.length = 0; spawnQueue = [];
   if (wheel) catchWheel();
@@ -2648,7 +2856,7 @@ $('pauseBtn').addEventListener('click', pauseGame);
 $('pResume').addEventListener('click', resumeGame);
 $('pOpt').addEventListener('click', () => showPausePage('opt'));
 $('pBack').addEventListener('click', () => showPausePage('main'));
-$('pRestart').addEventListener('click', e => confirmTwice(e.currentTarget, () => { resumeGame(); clearFX(); resetGame(); }));
+$('pRestart').addEventListener('click', e => confirmTwice(e.currentTarget, () => { resumeGame(); startRun(); }));
 $('pQuit').addEventListener('click', e => confirmTwice(e.currentTarget, toTitle));
 $('oSound').addEventListener('click', toggleMute);
 $('oShake').addEventListener('click', () => { OPT.shake = !OPT.shake; saveOpt(); syncOptUI(); });
@@ -2663,24 +2871,24 @@ syncHeroUI();
 function showVictory() {
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('pauseBtn').hidden = true;
-  $('ovEyebrow').textContent = '보스 레이드 · 흑창 기사단장 격파';
+  $('ovEyebrow').textContent = `원정 완료 · ${raid.boss ? raid.boss.name : '보스'} 격파`;
   $('ovTitle').innerHTML = 'RAID<br><em>CLEAR</em>';
-  $('ovText').textContent = '세 번의 페이즈를 모두 넘겼습니다. 더 빠른 시간, 더 높은 점수에 도전해 보세요.';
+  $('ovText').textContent = '갈림길을 지나 보스의 세 페이즈를 모두 넘겼습니다. 다음 원정은 새 지도에서 시작합니다.';
   $('ovCtl').hidden = true; $('ovResult').hidden = false;
   $('rWaveL').textContent = '클리어 시간'; $('rWave').textContent = fmtTime(raid.time);
   $('rScore').textContent = score.toLocaleString('ko-KR'); $('rBest').textContent = best.toLocaleString('ko-KR');
-  $('startBtn').textContent = '다시 도전';
+  $('startBtn').textContent = '새 원정';
   $('overlay').hidden = false;
 }
 function showGameOver() {
-  $('rWaveL').textContent = '도달 페이즈'; $('pauseBtn').hidden = true;
+  $('rWaveL').textContent = raid.mode === 'boss' ? '보스 페이즈' : '도달 층'; $('pauseBtn').hidden = true;
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('ovEyebrow').textContent = '쓰러짐 · 전투 기록';
   $('ovTitle').innerHTML = 'SYSTEM<br><em>DOWN</em>';
-  $('ovText').textContent = '창이 꺾였습니다. 포위되면 섬광 일섬으로 빠져나가고, 붉은 원이 커질 때는 대시로 피하세요.';
+  $('ovText').textContent = '원정이 끝났습니다. 다음 원정은 새 지도의 첫 층부터 시작합니다. 포위되면 섬광 일섬으로, 붉은 원은 대시로 피하세요.';
   $('ovCtl').hidden = true; $('ovResult').hidden = false;
   $('rWave').textContent = wave; $('rScore').textContent = score.toLocaleString('ko-KR'); $('rBest').textContent = best.toLocaleString('ko-KR');
-  $('startBtn').textContent = '다시 출격';
+  $('startBtn').textContent = '새 원정';
   $('overlay').hidden = false;
 }
 
@@ -2716,7 +2924,7 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig(kind, i); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);
     r.play('Idle', { from: 0.4 }); r.update(0.016); return x0 + i * gap;
-  }), start: () => $('startBtn').click(),
+  }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterNode, availNodes,
   // headless runs get no animation frames: advance the game by n fixed 60 fps steps
   tick: n => { const was = noRender; noRender = true; for (let i = 0; i < n; i++) frame(last + 1000 / 60); noRender = was; },
   setRender: on => { noRender = !on; },

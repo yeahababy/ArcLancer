@@ -68,7 +68,13 @@ const KEEP = [
   ['UAL2', 'OverhandThrow', 'Throw'],
   ['UAL2', 'NinjaJump_Start', 'LeapStart'],
   ['UAL2', 'NinjaJump_Land', 'LeapLand'],
-  ['UAL2', 'Melee_Hook', 'Hook']
+  ['UAL2', 'Melee_Hook', 'Hook'],
+  // prologue + character editor: the mannequin gets up off the floor, the guide talks, the hero nods
+  ['UAL2', 'LayToIdle', 'GetUp'],
+  ['UAL2', 'Idle_FoldArms_Loop', 'FoldArms'],
+  ['UAL1', 'Idle_Talking_Loop', 'Talk'],
+  ['UAL2', 'Yes', 'Nod'],
+  ['UAL1', 'Interact', 'Interact']
 ];
 
 function skinnedOf(scene) { let s = null; scene.traverse(o => { if (o.isSkinnedMesh && !s) s = o; }); return s; }

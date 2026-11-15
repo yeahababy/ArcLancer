@@ -12,19 +12,30 @@ npx serve .
 
 ## 캐릭터와 동작
 
-- 몸과 동작: Quaternius **Universal Animation Library 1·2** (CC0 1.0, 출처 표기 의무 없음). 원본은 `assets/source/`(git 제외)에 두고, `tools/build-knight.mjs`가 필요한 동작 23개를 골라 `assets/knight.glb` 하나로 합친다. 1편 동작은 A_TPose 기준 월드 회전 차이로 2편 뼈대에 옮긴다.
+- 몸과 동작: Quaternius **Universal Animation Library 1·2** (CC0 1.0, 출처 표기 의무 없음). 원본은 `assets/source/`(git 제외)에 두고, `tools/build-knight.mjs`가 필요한 동작 28개를 골라 `assets/knight.glb` 하나로 합친다. 1편 동작은 A_TPose 기준 월드 회전 차이로 2편 뼈대에 옮긴다.
   ```
   cd tools && npm install && node build-knight.mjs
   ```
 - 그 위에 코드로 얹는 것: 뼈에 붙인 갑옷, 오른손 무기(팔뚝 방향을 따라감), 이동 방향으로 도는 다리와 조준 방향을 유지하는 상체, 뒤로 걸을 때 걸음 역재생.
-- 주인공: 갑옷 없는 사람. 시작 화면에서 여/남과 체형을 고른다(선택은 브라우저에 저장).
+- 주인공 만들기(프롤로그 + 커스터마이징):
+  - 처음 플레이하면 얼굴 없는 마네킹(흰 티·청바지)으로 바닥에서 일어난다(`GetUp`). 길잡이 NPC에게 걸어가 E(모바일은 아무 공격 버튼)로 말을 걸면 대사 3줄 뒤 커스터마이징 화면이 열린다. 완료하면 길잡이가 창을 건네고 원정 지도로 넘어간다. 두 번째부터는 타이틀의 「외형 꾸미기」로 다시 연다.
+  - 탭: 기본(성별·헤어 6종 썸네일·머리 색) / 얼굴(피부색·눈동자·눈썹·턱수염) / 체형(체형 3종 + 세부 슬라이더 9개, -50~50) / 의상(티셔츠·청바지·운동화 색). 각 색 줄 끝의 무지개 원은 직접 고르기.
+  - 결과는 `LOOK` 한 객체로 브라우저에 저장(`arcLancerLook`). 색은 재질만 바꾸고, 머리·수염·눈썹은 메시만 갈아끼우고, 체형·슬라이더만 몸 전체를 다시 만든다(약 30ms라 슬라이더를 끄는 동안 실시간 반영).
+  - 헤어 썸네일은 현재 얼굴에 각 머리를 씌워 화면 밖에서 렌더링한 실제 이미지.
+  - 질감: UBC의 피부 색·노멀·거칠기 맵(입술·눈두덩·홍조·손톱 포함)과 머리카락 결 맵을 씀. 옷은 코드로 만든 니트·데님 짜임 노멀맵. 큰 PNG는 `tools/build-textures.ps1`이 JPG로 줄이고 `build-heroes.mjs`가 `assets/hero_tex.js`로 묶는다.
+    ```
+    powershell -ExecutionPolicy Bypass -File tools/build-textures.ps1   (윈도우)
+    cd tools && node build-heroes.mjs
+    ```
+  - 원본 텍스처는 UBC zip 안 `Base Characters/Textures`에 있다. `assets/source/UBC/tex`(색·거칠기)와 `tex/gl`(Unity-Godot용 = OpenGL 노멀)에 풀어 둔다.
+- 주인공 몸: 갑옷 없는 사람.
   - 몸·눈·눈썹·머리: Quaternius **Universal Base Characters** 무료판(CC0). 동작 라이브러리와 65개 뼈 이름이 같아서 모든 동작이 그대로 붙는다. 원본 zip(itch.io 무료 Standard)을 `assets/source/UBC/std`에 풀고(폴더명의 `[Standard]` 괄호는 지운다) `tools/build-heroes.mjs`가 `hero_f/hero_m/hair_long/hair_parted.glb`와 눈 텍스처를 만든다.
     ```
     cd tools && node build-heroes.mjs
     ```
   - 체형은 참고 그림의 여 3(슬림·보통·운동형) · 남 3(마름·보통·근육형). 원본 몸이 슈퍼히어로 비율이라, 각 뼈 축 기준으로 부위별 두께를 줄이거나 늘린다(`BUILDS`).
-  - 머리: 여는 어깨까지 오는 생머리, 남은 옆가르마로 넘긴 포마드(윤기 있는 재질).
-  - 옷: 흰 티(소매 팔 중간), 청바지, 어두운 운동화. 몸 표면에서 해당 부위를 복사해 바깥으로 띄우고 오목한 곳은 덮도록 다듬은 별도 메시라, 근육 굴곡 대신 천처럼 보이고 동작에 따라 함께 움직인다(`makeGarment`). 경계선은 몸 높이 기준의 허리선·목선·소매선으로 자른다(`HERO_STYLE`).
+  - 머리: 긴 생머리·올림 머리·옆 가르마·짧은 숏컷·반삭·삭발 + 턱수염 + 눈썹 2종(모두 UBC, Head 뼈에 붙음).
+  - 옷: 티(소매 팔 중간), 청바지, 운동화. 색은 커스터마이징에서 고른다. 몸 표면에서 해당 부위를 복사해 바깥으로 띄우고 오목한 곳은 덮도록 다듬은 별도 메시라, 근육 굴곡 대신 천처럼 보이고 동작에 따라 함께 움직인다(`makeGarment`). 경계선은 몸 높이 기준의 허리선·목선·소매선으로 자른다(`HERO_STYLE`).
   - 방향: 3D라서 8방향과 그 사이 어떤 각도든 자연스럽게 돈다. 다리는 이동 방향, 상체는 조준 방향을 따른다.
 - 원본 받는 곳(주인공): https://quaternius.itch.io/universal-base-characters
 - 적 갑옷: 판금 투구(가운데 능선 + 빛나지 않는 검은 눈 틈), 겹친 어깨판, 가슴 능선, 벨트·허리판, 무릎·팔꿈치 덮개, 테두리 장식, 천 휘장. 진영은 발광이 아니라 색으로 구분한다(대검 기사: 녹슨 철+해진 검붉은 천, 흑창 기사: 회철+놋쇠 테두리+진홍, 기사단장: 금 테두리+망토).

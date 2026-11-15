@@ -111,12 +111,78 @@ body.lbox .lb{height:12vh}
 .btn{justify-self:start;font-family:var(--f-display);font-weight:700;font-size:22px;letter-spacing:.08em;color:#160b04;background:var(--ember);border:0;padding:12px 40px 12px 28px;cursor:pointer;clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,0 100%);transition:background .15s}
 .btn:hover{background:var(--ember-hot)}
 .btn:disabled{opacity:.45;cursor:wait}
-.hero-pick{display:flex;gap:8px;flex-wrap:wrap}
-.hero-pick button{display:flex;align-items:baseline;gap:8px;background:rgba(255,255,255,.03);border:1px solid var(--line);color:var(--dim);font-family:var(--f-body);font-size:13px;padding:8px 14px;cursor:pointer;transition:border-color .15s,color .15s}
-.hero-pick button b{font-family:var(--f-display);font-size:20px;line-height:1;color:var(--ink)}
-.hero-pick button:hover{border-color:var(--dim)}
-.hero-pick button[aria-pressed="true"]{border-color:var(--ember);color:var(--ink);background:rgba(255,122,42,.1)}
-.hero-pick button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.title-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#lookBtn{padding:12px 18px}
+
+/* prologue */
+#hubHint{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font-size:14px;color:#c9c3b8;background:rgba(11,13,18,.72);border:1px solid var(--line);padding:8px 14px;pointer-events:none;white-space:nowrap}
+#hubHint kbd,#hubPrompt kbd,.dlg-next kbd{font-family:var(--f-mono);font-size:10px;color:var(--ink);border:1px solid var(--dim);padding:1px 5px;margin-right:6px}
+#hubPrompt{position:fixed;transform:translate(-50%,-100%);background:rgba(11,13,18,.85);border:1px solid var(--ember);color:var(--ink);font-family:var(--f-body);font-size:14px;padding:7px 12px;cursor:pointer;white-space:nowrap;animation:avail 1.1s ease-in-out infinite alternate}
+#hubPrompt:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+#dlg{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(680px,calc(100vw - 32px));background:linear-gradient(180deg,rgba(14,16,22,.94),rgba(9,10,14,.97));border:1px solid var(--line);border-left:2px solid var(--ember);padding:14px 20px 12px;cursor:pointer;z-index:12;user-select:none;-webkit-user-select:none}
+.dlg-name{font-family:var(--f-display);font-weight:700;font-size:20px;letter-spacing:.06em;color:var(--ember)}
+#dlg p{margin:6px 0 8px;font-size:16px;line-height:1.65;color:var(--ink);min-height:3.3em}
+.dlg-next{display:block;text-align:right;font-size:12px;color:var(--dim)}
+body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{display:none!important}
+
+/* character editor: a panel on the right (a bottom sheet on phones), the figure in the free space */
+#cz{position:fixed;inset:0;z-index:14;pointer-events:none}
+.cz-panel{pointer-events:auto;position:absolute;top:0;right:0;bottom:0;width:min(420px,40vw);display:grid;grid-template-rows:auto 1fr auto;background:linear-gradient(180deg,rgba(13,15,21,.93),rgba(9,10,14,.96));border-left:1px solid var(--line);padding:calc(18px + env(safe-area-inset-top,0px)) 0 calc(14px + env(safe-area-inset-bottom,0px))}
+.cz-head{padding:0 20px 14px;border-bottom:1px solid var(--line)}
+.cz-head h2{margin:4px 0 0;font-family:var(--f-display);font-weight:800;font-size:38px;line-height:.95;color:var(--ink)}
+.cz-main{display:grid;grid-template-columns:64px 1fr;min-height:0}
+.cz-tabs{display:flex;flex-direction:column;border-right:1px solid var(--line);padding-top:8px}
+.cz-tabs button{background:none;border:0;border-left:2px solid transparent;color:var(--dim);font-family:var(--f-body);font-size:14px;padding:14px 0;cursor:pointer;transition:color .12s,background .12s}
+.cz-tabs button:hover{color:var(--ink)}
+.cz-tabs button[aria-selected="true"]{color:var(--ink);border-left-color:var(--ember);background:rgba(255,122,42,.08)}
+.cz-tabs button:focus-visible,.cz-body button:focus-visible,.cz-body input:focus-visible,.cz-view button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.cz-body{overflow-y:auto;padding:4px 16px 16px;scrollbar-width:thin}
+.cz-sec{padding:14px 0 6px}
+.cz-sec h3{margin:0 0 10px;display:flex;justify-content:space-between;align-items:baseline;font-family:var(--f-mono);font-size:11px;font-weight:600;letter-spacing:.16em;color:var(--dim)}
+.cz-sec h3 small{font-weight:400;letter-spacing:.04em;font-size:11px;color:#5d6270}
+.sex{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sexbtn,.chip{background:rgba(255,255,255,.03);border:1px solid var(--line);color:var(--dim);font-family:var(--f-body);font-size:14px;padding:10px 12px;cursor:pointer;transition:border-color .12s,color .12s,background .12s}
+.sexbtn{font-family:var(--f-display);font-weight:700;font-size:20px;letter-spacing:.06em;padding:10px}
+.sexbtn:hover,.chip:hover{border-color:var(--dim);color:var(--ink)}
+.sexbtn[aria-pressed="true"],.chip[aria-pressed="true"]{border-color:var(--ember);color:var(--ink);background:rgba(255,122,42,.1)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.thumb{display:grid;gap:4px;padding:0 0 6px;background:#11141b;border:1px solid var(--line);color:var(--dim);font-family:var(--f-body);font-size:12px;cursor:pointer;transition:border-color .12s,color .12s}
+.thumb img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#141821}
+.thumb:hover{border-color:var(--dim);color:var(--ink)}
+.thumb[aria-pressed="true"]{border-color:var(--ember);color:var(--ink);box-shadow:0 0 0 1px var(--ember)}
+.sw-row{display:flex;flex-wrap:wrap;gap:8px}
+.sw{position:relative;width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:var(--c);padding:0;cursor:pointer;transition:transform .1s}
+.sw:hover{transform:scale(1.1)}
+.sw[aria-pressed="true"]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ember)}
+.sw-pick{display:grid;place-items:center;background:conic-gradient(#e0533f,#e0b53f,#5fc46a,#3fa7e0,#8a5fe0,#e0533f);overflow:hidden}
+.sw-pick span{font-weight:700;color:#fff;text-shadow:0 0 3px #000;pointer-events:none}
+.sw-pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:0;padding:0}
+.sliders{display:grid;gap:4px}
+.sl{display:grid;grid-template-columns:76px 1fr 34px;align-items:center;gap:10px;font-size:13px;color:#c9c3b8}
+.sl input{width:100%;accent-color:var(--ember)}
+.sl output{font-family:var(--f-mono);font-size:12px;text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+.cz-note{margin:14px 0 0;font-size:12px;line-height:1.6;color:var(--dim)}
+.cz-foot{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;padding:12px 16px 0;border-top:1px solid var(--line)}
+.cz-foot .pitem{padding:10px 14px;font-size:14px}
+.cz-foot .btn{font-size:20px;padding:10px 34px 10px 24px}
+.cz-view{pointer-events:auto;position:absolute;left:0;right:min(420px,40vw);bottom:calc(22px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap}
+.cz-view button{background:rgba(11,13,18,.7);border:1px solid var(--line);color:var(--ink);font-family:var(--f-body);font-size:14px;padding:8px 14px;cursor:pointer}
+.cz-view button:hover{border-color:var(--ember)}
+.cz-hint{width:100%;text-align:center;font-size:12px;color:var(--dim);pointer-events:none}
+@media (max-width:759px){
+  .cz-panel{top:auto;left:0;width:auto;height:52vh;border-left:0;border-top:1px solid var(--line);padding-top:10px}
+  .cz-head{display:flex;align-items:baseline;gap:10px;padding:0 16px 8px}
+  .cz-head h2{font-size:24px}
+  .cz-main{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .cz-tabs{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);padding-top:0}
+  .cz-tabs button{flex:1;border-left:0;border-bottom:2px solid transparent;padding:10px 0}
+  .cz-tabs button[aria-selected="true"]{border-bottom-color:var(--ember)}
+  .cz-view{right:0;bottom:calc(52vh + 10px)}
+  .cz-hint{display:none}
+  .thumbs{grid-template-columns:repeat(6,1fr)}
+  .thumb span{font-size:10px}
+}
 /* expedition map: rows of nodes joined by dashed paths, read top to bottom toward the bosses */
 #mapview{position:fixed;inset:0;z-index:15;display:grid;grid-template-rows:auto 1fr auto;background:radial-gradient(120% 90% at 50% 40%,rgba(20,23,31,.94),rgba(8,9,13,.98));padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(14px + env(safe-area-inset-bottom,0px))}
 .map-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;width:min(760px,100%);margin:0 auto}
@@ -279,14 +345,47 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
       <div>점수<b id="rScore">0</b></div>
       <div>최고 기록<b id="rBest">0</b></div>
     </div>
-    <div class="hero-pick" role="group" aria-label="주인공 선택">
-      <button type="button" data-hero="f" aria-pressed="true"><b>여</b>창술사</button>
-      <button type="button" data-hero="m" aria-pressed="false"><b>남</b>창술사</button>
+    <div class="title-row">
+      <button class="btn" id="startBtn" type="button" disabled>출격</button>
+      <button class="pitem" id="lookBtn" type="button" hidden>외형 꾸미기</button>
     </div>
-    <div class="hero-pick build-pick" role="group" aria-label="체형 선택">
-      <button type="button">슬림</button><button type="button">보통</button><button type="button">운동형</button>
+  </div>
+</div>
+
+<!-- prologue: hint, the prompt over the guide's head, the dialogue box -->
+<div id="hubHint" hidden><kbd>WASD</kbd> 걸어가서 길잡이에게 말을 거세요</div>
+<button id="hubPrompt" type="button" hidden><kbd>E</kbd> 대화하기</button>
+<div id="dlg" hidden role="dialog" aria-live="polite" aria-labelledby="dlgName">
+  <div class="dlg-name" id="dlgName">길잡이</div>
+  <p id="dlgText"></p>
+  <span class="dlg-next"><kbd>E</kbd> · 클릭 ▸</span>
+</div>
+
+<!-- character editor -->
+<div id="cz" hidden>
+  <div class="cz-panel" id="czPanel" role="dialog" aria-labelledby="czTitle">
+    <div class="cz-head"><div class="eyebrow" id="czEyebrow">캐릭터 생성</div><h2 id="czTitle">나의 모습</h2></div>
+    <div class="cz-main">
+      <div class="cz-tabs" role="tablist" aria-label="꾸미기 항목">
+        <button type="button" role="tab" data-tab="basic" aria-selected="true">기본</button>
+        <button type="button" role="tab" data-tab="face" aria-selected="false">얼굴</button>
+        <button type="button" role="tab" data-tab="body" aria-selected="false">체형</button>
+        <button type="button" role="tab" data-tab="outfit" aria-selected="false">의상</button>
+      </div>
+      <div class="cz-body" id="czBody" role="tabpanel"></div>
     </div>
-    <button class="btn" id="startBtn" type="button" disabled>출격</button>
+    <div class="cz-foot">
+      <button type="button" class="pitem" id="czRandom">무작위</button>
+      <button type="button" class="pitem" id="czReset">처음으로</button>
+      <button type="button" class="pitem" id="czCancel" hidden>취소</button>
+      <button type="button" class="btn" id="czDone">완료</button>
+    </div>
+  </div>
+  <div class="cz-view">
+    <button type="button" id="czRotL" aria-label="왼쪽으로 돌리기">◀</button>
+    <button type="button" id="czZoom">얼굴 보기</button>
+    <button type="button" id="czRotR" aria-label="오른쪽으로 돌리기">▶</button>
+    <span class="cz-hint">드래그해서 돌려 보기</span>
   </div>
 </div>
 
@@ -915,7 +1014,9 @@ function sm(geo, mat, parent, pos, scl, rot, shadow = true) {
   if (rot) m.rotation.set(rot[0], rot[1], rot[2]);
   m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m;
 }
-let KNIGHT, HERO_F, HERO_M, HAIR_LONG, HAIR_PARTED, EYE_URL;
+let KNIGHT, HERO_F, HERO_M, EYE_URL, HTEX;
+// hairstyles, beard and the two loose eyebrow sets: all skinned to the Head bone of the shared skeleton
+const HAIR_PARTS = ['long', 'parted', 'buns', 'buzzed', 'buzzed_f', 'beard', 'brows_f', 'brows_m'], HAIRS = {};
 async function loadB64(mod) {
   const { default: b64 } = await import(mod);
   const str = atob(b64), bin = new Uint8Array(str.length);
@@ -924,9 +1025,12 @@ async function loadB64(mod) {
 }
 try {
   // .glb files ship as base64 modules because the artifact host serves scripts but not .glb
-  [KNIGHT, HERO_F, HERO_M, HAIR_LONG, HAIR_PARTED, { default: EYE_URL }] = await Promise.all([
+  const hairs = HAIR_PARTS.map(n => loadB64(`./assets/${n.startsWith('brows') ? n : 'hair_' + n}.glb.js`));
+  let rest;
+  [KNIGHT, HERO_F, HERO_M, { default: EYE_URL }, { default: HTEX }, ...rest] = await Promise.all([
     loadB64('./assets/knight.glb.js'), loadB64('./assets/hero_f.glb.js'), loadB64('./assets/hero_m.glb.js'),
-    loadB64('./assets/hair_long.glb.js'), loadB64('./assets/hair_parted.glb.js'), import('./assets/eye.png.js')]);
+    import('./assets/eye.png.js'), import('./assets/hero_tex.js'), ...hairs]);
+  HAIR_PARTS.forEach((n, i) => { HAIRS[n] = rest[i]; });
 }
 catch (err) { const b = $('startBtn'); b.textContent = '캐릭터 파일을 불러오지 못했어요'; b.disabled = true; throw err; }
 const CLIP = {}; KNIGHT.animations.forEach(c => { CLIP[c.name] = c; });
@@ -994,6 +1098,7 @@ class Rig {
   }
   update(dt) {
     this.mixer.update(dt);
+    if (this.headScale && this.headScale !== 1) this.bones.Head.scale.setScalar(this.headScale); // editor: head size
     this.legYaw = lerp(this.legYaw, this.legTarget, 1 - Math.exp(-12 * dt));
     this.model.updateMatrixWorld(true);
     if (Math.abs(this.legYaw) > 0.002) {
@@ -1187,23 +1292,27 @@ class Trail {
 
 const matShaftP = matShaft.clone(); matShaftP.emissive = new THREE.Color(0, 0, 0);
 const matTipBase = matTip.color.clone();
-/* ---- the hero: no armor. A person in a white tee, jeans and sneakers, two genders x three body types (see README).
-   Body, eyes and brows come from Quaternius Universal Base Characters; hair is one of its hairstyle meshes.
-   Clothes are separate skinned meshes made from the body surface (see makeGarment), so they bend with it. ---- */
-const HERO_PAL = {
-  skin: new THREE.Color(0xc8977a), top: new THREE.Color(0xd8d6d0), pants: new THREE.Color(0x2e4870), boot: new THREE.Color(0x2a2a2e)
-};
+/* ---- the hero ----
+   Body, eyes and brows come from Quaternius Universal Base Characters, with its skin colour / normal / roughness maps
+   (shrunk by tools/build-textures.ps1). Hair, beard and brows are separate meshes on the Head bone, coloured through
+   one grey strand map. Clothes are separate skinned meshes made from the body surface (see makeGarment), so they bend
+   with it, and carry a generated knit / twill weave. Everything the character editor changes lives in one LOOK object,
+   saved in the browser; until one exists the player is a faceless mannequin in a tee and jeans. ---- */
 // clothing cut lines in the bind (T) pose, as fractions of body height (y) and metres from the centre line (x):
 // tee from the waistline to the neckline with sleeves to mid upper arm, jeans from the waist to the ankle, sneakers below
 const HERO_STYLE = {
   f: { scale: 0.96, waist: 0.575, neck: 0.818, sleeve: 0.27, ankle: 0.052, neckHalf: 0.085 },
-  m: { scale: 1.0, waist: 0.565, neck: 0.818, sleeve: 0.3, ankle: 0.052, neckHalf: 0.095 }
+  m: { scale: 1.0, waist: 0.565, neck: 0.818, sleeve: 0.3, ankle: 0.052, neckHalf: 0.095 },
+  // the mocap mannequin: a slightly longer torso, no head hair to clear
+  q: { scale: 1.0, waist: 0.56, neck: 0.83, sleeve: 0.3, ankle: 0.05, neckHalf: 0.1 }
 };
-function bodyRegions(mesh, st) {
+// ref: measure heights against another mesh (the mannequin's joint balls use its body's extent)
+function bodyRegions(mesh, st, ref = null) {
   const P = mesh.geometry.attributes.position, n = P.count, v = new V3();
   let y0 = 1e9, y1 = -1e9, cx = 0;
   for (let i = 0; i < n; i++) { v.fromBufferAttribute(P, i).applyMatrix4(mesh.bindMatrix); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); cx += v.x; }
-  cx /= n; const H = y1 - y0, out = new Array(n);
+  cx /= n; if (ref) ({ y0, y1, cx } = ref);
+  const H = y1 - y0, out = new Array(n);
   for (let i = 0; i < n; i++) {
     v.fromBufferAttribute(P, i).applyMatrix4(mesh.bindMatrix);
     const t = (v.y - y0) / H, ax = Math.abs(v.x - cx);
@@ -1211,20 +1320,193 @@ function bodyRegions(mesh, st) {
     const neck = st.neck - (v.z > 0 ? 0.012 : 0);
     out[i] = t < st.ankle ? "boot" : t < st.waist ? "pants" : ax > st.sleeve ? "skin" : t > 0.87 ? "skin" : (ax < st.neckHalf && t > neck) ? "skin" : "top";
   }
+  out.extent = { y0, y1, cx };
   return out;
 }
-function paintBody(mesh, st) {
-  const regions = bodyRegions(mesh, st), col = new Float32Array(regions.length * 3);
-  regions.forEach((r, i) => HERO_PAL[r].toArray(col, i * 3));
-  mesh.geometry.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  mesh.userData.regions = regions;
+
+/* surface maps. glTF UVs: no flip. Colour maps are sRGB; normal (OpenGL convention) and roughness stay linear. */
+const texLoader = new THREE.TextureLoader();
+function hTex(name, srgb = false) {
+  const t = texLoader.load(HTEX[name]); t.flipY = false; t.anisotropy = 4;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
-const matHero = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02, envMapIntensity: 0.35, emissive: new THREE.Color(0, 0, 0) });
-const matHair = new THREE.MeshStandardMaterial({ color: 0x2a1d17, roughness: 0.55, metalness: 0.04, envMapIntensity: 0.5, side: THREE.DoubleSide });
-const matPomade = new THREE.MeshStandardMaterial({ color: 0x17110e, roughness: 0.3, metalness: 0.08, envMapIntensity: 0.8, side: THREE.DoubleSide });
-const matBrow = new THREE.MeshStandardMaterial({ color: 0x241913, roughness: 0.8, metalness: 0 });
-const eyeTex = new THREE.TextureLoader().load(EYE_URL); eyeTex.flipY = false; eyeTex.colorSpace = THREE.SRGBColorSpace;
-const matEyeball = new THREE.MeshStandardMaterial({ map: eyeTex, roughness: 0.15, metalness: 0, envMapIntensity: 0.9 });
+const BODY_TEX = {
+  f: { map: hTex('body_f_col', true), normalMap: hTex('body_f_nrm'), roughnessMap: hTex('body_f_rgh') },
+  m: { map: hTex('body_m_col', true), normalMap: hTex('body_m_nrm'), roughnessMap: hTex('body_m_rgh') }
+};
+const HAIR_TEX = { 1: { map: null, normalMap: hTex('hair_1_nrm') }, 2: { map: null, normalMap: hTex('hair_2_nrm') } }; // maps: hairSheet below
+const EYE_NRM = hTex('eye_nrm');
+// which strand sheet each hair part was painted on
+const HAIR_SET = { long: 2, buns: 2, brows_f: 2, parted: 1, buzzed: 1, buzzed_f: 1, beard: 1, brows_m: 1 };
+// a picked colour multiplies the texture, so divide by the texture's own average first: the swatch is what you get
+async function imgOf(url) { const im = new Image(); im.src = url; await im.decode(); return im; }
+async function avgColor(url, skipGrey) {
+  const im = await imgOf(url), c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.drawImage(im, 0, 0, 64, 64);
+  const d = g.getImageData(0, 0, 64, 64).data; let r = 0, gg = 0, b = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    // the skin sheet has pale grey underwear patches: leave them out of the skin average
+    if (skipGrey && Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) < 28) continue;
+    r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++;
+  }
+  return new THREE.Color().setRGB(r / n / 255, gg / n / 255, b / n / 255, THREE.SRGBColorSpace);
+}
+// the strand sheet, made grey and lifted (darkest strand = half the lightest): a picked colour then never pushes
+// past white, which would bloom, and the strands still read
+async function hairSheet(name) {
+  const im = await imgOf(HTEX[name]), c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+  const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  const id = g.getImageData(0, 0, c.width, c.height), d = id.data; let mx = 1, sum = 0;
+  for (let i = 0; i < d.length; i += 4) mx = Math.max(mx, (d[i] + d[i + 1] + d[i + 2]) / 3);
+  for (let i = 0; i < d.length; i += 4) { const v = 0.5 + 0.5 * ((d[i] + d[i + 1] + d[i + 2]) / 3) / mx; d[i] = d[i + 1] = d[i + 2] = v * 255; sum += v; }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const m = sum / (d.length / 4);
+  return { t, avg: new THREE.Color().setRGB(m, m, m, THREE.SRGBColorSpace) };
+}
+const [SKIN_AVG_F, SKIN_AVG_M, HS1, HS2, EYE_IMG] = await Promise.all([
+  avgColor(HTEX.body_f_col, true), avgColor(HTEX.body_m_col, true), hairSheet('hair_1_col'), hairSheet('hair_2_col'), imgOf(EYE_URL)]);
+const SKIN_AVG = { f: SKIN_AVG_F, m: SKIN_AVG_M }, HAIR_AVG = { 1: HS1.avg, 2: HS2.avg };
+HAIR_TEX[1].map = HS1.t; HAIR_TEX[2].map = HS2.t;
+const _tc = new THREE.Color();
+function tintTo(out, hex, avg) { _tc.set(hex); return out.setRGB(_tc.r / avg.r, _tc.g / avg.g, _tc.b / avg.b, THREE.LinearSRGBColorSpace); }
+// eye colour: re-hue only the iris (saturated, mid-dark pixels); the white and the highlights stay
+const eyeCache = {};
+function eyeTexFor(hex) {
+  if (eyeCache[hex]) return eyeCache[hex];
+  const c = document.createElement('canvas'); c.width = EYE_IMG.width; c.height = EYE_IMG.height;
+  const g = c.getContext('2d'); g.drawImage(EYE_IMG, 0, 0);
+  const im = g.getImageData(0, 0, c.width, c.height), d = im.data, want = {}, px = {}, rgb = {}, t = new THREE.Color();
+  _tc.set(hex).getHSL(want, THREE.SRGBColorSpace);
+  for (let i = 0; i < d.length; i += 4) {
+    t.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, THREE.SRGBColorSpace).getHSL(px, THREE.SRGBColorSpace);
+    if (px.s < 0.16 || px.l > 0.82) continue;
+    t.setHSL(want.h, clamp(want.s * (0.55 + px.s), 0, 1), clamp(px.l * (want.l / 0.32), 0.02, 0.85), THREE.SRGBColorSpace).getRGB(rgb, THREE.SRGBColorSpace);
+    d[i] = rgb.r * 255; d[i + 1] = rgb.g * 255; d[i + 2] = rgb.b * 255;
+  }
+  g.putImageData(im, 0, 0);
+  const tex = new THREE.CanvasTexture(c); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace;
+  return (eyeCache[hex] = tex);
+}
+/* fabric weave, generated: a height field turned into a tiling normal map (+ a faint colour mottle).
+   knit = jersey stitch columns for the tee, twill = diagonal ribs and slubs for the denim */
+function fabricMaps(kind) {
+  const S = 256, h = new Float32Array(S * S), m = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let v;
+    if (kind === 'knit') {
+      const u = x / S * 32, fu = u - Math.floor(u), w = y / S * 44 + Math.abs(fu - 0.5) * 0.9, fw = w - Math.floor(w);
+      v = Math.sin(Math.PI * fu) * (0.55 + 0.45 * Math.sin(Math.PI * fw));
+    } else {
+      const d = (x + y) / S * 36, fd = d - Math.floor(d);
+      v = 0.6 * Math.sin(Math.PI * fd) + 0.25 * Math.sin(y / S * Math.PI * 2 * 90) * 0.4;
+    }
+    h[y * S + x] = v + (Math.random() - 0.5) * 0.12;
+  }
+  // slubs / mottle: a few soft blobs, wrapped so the tile repeats cleanly
+  for (let k = 0; k < 140; k++) {
+    const cx = Math.random() * S, cy = Math.random() * S, r = kind === 'knit' ? 6 + Math.random() * 10 : 3 + Math.random() * 14, s = (Math.random() - 0.5) * 0.5;
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+      const q = 1 - (x * x + y * y) / (r * r); if (q <= 0) continue;
+      const i = ((Math.floor(cy + y) % S + S) % S) * S + ((Math.floor(cx + x) % S + S) % S); m[i] += s * q;
+    }
+  }
+  const nc = document.createElement('canvas'), cc = document.createElement('canvas'); nc.width = nc.height = cc.width = cc.height = S;
+  const ng = nc.getContext('2d'), cg = cc.getContext('2d'), ni = ng.createImageData(S, S), ci = cg.createImageData(S, S);
+  const H = (x, y) => h[((y + S) % S) * S + ((x + S) % S)], str = kind === 'knit' ? 2.2 : 3;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const nx = (H(x - 1, y) - H(x + 1, y)) * str, ny = (H(x, y - 1) - H(x, y + 1)) * str, l = Math.hypot(nx, ny, 1), i = (y * S + x) * 4;
+    ni.data[i] = (nx / l * 0.5 + 0.5) * 255; ni.data[i + 1] = (ny / l * 0.5 + 0.5) * 255; ni.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; ni.data[i + 3] = 255;
+    // colour: ribs catch a little light (denim shows its white weft on the ridges), mottle drifts the tone
+    const c = clamp(0.86 + h[y * S + x] * (kind === 'knit' ? 0.06 : 0.16) + m[y * S + x] * 0.12, 0.6, 1) * 255;
+    ci.data[i] = ci.data[i + 1] = ci.data[i + 2] = c; ci.data[i + 3] = 255;
+  }
+  ng.putImageData(ni, 0, 0); cg.putImageData(ci, 0, 0);
+  const wrap = (t, srgb) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(kind === 'knit' ? 14 : 12, kind === 'knit' ? 14 : 12); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+  return { normalMap: wrap(new THREE.CanvasTexture(nc)), map: wrap(new THREE.CanvasTexture(cc), true) };
+}
+const KNIT = fabricMaps('knit'), TWILL = fabricMaps('twill');
+
+/* ---- the look: what the editor edits ---- */
+const PALETTE = {
+  skin: ['#f3d7c4', '#ebc3a5', '#dcab88', '#c9926d', '#ad7552', '#8a5a3c', '#66412b', '#45291b'],
+  hairCol: ['#0e0b0a', '#24170f', '#3d2618', '#5e3b22', '#8a5a33', '#b48650', '#d9bd85', '#b9b3ab', '#ece6dc', '#7a2025', '#b3502b', '#2d3b66'],
+  eye: ['#3e2414', '#6b4a24', '#8a6a2a', '#3f6a3f', '#3a6d96', '#5c6b78', '#7b2e3a', '#2b2b2b'],
+  top: ['#e7e4dd', '#b9b6b0', '#5d5f63', '#1d1e21', '#1f2a44', '#3c4a34', '#6b2328', '#c49a3e', '#8a6a52', '#d2c3a6'],
+  pants: ['#2f4a73', '#5677a3', '#1b2436', '#202022', '#4a4c50', '#7a6a50', '#4a5236', '#c9c2b2'],
+  shoe: ['#26262b', '#efece6', '#6a4a32', '#7c7f86', '#8f2a2a', '#2b3a5c']
+};
+const HAIR_NAMES = { long: '긴 생머리', buns: '올림 머리', parted: '옆 가르마', buzzed_f: '짧은 숏컷', buzzed: '반삭', none: '삭발' };
+const BROW_NAMES = { brows_f: '가는 눈썹', brows_m: '굵은 눈썹', none: '없음' };
+// editor sliders (-50..50). bones: [width, depth] thickening per full slider, around each bone's own axis
+const DETAIL = [
+  { k: 'height', name: '키' },
+  { k: 'head', name: '머리 크기' },
+  { k: 'neck', name: '목 굵기', bones: { neck_01: [1, 1] } },
+  { k: 'shoulder', name: '어깨', bones: { clavicle: [1, 1], spine_03: [0.45, 0] } },
+  { k: 'chest', name: '가슴 둘레', bones: { spine_03: [0.8, 1] } },
+  { k: 'waist', name: '허리 둘레', bones: { spine_01: [1, 1], spine_02: [0.6, 0.6] } },
+  { k: 'hip', name: '엉덩이', bones: { pelvis: [1, 1], thigh: [0.3, 0.3] } },
+  { k: 'arm', name: '팔 굵기', bones: { upperarm: [1, 1], lowerarm: [0.85, 0.85], hand: [0.25, 0.25] } },
+  { k: 'leg', name: '다리 굵기', bones: { thigh: [1, 1], calf: [0.9, 0.9] } }
+];
+const defaultLook = (kind = 'f') => ({
+  kind, build: kind === 'f' ? 1 : 1, hair: kind === 'f' ? 'long' : 'parted', beard: false, brows: kind === 'f' ? 'brows_f' : 'brows_m',
+  skin: PALETTE.skin[2], hairCol: PALETTE.hairCol[1], eye: PALETTE.eye[0],
+  top: PALETTE.top[0], pants: PALETTE.pants[0], shoe: PALETTE.shoe[0], d: {}
+});
+// anything malformed in storage falls back to the default for that field
+function cleanLook(o) {
+  const kind = o && o.kind === 'm' ? 'm' : 'f', L = defaultLook(kind), hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+  if (!o || typeof o !== 'object') return L;
+  if (Number.isInteger(o.build) && o.build >= 0 && o.build < 3) L.build = o.build;
+  if (o.hair in HAIR_NAMES) L.hair = o.hair;
+  if (o.brows in BROW_NAMES) L.brows = o.brows;
+  L.beard = !!o.beard;
+  for (const k of ['skin', 'hairCol', 'eye', 'top', 'pants', 'shoe']) if (hex(o[k])) L[k] = o[k].toLowerCase();
+  for (const d of DETAIL) { const v = o.d && +o.d[d.k]; if (v && isFinite(v)) L.d[d.k] = clamp(Math.round(v), -50, 50); }
+  return L;
+}
+let LOOK = null;
+try { const s = localStorage.getItem('arcLancerLook'); if (s) LOOK = cleanLook(JSON.parse(s)); } catch (e) {}
+function saveLook(l) { LOOK = l; try { localStorage.setItem('arcLancerLook', JSON.stringify(l)); } catch (e) {} }
+const lookKey = l => JSON.stringify([l.kind, l.build, l.d]); // what forces a full rebuild (body shape)
+
+/* materials: one set per rig, so the editor can recolour the player without touching anything else */
+function heroMats(look) {
+  const k = look.kind, black = () => new THREE.Color(0, 0, 0);
+  const mats = {
+    body: new THREE.MeshStandardMaterial({ ...BODY_TEX[k], roughness: 1, metalness: 0, envMapIntensity: 0.5, emissive: black() }),
+    eye: new THREE.MeshStandardMaterial({ map: eyeTexFor(look.eye), normalMap: EYE_NRM, roughness: 0.1, metalness: 0, envMapIntensity: 1 }),
+    tee: new THREE.MeshPhysicalMaterial({ ...KNIT, roughness: 0.94, metalness: 0, envMapIntensity: 0.25, sheen: 0.4, sheenRoughness: 0.8, normalScale: new THREE.Vector2(0.22, 0.22), emissive: black() }),
+    jeans: new THREE.MeshPhysicalMaterial({ ...TWILL, roughness: 0.88, metalness: 0, envMapIntensity: 0.25, sheen: 0.25, sheenRoughness: 0.85, normalScale: new THREE.Vector2(0.45, 0.45), emissive: black() }),
+    shoe: new THREE.MeshStandardMaterial({ roughness: 0.68, metalness: 0.02, envMapIntensity: 0.35, emissive: black() }),
+    hairs: {}
+  };
+  mats.hairOf = set => mats.hairs[set] || (mats.hairs[set] = (() => {
+    const m = new THREE.MeshStandardMaterial({ ...HAIR_TEX[set], roughness: 0.48, metalness: 0, envMapIntensity: 0.7, side: THREE.DoubleSide });
+    tintTo(m.color, mats.look.hairCol, HAIR_AVG[set]); return m;
+  })());
+  paintMats(mats, look);
+  return mats;
+}
+function paintMats(mats, look) {
+  mats.look = look;
+  tintTo(mats.body.color, look.skin, SKIN_AVG[look.kind]);
+  for (const [set, m] of Object.entries(mats.hairs)) tintTo(m.color, look.hairCol, HAIR_AVG[set]);
+  mats.eye.map = eyeTexFor(look.eye);
+  // cloth albedo tops out around 0.8 like real fabric; pure swatch white would cross the game's bloom threshold and glow
+  mats.tee.color.set(look.top).multiplyScalar(0.82); mats.tee.sheenColor.set(look.top).lerp(_tc.set(0xffffff), 0.35).multiplyScalar(0.8);
+  mats.jeans.color.set(look.pants).multiplyScalar(0.85); mats.jeans.sheenColor.set(look.pants).lerp(_tc.set(0xffffff), 0.25).multiplyScalar(0.8);
+  mats.shoe.color.set(look.shoe).multiplyScalar(0.75);
+}
+function disposeRig(rig) {
+  rig.mixer.stopAllAction();
+  rig.model.traverse(o => { if (o.isMesh && o.userData.own) o.geometry.dispose(); });
+  if (rig.mats) for (const m of [rig.mats.body, rig.mats.eye, rig.mats.tee, rig.mats.jeans, rig.mats.shoe, rig.mats.joint, ...Object.values(rig.mats.hairs)]) if (m) m.dispose();
+}
+
 // hairstyle meshes are skinned to the Head bone of the same skeleton: rebind one to a rig by bone name
 function attachHair(rig, src, mat) {
   let hm = null, body = null;
@@ -1237,18 +1519,22 @@ function attachHair(rig, src, mat) {
   mesh.bind(new THREE.Skeleton(hm.skeleton.bones.map(b => rig.bones[b.name]), hm.skeleton.boneInverses), hm.bindMatrix);
   return mesh;
 }
-function dressHero(rig, kind) {
-  // woman: long straight hair; man: side-parted hair worn glossy and combed back (pomade)
-  attachHair(rig, kind === "f" ? HAIR_LONG : HAIR_PARTED, kind === "f" ? matHair : matPomade);
+// hair, beard and brows: swapped in place (the editor does this without rebuilding the body)
+function dressHair(rig, look) {
+  for (const m of rig.hairMeshes || []) m.parent.remove(m);
+  rig.hairMeshes = [];
+  const add = n => rig.hairMeshes.push(attachHair(rig, HAIRS[n], rig.mats.hairOf(HAIR_SET[n])));
+  if (look.hair !== 'none') add(look.hair);
+  if (look.beard) add('beard');
+  // the body file's own brows are replaced by the loose set the look asks for
+  rig.model.traverse(o => { if (o.userData.baseBrows) o.visible = false; });
+  if (look.brows !== 'none') add(look.brows);
 }
-/* garments: a copy of the body surface for one clothing region, pushed out along the normals and smoothed
-   (Taubin smoothing, which doesn't shrink), so a tee hangs over the torso instead of reading as body paint.
-   It keeps the body's skin weights, so it moves with every animation. */
-const matTee = new THREE.MeshStandardMaterial({ color: 0xdcdad4, roughness: 0.92, metalness: 0, envMapIntensity: 0.3, emissive: new THREE.Color(0, 0, 0) });
-const matJeans = new THREE.MeshStandardMaterial({ color: 0x2f4a73, roughness: 0.85, metalness: 0, envMapIntensity: 0.3, emissive: new THREE.Color(0, 0, 0) });
-const matShoe = new THREE.MeshStandardMaterial({ color: 0x26262b, roughness: 0.6, metalness: 0.05, envMapIntensity: 0.4, emissive: new THREE.Color(0, 0, 0) });
-// [region, material, distance off the skin (m), relaxation passes]: more passes = looser fabric
-const GARMENTS = [['top', matTee, 0.01, 160], ['pants', matJeans, 0.006, 40], ['boot', matShoe, 0.008, 12]];
+/* garments: a copy of the body surface for one clothing region, pushed out along the normals and smoothed,
+   so a tee hangs over the torso instead of reading as body paint. It keeps the body's skin weights (so it moves
+   with every animation) and its UVs (so the weave maps onto it). */
+// [region, material key, distance off the skin (m), relaxation passes]: more passes = looser fabric
+const GARMENTS = [['top', 'tee', 0.01, 160], ['pants', 'jeans', 0.006, 40], ['boot', 'shoe', 0.008, 12]];
 function makeGarment(body, region, regions, mat, inflate, iters) {
   const g = body.geometry, P = g.attributes.position, N = g.attributes.normal, idx = g.index.array;
   // weld UV-seam duplicates so smoothing sees one connected surface
@@ -1299,33 +1585,36 @@ function makeGarment(body, region, regions, mat, inflate, iters) {
   const geo = new THREE.BufferGeometry(), out = new Float32Array(used.length * 3);
   used.forEach((v, i) => pos.get(weld[v]).toArray(out, i * 3));
   geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+  if (g.attributes.uv) { const U = g.attributes.uv, uv = new Float32Array(used.length * 2); used.forEach((v, i) => { uv[i * 2] = U.getX(v); uv[i * 2 + 1] = U.getY(v); }); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
   const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
   const sI = new Uint16Array(used.length * 4), sW = new Float32Array(used.length * 4);
   used.forEach((v, i) => { for (let k = 0; k < 4; k++) { sI[i * 4 + k] = si.getComponent(v, k); sW[i * 4 + k] = sw.getComponent(v, k); } });
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(sI, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sW, 4));
   geo.setIndex(tris.map(v => remap.get(v)));
   geo.computeVertexNormals();
-  const m = new THREE.SkinnedMesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+  const m = new THREE.SkinnedMesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.userData.own = true;
   body.parent.add(m); m.bind(body.skeleton, body.bindMatrix);
   return m;
 }
 function dressGarments(rig, style) {
-  let body = null; rig.model.traverse(o => { if (o.isSkinnedMesh && o.material === matHero) body = o; });
+  let body = null; rig.model.traverse(o => { if (o.isSkinnedMesh && o.userData.isBody) body = o; });
   if (!body || !body.geometry.index) return;
   const regions = body.userData.regions || bodyRegions(body, style);
-  for (const [r, mat, inflate, iters] of GARMENTS) makeGarment(body, r, regions, mat, inflate, iters);
+  for (const [r, mk, inflate, iters] of GARMENTS) makeGarment(body, r, regions, rig.mats[mk], inflate, iters);
 }
 // each body file has three meshes: the body itself, eyes, and eyebrows
-function heroMaterial(mesh, style, shape) {
+function heroMaterial(mesh, style, shape, mats) {
   const n = mesh.material.name || "";
-  if (/Eyes/.test(n)) return matEyeball;
-  if (/^Eyebrows/.test(mesh.name)) return matBrow;
-  mesh.geometry = mesh.geometry.clone(); shapeBody(mesh, shape); paintBody(mesh, style);
-  return matHero;
+  if (/Eyes/.test(n)) return mats.eye;
+  if (/^Eyebrows/.test(mesh.name)) { mesh.userData.baseBrows = true; return mats.hairOf(1); }
+  mesh.geometry = mesh.geometry.clone(); mesh.userData.own = true; mesh.userData.isBody = true;
+  shapeBody(mesh, shape); mesh.userData.regions = bodyRegions(mesh, style);
+  return mats.body;
 }
 /* ---- body types (the reference sheet: three women, three men) ----
    Each type thickens or slims the body mesh around each bone's own axis (bone-local Y runs along the limb / up the spine),
-   so the skeleton and every animation stay untouched. Values are [width, depth] multipliers per bone group; h = height. */
+   so the skeleton and every animation stay untouched. Values are [width, depth] multipliers per bone group; h = height.
+   The editor's detail sliders multiply on top of the chosen type (lookShape). */
 const BUILDS = {
   f: [
     // the base female body is already athletic ("superhero" proportions), so the other two slim it down
@@ -1340,6 +1629,15 @@ const BUILDS = {
     { name: '근육형', h: 1.02, shape: { upperarm: 1.18, lowerarm: 1.1, thigh: [1.14, 1.12], calf: 1.1, spine_03: [1.1, 1.1], spine_02: [1.06, 1.05], clavicle: 1.12, neck_01: 1.12 } }
   ]
 };
+function lookShape(look) {
+  const out = {};
+  for (const [k, v] of Object.entries(BUILDS[look.kind][look.build].shape)) out[k] = Array.isArray(v) ? [...v] : [v, v];
+  for (const d of DETAIL) {
+    const amt = (look.d[d.k] || 0) / 50 * 0.24; if (!d.bones || !amt) continue;
+    for (const [b, [w, z]] of Object.entries(d.bones)) { const f = out[b] || (out[b] = [1, 1]); f[0] *= 1 + amt * w; f[1] *= 1 + amt * z; }
+  }
+  return out;
+}
 function shapeFactor(shape, name) {
   const base = name.replace(/_(l|r)$/, '');
   const f = shape[name] ?? shape[base];
@@ -1366,41 +1664,62 @@ function shapeBody(mesh, shape) {
   }
   pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
 }
-let heroKind = 'f', heroBuild = { f: 2, m: 1 };
-try {
-  heroKind = localStorage.getItem('arcLancerHero') === 'm' ? 'm' : 'f';
-  const b = JSON.parse(localStorage.getItem('arcLancerBuild') || 'null'); if (b && b.f != null && b.m != null) heroBuild = b;
-} catch (e) {}
-// the body alone (no spear): used for the player and for the body-type lineup
-function makeHeroRig(kind, build) {
-  const st = HERO_STYLE[kind], B = BUILDS[kind][build];
-  const rig = new Rig(mesh => heroMaterial(mesh, st, B.shape), st.scale * B.h, kind === 'f' ? HERO_F : HERO_M);
-  dressGarments(rig, st);
-  dressHero(rig, kind);
+// a full body from a look. o.garments false: bare (editor thumbnails only show the head)
+function makeHeroRig(look, o = {}) {
+  const st = HERO_STYLE[look.kind], B = BUILDS[look.kind][look.build], mats = heroMats(look), shape = lookShape(look);
+  const rig = new Rig(mesh => heroMaterial(mesh, st, shape, mats), st.scale * B.h * (1 + (look.d.height || 0) / 50 * 0.06), look.kind === 'f' ? HERO_F : HERO_M);
+  rig.mats = mats; rig.headScale = 1 + (look.d.head || 0) / 50 * 0.09;
+  if (o.garments !== false) dressGarments(rig, st);
+  dressHair(rig, look);
   return rig;
 }
-function buildPlayer(kind = heroKind, old = null) {
-  if (old) { scene.remove(old.root); old.rig.mixer.stopAllAction(); }
-  const rig = makeHeroRig(kind, heroBuild[kind]);
-  const w = addSpear(rig, matTip, matShaftP);
+/* the blank: the mocap mannequin (smooth, featureless) in the same tee, jeans and sneakers.
+   Its joint balls are painted by region so they read as part of the clothes. */
+function makeMannequinRig() {
+  const look = defaultLook('f'), mats = heroMats(look), st = HERO_STYLE.q;
+  mats.body = new THREE.MeshStandardMaterial({ color: 0xa9a49d, roughness: 0.5, metalness: 0, envMapIntensity: 0.45, emissive: new THREE.Color(0, 0, 0) });
+  let main = null; const joints = [];
+  const rig = new Rig(mesh => {
+    if (mesh.material.name === 'M_Joints') { joints.push(mesh); return mats.body; }
+    main = mesh; mesh.userData.isBody = true; mesh.userData.regions = bodyRegions(mesh, st); return mats.body;
+  }, st.scale, KNIGHT);
+  const col = { skin: mats.body.color, top: mats.tee.color, pants: mats.jeans.color, boot: mats.shoe.color };
+  for (const j of joints) {
+    j.geometry = j.geometry.clone(); j.userData.own = true;
+    const reg = bodyRegions(j, st, main.userData.regions.extent), c = new Float32Array(reg.length * 3);
+    reg.forEach((r, i) => col[r].toArray(c, i * 3));
+    j.geometry.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    j.material = mats.joint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, envMapIntensity: 0.4, emissive: new THREE.Color(0, 0, 0) });
+  }
+  rig.mats = mats;
+  dressGarments(rig, st);
+  return rig;
+}
+// look null = the mannequin (before the editor has been used). The spear only appears once the hero has a look.
+function buildPlayer(look, old = null) {
+  if (old) { scene.remove(old.root); disposeRig(old.rig); }
+  const rig = look ? makeHeroRig(look) : makeMannequinRig();
+  const w = addSpear(rig, matTip, matShaftP); w.hold.visible = !!look;
   const chest = new THREE.Object3D(); chest.position.set(0, 0.05, 0.25); rig.bones.spine_03.add(chest);
   const tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); tipLight.position.z = 2.35; w.spear.add(tipLight);
   scene.add(rig.root);
-  return { kind, rig, root: rig.root, spear: w.hold, tip: w.tip, tipAnchor: w.tipAnchor, midAnchor: w.midAnchor, tipLight, chest, trail: old ? old.trail : new Trail() };
+  if (old) { rig.root.position.copy(old.root.position); rig.root.rotation.y = old.root.rotation.y; }
+  return { look, armed: !!look, rig, root: rig.root, spear: w.hold, tip: w.tip, tipAnchor: w.tipAnchor, midAnchor: w.midAnchor, tipLight, chest, trail: old ? old.trail : new Trail() };
 }
-let PM = buildPlayer();
-function syncHeroUI() {
-  document.querySelectorAll('.hero-pick button[data-hero]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.hero === heroKind)));
-  document.querySelectorAll('.build-pick button').forEach((btn, i) => {
-    btn.textContent = BUILDS[heroKind][i].name;
-    btn.setAttribute('aria-pressed', String(i === heroBuild[heroKind]));
-  });
+let PM = buildPlayer(LOOK);
+// apply a look to the player, rebuilding only what changed: colours in place, hair swapped, body rebuilt
+function applyLook(look) {
+  const prev = PM.look;
+  if (!prev || !PM.armed || lookKey(prev) !== lookKey(look)) { PM = buildPlayer(look, PM); return; }
+  if (prev.hair !== look.hair || prev.beard !== look.beard || prev.brows !== look.brows) { paintMats(PM.rig.mats, look); dressHair(PM.rig, look); }
+  else paintMats(PM.rig.mats, look);
+  PM.look = look;
 }
-function setHero(kind, build = heroBuild[kind]) {
-  heroKind = kind; heroBuild[kind] = build;
-  try { localStorage.setItem('arcLancerHero', kind); localStorage.setItem('arcLancerBuild', JSON.stringify(heroBuild)); } catch (e) {}
-  PM = buildPlayer(kind, PM);
-  syncHeroUI();
+// test hook: switch the player's gender / body type
+function setHero(kind, build) {
+  const l = LOOK && LOOK.kind === kind ? { ...LOOK } : defaultLook(kind);
+  if (build != null) l.build = build;
+  saveLook(l); PM = buildPlayer(l, PM);
 }
 
 /* enemies: dark armor that turns white-hot when struck, then cools */
@@ -1469,7 +1788,7 @@ const HIT_AT = { sweep1: 0.24, sweep2: 0.25, sweep3: 0.33 };
 const ULT_CD = 7;
 function setState(s, dur = 0) { P.sid = (P.sid || 0) + 1; P.state = s; P.t = 0; P.dur = dur; P.hitDone = false; P.hit2 = false; P.tp = false; P.hitSet.clear(); }
 function canAct(a) {
-  if (!running || P.state === 'dead' || P.state === 'ult') return false;
+  if (!running || hub || ED.open || P.state === 'dead' || P.state === 'ult' || P.state === 'getup' || P.state === 'nod') return false;
   if (a === 'dash') return P.dashCd <= 0 && P.state !== 'dash';
   if (P.spearOut) return false;
   if (a === 'ult' && P.ultCd > 0) return false;
@@ -1479,6 +1798,7 @@ function canAct(a) {
 }
 function act(a) {
   if (!running || paused) return;
+  if (hub || ED.open) { if (hub && a !== 'dash') hubInteract(); return; } // prologue: any attack button talks
   if (a === 'ult' && P.ultCd > 0) return;
   if (canAct(a)) doAction(a); else buffer = { a, t: 0.35 };
 }
@@ -1792,7 +2112,7 @@ if (isTouch) {
 }
 
 /* ---------------- updates ---------------- */
-const SPEED_MUL = { idle: 1, charge: 0.32, sweep1: 0.3, sweep2: 0.3, sweep3: 0.15, pierce: 0, thrust: 0.2, throw: 0.3, ult: 0, dash: 0, dead: 0 };
+const SPEED_MUL = { getup: 0, nod: 0, idle: 1, charge: 0.32, sweep1: 0.3, sweep2: 0.3, sweep3: 0.15, pierce: 0, thrust: 0.2, throw: 0.3, ult: 0, dash: 0, dead: 0 };
 function nearestEnemy(maxD) {
   let best = null, bd = maxD;
   for (const e of enemies) { if (gone(e)) continue; const d = e.pos.distanceTo(P.pos); if (d < bd) { bd = d; best = e; } }
@@ -1801,6 +2121,8 @@ function nearestEnemy(maxD) {
 let aimLock = null; // test hook: fixed aim yaw for posed captures
 function updateAim() {
   if (aimLock != null) { targetYaw = aimLock; return; }
+  if (ED.open) { targetYaw = ED.yaw; return; } // the editor turntable
+  if (hub && hub.lookAt) { targetYaw = hub.lookAt; return; } // talking: face the guide
   if (!isTouch) {
     ray.setFromCamera(mouseNDC, camera);
     if (ray.ray.intersectPlane(groundPlane, aimPoint)) targetYaw = Math.atan2(aimPoint.x - P.pos.x, aimPoint.z - P.pos.z);
@@ -1813,7 +2135,7 @@ function updateAim() {
 function updatePlayer(dt) {
   P.t += dt; P.swT += dt; P.inv = Math.max(0, P.inv - dt); P.dashCd -= dt; P.chainTimer -= dt; P.ultCd = Math.max(0, P.ultCd - dt); P.hurtT = (P.hurtT || 0) - dt;
   if (buffer) { buffer.t -= dt; if (buffer.t <= 0) buffer = null; }
-  const mv = running ? getMove() : new V3();
+  const mv = running && !(hub && hub.talking) ? getMove() : new V3();
   const st = P.state;
   if (st === 'idle' || st === 'charge') P.facing = angLerp(P.facing, targetYaw, 1 - Math.exp(-(st === 'idle' ? 16 : 8) * dt));
   const mul = SPEED_MUL[st] ?? 1;
@@ -2431,7 +2753,7 @@ function updateRaid(dt) {
     if (raid.clearT > (raid.mode === 'boss' ? 2.2 : 1.6) && running) { running = false; raid.mode === 'boss' ? showVictory() : battleWon(); }
     return;
   }
-  if (!running) return;
+  if (!running || hub) return;
   raid.time += dt;
   if (!raid.spawned) {
     raid.spawnT -= dt;
@@ -2697,8 +3019,12 @@ function animatePlayer(dt) {
   switch (P.state) {
     case 'idle':
       if (P.hurtT > 0) r.play('HitChest', { loop: false, fade: 0.05, restart: hurtNew });
-      else r.locomote(P.vel.length(), Math.atan2(P.vel.x, P.vel.z), P.facing);
+      else if (ED.open) r.play('Idle', { fade: 0.35 });
+      // unarmed (the mannequin, the prologue): a relaxed stance instead of the spear guard
+      else r.locomote(P.vel.length(), Math.atan2(P.vel.x, P.vel.z), P.facing, g.armed && !hub ? {} : { idle: 'Idle' });
       break;
+    case 'getup': once('GetUp', 1.15, 0, 0.02); break;
+    case 'nod': once('Nod', 1.1, 0, 0.25); break;
     case 'sweep1': once('SlashA', 1.25); break;
     case 'sweep2': once('SlashB', 1.2); break;
     case 'sweep3': once('SwordOverhead', 1.5, 0.1); break;
@@ -2727,15 +3053,18 @@ function animatePlayer(dt) {
   matShaftP.emissive.copy(_gc).multiplyScalar(0.35); matShaftP.emissiveIntensity = glow;
   matTip.color.copy(matTipBase).lerp(_gc, glow * 0.6).multiplyScalar(1 + glow * 1.2);
   g.root.updateMatrixWorld(true);
-  g.trail.update(g.tipAnchor.getWorldPosition(_ta), g.midAnchor.getWorldPosition(_tb), TRAIL_ON(P.state) && !P.spearOut);
+  g.trail.update(g.tipAnchor.getWorldPosition(_ta), g.midAnchor.getWorldPosition(_tb), g.armed && TRAIL_ON(P.state) && !P.spearOut);
 
   const ch = P.state === 'charge' ? P.charge : 0;
   g.tipLight.intensity = 0.8 + glow * 6 + ch * 26 + (P.state === 'pierce' && P.t < 0.25 ? 40 : 0) + Math.random() * ch * 6;
   g.tipLight.color.set(0xff8040).lerp(_gn.copy(_gc).multiplyScalar(1 / Math.max(0.001, _gc.r, _gc.g, _gc.b)), glow);
+  // the editor shows the person, not the weapon
+  g.spear.visible = g.armed && !ED.open;
+  if (!g.spear.visible) g.tipLight.intensity = 0;
   g.tip.scale.setScalar(1 + ch * 0.7 + glow * 0.15);
   // i-frames after a hit: the body flickers pale
   const blink = P.inv > 0 && P.state !== 'dash' && P.state !== 'ult' && Math.sin(time * 40) > 0;
-  matHero.emissive.setRGB(0.55, 0.6, 0.7); matHero.emissiveIntensity = blink ? 0.35 : 0;
+  const bm = r.mats.body; bm.emissive.setRGB(0.55, 0.6, 0.7); bm.emissiveIntensity = blink ? 0.35 : 0;
   if (r.hairFall) { // long hair lifts behind when running, flicks on dashes
     const sp = Math.min(1, P.vel.length() / 5);
     r.hairFall.rotation.x = lerp(r.hairFall.rotation.x, (sp * 0.45 + (P.state === 'dash' ? 0.4 : 0) + Math.sin(time * 9) * 0.04 * sp), 0.15);
@@ -2745,7 +3074,9 @@ const camOff = new V3(0, 13.5, 10.5), camTarget = new V3();
 let camHold = null; // test hook: fixed close-up camera {pos:[x,y,z], look:[x,y,z]}
 function updateCamera(dt) {
   if (camHold) { camera.position.fromArray(camHold.pos); camera.lookAt(...camHold.look); sun.position.set(camHold.look[0] - 6, 14, camHold.look[2] + 5); sun.target.position.fromArray(camHold.look); return; }
-  const k = camera.aspect < 0.8 ? 1.45 : 1;
+  if (ED.open) { edCamera(dt); return; }
+  // the prologue is a conversation: the camera comes in closer
+  const k = (camera.aspect < 0.8 ? 1.45 : 1) * (hub ? 0.62 : 1);
   const want = P.pos.clone();
   if (!isTouch && P.state !== 'dead') { const a = new V3().subVectors(aimPoint, P.pos).setY(0); if (a.length() > 6) a.setLength(6); want.addScaledVector(a, 0.16); }
   camTarget.lerp(want, 1 - Math.exp(-6 * dt));
@@ -2787,6 +3118,309 @@ function updateHUD(dt) {
 }
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
+/* ---------------- character editor ----------------
+   Opened by the guide in the prologue (first play) or from the title. The panel edits a draft look; the player in the
+   arena is rebuilt live (colours in place, hair swapped, body rebuilt only when shape changes). Hairstyle cards are
+   real renders of the current head with each style, drawn off-screen. */
+const ED = { open: false, from: null, yaw: 0, zoom: 0, zt: 0, tab: 'basic', draft: null, start: null, thumbs: {}, thumbKey: '', drag: null, wasRunning: false };
+const HAIR_ORDER = ['long', 'buns', 'parted', 'buzzed_f', 'buzzed', 'none'];
+const TABS = [['basic', '기본'], ['face', '얼굴'], ['body', '체형'], ['outfit', '의상']];
+const TAB_ZOOM = { basic: 0.55, face: 1, body: 0, outfit: 0 };
+// editor lighting: a warm key from the front, a cool rim behind, so the figure reads like a character-select screen
+const edLights = new THREE.Group();
+{
+  const key = new THREE.DirectionalLight(0xffe6d0, 1.5); key.position.set(1.6, 2.6, 3); key.target.position.set(0, 1, 0);
+  const rim = new THREE.DirectionalLight(0x8fb4ff, 2.2); rim.position.set(-2, 2.2, -2.6); rim.target.position.set(0, 1.2, 0);
+  const fill = new THREE.PointLight(0xffd2b0, 2.2, 6, 2); fill.position.set(-1.2, 1.4, 1.6);
+  edLights.add(key, key.target, rim, rim.target, fill);
+}
+/* off-screen portraits: render to a target, read back, gamma-encode (targets stay linear), flip, shrink 2:1 */
+const TH = { size: 256 };
+function thumbSetup() {
+  if (TH.rt) return;
+  TH.rt = new THREE.WebGLRenderTarget(TH.size, TH.size);
+  TH.scene = new THREE.Scene(); TH.scene.background = new THREE.Color(0x141821); TH.scene.environment = scene.environment;
+  TH.scene.add(new THREE.HemisphereLight(0xaab6d6, 0x15161c, 0.55));
+  const key = new THREE.DirectionalLight(0xfff0e2, 1.1); key.position.set(1.5, 2, 2.6); TH.scene.add(key);
+  const rim = new THREE.DirectionalLight(0x8fb4ff, 1.3); rim.position.set(-2, 1.6, -2.2); TH.scene.add(rim);
+  TH.cam = new THREE.PerspectiveCamera(24, 1, 0.05, 20);
+  TH.px = new Uint8Array(TH.size * TH.size * 4);
+  TH.big = document.createElement('canvas'); TH.big.width = TH.big.height = TH.size;
+  TH.small = document.createElement('canvas'); TH.small.width = TH.small.height = TH.size / 2;
+  TH.lut = new Uint8Array(256); for (let i = 0; i < 256; i++) { const v = i / 255; TH.lut[i] = Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)); }
+}
+function renderThumbs(look, keys, apply) {
+  thumbSetup();
+  const rig = makeHeroRig(look, { garments: false }); TH.scene.add(rig.root);
+  rig.play('Idle', { from: 0.6 }); rig.update(0); rig.root.updateMatrixWorld(true);
+  const c = rig.bones.Head.getWorldPosition(new V3()).add(new V3(0, 0.09, 0));
+  TH.cam.position.copy(c).add(new V3(0.3, 0.03, 0.62)); TH.cam.lookAt(c);
+  const S = TH.size, bg = TH.big.getContext('2d'), sg = TH.small.getContext('2d'), out = {};
+  for (const k of keys) {
+    apply(rig, k);
+    renderer.setRenderTarget(TH.rt); renderer.render(TH.scene, TH.cam);
+    renderer.readRenderTargetPixels(TH.rt, 0, 0, S, S, TH.px);
+    const im = bg.createImageData(S, S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = ((S - 1 - y) * S + x) * 4, o = (y * S + x) * 4;
+      im.data[o] = TH.lut[TH.px[i]]; im.data[o + 1] = TH.lut[TH.px[i + 1]]; im.data[o + 2] = TH.lut[TH.px[i + 2]]; im.data[o + 3] = 255;
+    }
+    bg.putImageData(im, 0, 0);
+    sg.drawImage(TH.big, 0, 0, S / 2, S / 2);
+    out[k] = TH.small.toDataURL('image/jpeg', 0.86);
+  }
+  renderer.setRenderTarget(null);
+  TH.scene.remove(rig.root); disposeRig(rig);
+  return out;
+}
+let thumbTimer = 0;
+function refreshThumbs(now = false) {
+  const d = ED.draft, key = JSON.stringify([d.kind, d.skin, d.hairCol, d.brows, d.beard, d.eye]);
+  if (key === ED.thumbKey) return;
+  clearTimeout(thumbTimer);
+  const run = () => {
+    ED.thumbKey = key;
+    ED.thumbs = renderThumbs(d, HAIR_ORDER, (rig, k) => dressHair(rig, { ...d, hair: k }));
+    document.querySelectorAll('#czBody .thumb img').forEach(img => { img.src = ED.thumbs[img.dataset.h] || ''; });
+  };
+  if (now) run(); else thumbTimer = setTimeout(run, 220);
+}
+
+/* panel */
+const swatches = (key, list) => {
+  const cur = ED.draft[key];
+  return `<div class="sw-row">${list.map(c => `<button type="button" class="sw" style="--c:${c}" data-k="${key}" data-v="${c}" aria-label="${c}" aria-pressed="${c === cur}"></button>`).join('')}`
+    + `<label class="sw sw-pick" title="직접 고르기"><input type="color" data-color="${key}" value="${cur}" aria-label="직접 고르기"><span aria-hidden="true">+</span></label></div>`;
+};
+const chips = (key, opts) => `<div class="chips">${opts.map(([v, l]) => `<button type="button" class="chip" data-k="${key}" data-v="${v}" aria-pressed="${String(ED.draft[key]) === String(v)}">${l}</button>`).join('')}</div>`;
+const sec = (title, html, note = '') => `<section class="cz-sec"><h3>${title}${note ? `<small>${note}</small>` : ''}</h3>${html}</section>`;
+function renderPanel() {
+  const d = ED.draft; let h = '';
+  if (ED.tab === 'basic') {
+    h += sec('성별', `<div class="sex">${[['f', '여성'], ['m', '남성']].map(([v, l]) => `<button type="button" class="sexbtn" data-k="kind" data-v="${v}" aria-pressed="${d.kind === v}">${l}</button>`).join('')}</div>`);
+    h += sec('헤어스타일', `<div class="thumbs">${HAIR_ORDER.map(k => `<button type="button" class="thumb" data-k="hair" data-v="${k}" aria-pressed="${d.hair === k}"><img alt="" data-h="${k}" src="${ED.thumbs[k] || ''}"><span>${HAIR_NAMES[k]}</span></button>`).join('')}</div>`);
+    h += sec('머리 색', swatches('hairCol', PALETTE.hairCol));
+  } else if (ED.tab === 'face') {
+    h += sec('피부색', swatches('skin', PALETTE.skin));
+    h += sec('눈동자', swatches('eye', PALETTE.eye));
+    h += sec('눈썹', chips('brows', Object.entries(BROW_NAMES)));
+    h += sec('수염', chips('beard', [[false, '없음'], [true, '턱수염']]));
+  } else if (ED.tab === 'body') {
+    h += sec('체형', chips('build', BUILDS[d.kind].map((b, i) => [i, b.name])));
+    h += sec('세부 조정', `<div class="sliders">${DETAIL.map(x => `<label class="sl"><span>${x.name}</span><input type="range" min="-50" max="50" step="1" data-d="${x.k}" value="${d.d[x.k] || 0}"><output>${d.d[x.k] || 0}</output></label>`).join('')}</div>`, '두 번 누르면 0');
+  } else {
+    h += sec('상의 · 티셔츠', swatches('top', PALETTE.top));
+    h += sec('하의 · 청바지', swatches('pants', PALETTE.pants));
+    h += sec('신발 · 운동화', swatches('shoe', PALETTE.shoe));
+    h += `<p class="cz-note">옷 종류를 바꾸는 기능(갑옷·로브 등)은 다음 단계에서 들어옵니다.</p>`;
+  }
+  $('czBody').innerHTML = h;
+  document.querySelectorAll('.cz-tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === ED.tab)));
+}
+// apply the draft at most once per frame (sliders fire many input events)
+let applyQueued = false;
+function edChanged() {
+  if (!applyQueued) { applyQueued = true; requestAnimationFrame(() => { applyQueued = false; if (ED.open) applyLook(ED.draft); }); }
+  if (ED.tab === 'basic' || ED.tab === 'face') refreshThumbs();
+}
+function setDraft(k, v) {
+  const d = ED.draft;
+  if (k === 'kind') {
+    if (v === d.kind) return;
+    // switching gender keeps colours and sliders; hair, brows, beard and body type reset to that gender's defaults
+    const n = defaultLook(v); ED.draft = { ...n, skin: d.skin, hairCol: d.hairCol, eye: d.eye, top: d.top, pants: d.pants, shoe: d.shoe, d: { ...d.d } };
+  } else ED.draft = { ...d, [k]: v };
+  edChanged();
+}
+$('czBody').addEventListener('click', e => {
+  const b = e.target.closest('[data-k]'); if (!b) return;
+  const k = b.dataset.k; let v = b.dataset.v;
+  if (k === 'beard') v = v === 'true'; else if (k === 'build') v = +v;
+  setDraft(k, v); renderPanel();
+});
+$('czBody').addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.d) { ED.draft = { ...ED.draft, d: { ...ED.draft.d, [t.dataset.d]: +t.value } }; t.nextElementSibling.textContent = t.value; edChanged(); }
+  else if (t.dataset.color) {
+    setDraft(t.dataset.color, t.value.toLowerCase());
+    t.closest('.sw-row').querySelectorAll('.sw[data-v]').forEach(s => s.setAttribute('aria-pressed', String(s.dataset.v === t.value.toLowerCase())));
+  }
+});
+$('czBody').addEventListener('dblclick', e => {
+  const t = e.target; if (!t.dataset || !t.dataset.d) return;
+  t.value = 0; t.dispatchEvent(new Event('input', { bubbles: true }));
+});
+document.querySelectorAll('.cz-tabs [data-tab]').forEach(b => b.addEventListener('click', () => {
+  ED.tab = b.dataset.tab; ED.zoom = TAB_ZOOM[ED.tab]; syncZoomBtn(); renderPanel();
+  if (ED.tab === 'basic') refreshThumbs(true);
+}));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+$('czRandom').addEventListener('click', () => {
+  const kind = Math.random() < 0.5 ? 'f' : 'm', l = defaultLook(kind);
+  Object.assign(l, {
+    build: Math.floor(Math.random() * 3), hair: pick(HAIR_ORDER.slice(0, 5)), brows: pick(['brows_f', 'brows_m']), beard: kind === 'm' && Math.random() < 0.35,
+    skin: pick(PALETTE.skin), hairCol: pick(PALETTE.hairCol), eye: pick(PALETTE.eye), top: pick(PALETTE.top), pants: pick(PALETTE.pants), shoe: pick(PALETTE.shoe)
+  });
+  for (const x of DETAIL) if (Math.random() < 0.5) l.d[x.k] = Math.round(rand(-22, 22));
+  ED.draft = l; edChanged(); renderPanel();
+});
+$('czReset').addEventListener('click', () => { ED.draft = defaultLook(ED.draft.kind); edChanged(); renderPanel(); });
+$('czDone').addEventListener('click', () => closeEditor(true));
+$('czCancel').addEventListener('click', () => closeEditor(false));
+$('czRotL').addEventListener('click', () => { ED.yaw -= Math.PI / 4; });
+$('czRotR').addEventListener('click', () => { ED.yaw += Math.PI / 4; });
+function syncZoomBtn() { $('czZoom').textContent = ED.zoom > 0.7 ? '전신 보기' : '얼굴 보기'; }
+$('czZoom').addEventListener('click', () => { ED.zoom = ED.zoom > 0.7 ? 0 : 1; syncZoomBtn(); });
+// drag anywhere on the figure side to turn it
+canvas.addEventListener('pointerdown', e => { if (!ED.open) return; ED.drag = { x: e.clientX, id: e.pointerId }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => { if (ED.drag && e.pointerId === ED.drag.id) { ED.yaw += (e.clientX - ED.drag.x) * 0.012; ED.drag.x = e.clientX; } });
+const dragEnd = e => { if (ED.drag && e.pointerId === ED.drag.id) ED.drag = null; };
+canvas.addEventListener('pointerup', dragEnd); canvas.addEventListener('pointercancel', dragEnd);
+
+function openEditor(from) {
+  ED.open = true; ED.from = from; ED.start = PM.armed ? PM.look : null;
+  ED.draft = cleanLook(JSON.parse(JSON.stringify(LOOK || defaultLook(Math.random() < 0.5 ? 'f' : 'm'))));
+  ED.wasRunning = running; running = false;
+  for (const k in keys) keys[k] = false;
+  ED.yaw = 0; ED.tab = 'basic'; ED.zoom = TAB_ZOOM.basic; ED.zt = 0; syncZoomBtn();
+  setState('idle'); P.facing = 0;
+  applyLook(ED.draft);
+  if (hub) hub.npc.root.visible = false;
+  scene.add(edLights); edLights.position.copy(P.pos);
+  $('czEyebrow').textContent = from === 'prologue' ? '캐릭터 생성' : '외형 변경';
+  $('czCancel').hidden = from === 'prologue';
+  $('overlay').hidden = true; $('pauseBtn').hidden = true; hubUI();
+  document.body.classList.add('editing'); $('cz').hidden = false;
+  renderPanel(); refreshThumbs(true);
+  $('czDone').focus({ preventScroll: true });
+}
+function closeEditor(ok) {
+  if (!ED.open) return;
+  if (ok) { saveLook(cleanLook(ED.draft)); applyLook(LOOK); }
+  else if (ED.start) applyLook(ED.start); else PM = buildPlayer(null, PM);
+  ED.open = false; ED.drag = null;
+  $('cz').hidden = true; document.body.classList.remove('editing');
+  camera.clearViewOffset(); scene.remove(edLights); bloom.strength = 1.0; bloom.threshold = 0.8;
+  running = ED.wasRunning;
+  $('lookBtn').hidden = !LOOK; refreshTitle();
+  if (ED.from === 'prologue') { hub.npc.root.visible = true; hubAfterEditor(); }
+  else { if (ok) setState('nod', 1.6); $('overlay').hidden = false; $('lookBtn').focus(); }
+}
+function edCamera(dt) {
+  ED.zt = lerp(ED.zt, ED.zoom, 1 - Math.exp(-5 * dt));
+  const W = innerWidth, H = innerHeight, mob = W < 760, p = P.pos, z = ED.zt;
+  PM.root.updateMatrixWorld(true);
+  const hy = PM.rig.bones.Head.getWorldPosition(_ta).y + 0.08;
+  // on phones the figure only gets the top half of the screen, so the camera stands further back
+  const dist = lerp(mob ? 6.6 : 3.5, mob ? 1.9 : 1.0, z), ly = lerp(0.9, hy - 0.01, z), cy = lerp(1.05, hy + 0.03, z);
+  camera.position.set(p.x, cy, p.z + dist); camera.lookAt(p.x, ly, p.z);
+  // keep the figure centred in the space the panel leaves free
+  const pw = $('czPanel').offsetWidth || 0, ph = $('czPanel').offsetHeight || 0;
+  if (mob) camera.setViewOffset(W, H, 0, ph * 0.5, W, H); else camera.setViewOffset(W, H, pw * 0.5, 0, W, H);
+  edLights.position.copy(p);
+  sun.position.set(p.x - 4, 10, p.z + 6); sun.target.position.copy(p);
+  // bloom is tuned for spear effects; on a lit close-up it would halo skin and white cloth
+  bloom.strength = 0.3; bloom.threshold = 1.05;
+}
+
+/* ---------------- prologue: the blank wakes up, the guide asks who you are ---------------- */
+let hub = null;
+const GUIDE = '길잡이';
+const GUIDE_LOOK = cleanLook({ kind: 'm', build: 0, hair: 'buzzed', beard: true, brows: 'brows_m', skin: '#ad7552', hairCol: '#b9b3ab', eye: '#5c6b78', top: '#3c4a34', pants: '#4a4c50', shoe: '#6a4a32', d: { height: 10, chest: -10 } });
+const HUB_INTRO = [
+  '……눈을 떴군. 일어설 수 있겠어?',
+  '지금 넌 이름도 얼굴도 없는 빈 껍데기야. 갈림길은 그런 자를 들여보내 주지 않지.',
+  '기억나는 대로 네 모습을 떠올려 봐. 머리부터 발끝까지.'
+];
+const HUB_OUTRO = [
+  '그래, 이제야 사람 같군.',
+  { t: '이 창을 받아. 빛을 머금은 창이다. 갈림길 끝에서 기다리는 놈들에게 쓰게 될 거야.', on: giveSpear },
+  '가라. 어느 길로 갈지는 네가 고르는 거다.'
+];
+function startPrologue() {
+  clearArena(); $('overlay').hidden = true;
+  if (PM.armed) PM = buildPlayer(null, PM);
+  P.pos.set(0, 0, 1.6); P.kv.set(0, 0, 0); P.hp = 100; P.inv = 0; P.facing = Math.PI; targetYaw = Math.PI;
+  setState('getup', CLIP.GetUp.duration / 1.15);
+  const npc = makeHeroRig(GUIDE_LOOK); npc.root.position.set(0.4, 0, -1.6); npc.root.rotation.y = 0.3; scene.add(npc.root);
+  npc.play('FoldArms');
+  hub = { npc, stage: 'free', talking: false, lines: null, line: 0, then: null, lookAt: null, typed: 0, full: '' };
+  running = true; $('pauseBtn').hidden = false; canvas.focus();
+  if (isTouch) { $('hubHint').textContent = '조이스틱으로 걸어가서 길잡이에게 말을 거세요'; $('hubPrompt').textContent = '대화하기'; }
+  $('hubHint').hidden = false; hubUI();
+}
+function endHub() {
+  if (!hub) return;
+  scene.remove(hub.npc.root); disposeRig(hub.npc); hub = null;
+  $('dlg').hidden = true; $('hubHint').hidden = true; $('hubPrompt').hidden = true;
+}
+const npcDist = () => hub ? Math.hypot(P.pos.x - hub.npc.root.position.x, P.pos.z - hub.npc.root.position.z) : 99;
+function hubInteract() {
+  if (!hub || ED.open || P.state === 'getup') return;
+  if (hub.talking) { advanceLine(); return; }
+  if (hub.stage === 'free' && npcDist() < 2.6) { hub.stage = 'intro'; talk(HUB_INTRO, () => openEditor('prologue')); }
+}
+function talk(lines, then) {
+  const n = hub.npc.root.position;
+  Object.assign(hub, { talking: true, lines, line: 0, then, lookAt: Math.atan2(n.x - P.pos.x, n.z - P.pos.z) });
+  $('hubHint').hidden = true; showLine();
+}
+function showLine() {
+  const l = hub.lines[hub.line], text = typeof l === 'string' ? l : l.t;
+  hub.full = text; hub.typed = 0;
+  $('dlgName').textContent = GUIDE; $('dlgText').textContent = ''; $('dlg').hidden = false;
+  if (l.on) l.on();
+  hub.npc.play('Talk', { fade: 0.3 }); Snd.servo(0, 0.25, 0.4);
+}
+function advanceLine() {
+  // first press finishes the typing, the next one moves on
+  if (hub.typed < hub.full.length) { hub.typed = hub.full.length; $('dlgText').textContent = hub.full; return; }
+  hub.line++;
+  if (hub.line < hub.lines.length) { showLine(); return; }
+  hub.talking = false; hub.lookAt = null; $('dlg').hidden = true; hub.npc.play('FoldArms', { fade: 0.4 });
+  const t = hub.then; hub.then = null; if (t) t();
+}
+$('dlg').addEventListener('pointerdown', e => { e.preventDefault(); hubInteract(); });
+$('hubPrompt').addEventListener('click', () => hubInteract());
+function hubAfterEditor() {
+  // the new body stays empty-handed until the guide hands over the spear
+  PM.spear.visible = false; PM.armed = false;
+  setState('nod', 1.6);
+  hub.stage = 'outro';
+  talk(HUB_OUTRO, () => { endHub(); startRun(); });
+}
+function giveSpear() {
+  PM.spear.visible = true; PM.armed = true; PM.rig.weaponSnap = true;
+  const c = PM.rig.bones.hand_r.getWorldPosition(new V3());
+  flareFX(c, 1.6, 0.4, 0.04); burst(c, null, 40, 5, 0.6, 2, 0.6, 0.9); hitLightAt(c, 30);
+  Snd.ready();
+}
+// per-frame: the guide turns to you and talks, the prompt floats over its head, the typed line grows
+const _hp = new V3();
+function updateHub(dt) {
+  if (!hub) return;
+  const n = hub.npc;
+  const want = Math.atan2(P.pos.x - n.root.position.x, P.pos.z - n.root.position.z);
+  if (npcDist() < 5) n.root.rotation.y = angLerp(n.root.rotation.y, want, 1 - Math.exp(-4 * dt));
+  n.update(dt);
+  if (hub.talking && hub.typed < hub.full.length) {
+    hub.typed = Math.min(hub.full.length, hub.typed + dt * 34);
+    $('dlgText').textContent = hub.full.slice(0, Math.floor(hub.typed));
+  }
+  hubUI();
+}
+function hubUI() {
+  const pr = $('hubPrompt');
+  const show = !!hub && !ED.open && !paused && !hub.talking && hub.stage === 'free' && P.state !== 'getup' && npcDist() < 2.6;
+  pr.hidden = !show;
+  if (!show) return;
+  hub.npc.bones.Head.getWorldPosition(_hp); _hp.y += 0.45; _hp.project(camera);
+  pr.style.left = ((_hp.x * 0.5 + 0.5) * innerWidth).toFixed(0) + 'px'; pr.style.top = ((-_hp.y * 0.5 + 0.5) * innerHeight).toFixed(0) + 'px';
+}
+function refreshTitle() { $('startBtn').textContent = LOOK ? '출격' : '시작'; }
+$('lookBtn').addEventListener('click', () => { Snd.init(); openEditor('title'); });
+$('lookBtn').hidden = !LOOK; refreshTitle();
+
 /* ---------------- game flow ---------------- */
 
 // drop every live effect (incl. a pending boss drop) so a restart or quit starts clean
@@ -2794,7 +3428,8 @@ function clearFX() { for (const f of FX) f.dispose && f.dispose(); FX.length = 0
 $('startBtn').addEventListener('click', () => {
   Snd.init();
   $('overlay').hidden = true;
-  startRun();
+  // first play: wake up as the blank and meet the guide; after that, straight to the map
+  if (!LOOK) startPrologue(); else startRun();
 });
 function toggleMute() {
   Snd.on = !Snd.on;
@@ -2842,6 +3477,8 @@ function confirmTwice(btn, fn) {
   disarm(); btn.classList.add('armed'); btn.innerHTML = `${btn.dataset.label} <small>진행이 사라져요 · 한 번 더</small>`;
 }
 function toTitle() {
+  if (ED.open) closeEditor(false);
+  endHub(); if (!LOOK && PM.armed) PM = buildPlayer(null, PM);
   paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true; $('mapview').hidden = true; document.body.classList.remove('onmap');
   for (const e of enemies) disposeEnemy(e);
   enemies.length = 0; spawnQueue = [];
@@ -2849,7 +3486,7 @@ function toTitle() {
   stopCharge(); clearFX();
   P.pos.set(0, 0, 0); P.kv.set(0, 0, 0); P.hp = 100; setState('idle'); dimTarget = 0; hitCombo = 0; wave = 0; score = 0; lastHud = '';
   $('ovEyebrow').textContent = TITLE.eb; $('ovTitle').innerHTML = TITLE.t; $('ovText').textContent = TITLE.p;
-  $('ovCtl').hidden = false; $('ovResult').hidden = true; $('startBtn').textContent = '출격';
+  $('ovCtl').hidden = false; $('ovResult').hidden = true; refreshTitle(); $('lookBtn').hidden = !LOOK;
   $('overlay').hidden = false; $('startBtn').focus();
 }
 $('pauseBtn').addEventListener('click', pauseGame);
@@ -2865,9 +3502,6 @@ $('oSfx').addEventListener('change', () => Snd.metal(0.5)); // a sample hit so t
 $('oBgm').addEventListener('input', e => { OPT.bgm = e.target.value / 100; Snd.applyVol(); saveOpt(); });
 $('pause').addEventListener('pointerdown', e => { if (e.target === $('pause')) resumeGame(); });
 syncOptUI();
-document.querySelectorAll('.hero-pick button[data-hero]').forEach(btn => btn.addEventListener('click', () => setHero(btn.dataset.hero)));
-document.querySelectorAll('.build-pick button').forEach((btn, i) => btn.addEventListener('click', () => setHero(heroKind, i)));
-syncHeroUI();
 function showVictory() {
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('pauseBtn').hidden = true;
@@ -2912,6 +3546,7 @@ function frame(now) {
   if (P.state === 'dead' && deadTimer > 0) { deadTimer -= rdt; if (deadTimer <= 0) showGameOver(); }
   updateFX(dt);
   updateSparks(hitstop > 0 ? rdt * 0.15 : dt);
+  updateHub(dt);
   animatePlayer(dt);
   updateCamera(rdt);
   hitLight.intensity *= Math.exp(-14 * rdt);
@@ -2922,11 +3557,14 @@ requestAnimationFrame(frame);
 if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
   // six bodies side by side in a relaxed stance: x positions are returned for framing
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
-    const r = makeHeroRig(kind, i); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);
+    const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);
     r.play('Idle', { from: 0.4 }); r.update(0.016); return x0 + i * gap;
   }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterNode, availNodes,
   // headless runs get no animation frames: advance the game by n fixed 60 fps steps
   tick: n => { const was = noRender; noRender = true; for (let i = 0; i < n; i++) frame(last + 1000 / 60); noRender = was; },
   setRender: on => { noRender = !on; },
-  get raid() { return raid; } };
+  get raid() { return raid; },
+  // prologue + editor
+  ED, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
+  clearLook: () => { LOOK = null; try { localStorage.removeItem('arcLancerLook'); } catch (e) {} } };
 </script>

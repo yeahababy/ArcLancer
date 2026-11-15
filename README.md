@@ -72,3 +72,14 @@ npx serve .
 - 스팀웍스 등록비 앱당 100달러, 상점 페이지는 출시 최소 2주 전 공개
 - 외부 에셋은 상업적 이용이 가능한 라이선스만 쓰고 출처를 기록하기 (CC0, CC-BY 가능 / NC 불가)
 - 필요한 콘텐츠: 스테이지, 보스, 성장 요소, 메뉴·설정·저장
+
+## VRoid(VRM) 캐릭터 (실험 중)
+
+- VRoid Studio에서 만든 VRM을 주인공으로 쓴다. VRM은 직접 애니메이션하지 않고, 숨긴 UAL 뼈대가 평소 동작을 재생하면 매 프레임 그 자세를 VRM 휴머노이드 뼈에 복사한다(둘 다 T자세·+Z 정면이라 쉬어 기준 회전 차이만 옮김). 그래서 모든 동작·창 코드가 그대로 돌아가고, 머리카락·치마는 VRM 스프링 본으로 흔들린다. 셰이딩은 VRM의 MToon(툰).
+- 라이브러리: `@pixiv/three-vrm@3.5.5` (CDN, import map).
+- 넣는 법: VRoid Studio에서 VRM 내보내기(텍스처 아틀라스 2048 이하, 폴리곤 줄이기 권장) → `assets/source/vroid/`에 두고
+  ```
+  cd tools && node build-vrm.mjs ../assets/source/vroid/내캐릭터.vrm hero_vrm
+  ```
+  → 주소 끝에 `?vrm=hero_vrm`을 붙이면 그 캐릭터로 플레이.
+- 테스트 샘플: three-vrm의 `VRM1_Constraint_Twist_Sample.vrm`(pixiv, 상업 이용·수정 허용, 표기 불필요)을 `vrm_sample`로 빌드해 쓴다(용량 때문에 git 제외).

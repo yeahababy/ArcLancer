@@ -390,7 +390,7 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
 </div>
 
 <script type="importmap">
-{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.5.5/lib/three-vrm.module.js"}}
 </script>
 <script type="module">
 import * as THREE from 'three';
@@ -1106,11 +1106,13 @@ class Rig {
       yawBone(this.bones.spine_01, -this.legYaw * 0.55);
       yawBone(this.bones.spine_02, -this.legYaw * 0.45);
     }
+    // a VRM body copies this (hidden) skeleton's pose; its own hand then carries the weapon
+    if (this.vrm) driveVrm(this, dt);
     // the two clip libraries disagree on hand orientation, so the weapon follows the forearm
     // (elbow → hand) with a bias toward where the body faces: thrusts point forward, raises point up
     if (this.weapon) {
-      const h = this.bones.hand_r;
-      _wd.subVectors(h.getWorldPosition(_wb), this.bones.lowerarm_r.getWorldPosition(_wa)).normalize();
+      const B = this.vb || this.bones, h = B.hand_r;
+      _wd.subVectors(h.getWorldPosition(_wb), B.lowerarm_r.getWorldPosition(_wa)).normalize();
       _wa.set(0, 0, 1).applyQuaternion(this.root.quaternion);
       _wd.addScaledVector(_wa, this.fwdBias).normalize();
       if (_wd.y < -0.4) { _wd.y = -0.4; _wd.normalize(); } // never spike straight into the floor
@@ -1240,7 +1242,8 @@ function dressKnight(rig, m, o = {}) {
   }
 }
 function addSpear(rig, tipMat, shaftMat = matShaft) {
-  const hold = new THREE.Group(); hold.position.set(0, 0.085, 0); rig.bones.hand_r.add(hold);
+  // VRM hand bones keep world-aligned axes (local Y is up, not along the hand), so no grip offset there
+  const hold = new THREE.Group(); if (!rig.vb) hold.position.set(0, 0.085, 0); (rig.vb || rig.bones).hand_r.add(hold);
   const { spear, tip } = makeSpear(0, tipMat, shaftMat); hold.add(spear);
   const tipAnchor = new THREE.Object3D(); tipAnchor.position.z = 2.5; spear.add(tipAnchor);
   const midAnchor = new THREE.Object3D(); midAnchor.position.z = 1.15; spear.add(midAnchor);
@@ -1695,10 +1698,88 @@ function makeMannequinRig() {
   dressGarments(rig, st);
   return rig;
 }
+/* ---- VRM bodies (VRoid Studio characters) ----
+   The VRM is not animated directly. A hidden UAL skeleton plays the usual clips (so every move, the leg/chest
+   twist and the weapon code work unchanged) and each frame its pose is copied onto the VRM's normalized humanoid
+   bones: both rest in a T-pose facing +Z, so a bone's rotation away from rest carries straight across.
+   three-vrm then drives the real bones, MToon (toon) shading, and spring bones (hair and skirt sway). */
+const VRM_MAP = [
+  ['pelvis', 'hips'], ['spine_01', 'spine'], ['spine_02', 'chest'], ['spine_03', 'upperChest'], ['neck_01', 'neck'], ['Head', 'head'],
+  ...['l', 'r'].flatMap(s => {
+    const S = s === 'l' ? 'left' : 'right';
+    const fingers = [['thumb', 'Thumb', ['Metacarpal', 'Proximal', 'Distal']], ['index', 'Index'], ['middle', 'Middle'], ['ring', 'Ring'], ['pinky', 'Little']]
+      .flatMap(([u, v, segs = ['Proximal', 'Intermediate', 'Distal']]) => segs.map((g, i) => [`${u}_0${i + 1}_${s}`, `${S}${v}${g}`]));
+    return [[`clavicle_${s}`, `${S}Shoulder`], [`upperarm_${s}`, `${S}UpperArm`], [`lowerarm_${s}`, `${S}LowerArm`], [`hand_${s}`, `${S}Hand`], ...fingers,
+      [`thigh_${s}`, `${S}UpperLeg`], [`calf_${s}`, `${S}LowerLeg`], [`foot_${s}`, `${S}Foot`], [`ball_${s}`, `${S}Toes`]];
+  })
+];
+let VRM_BODY = null; // the loaded VRM (one instance; it is moved between rigs)
+async function loadVrm(mod) {
+  const { VRMLoaderPlugin, VRMUtils } = await import('@pixiv/three-vrm');
+  const { default: b64 } = await import(mod);
+  const str = atob(b64), bin = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) bin[i] = str.charCodeAt(i);
+  const loader = new GLTFLoader(); loader.register(p => new VRMLoaderPlugin(p));
+  const vrm = (await loader.parseAsync(bin.buffer, '')).userData.vrm;
+  VRMUtils.rotateVRM0(vrm); // VRM 0.x faces -Z
+  VRMUtils.removeUnnecessaryJoints?.(vrm.scene);
+  vrm.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; } });
+  return (VRM_BODY = vrm);
+}
+const _vq = new THREE.Quaternion(), _vq2 = new THREE.Quaternion(), _vS = new THREE.Quaternion(), _vSi = new THREE.Quaternion(), _vp = new V3();
+// call on a rig still in its rest (bind) pose, before any clip has played
+function attachVrm(rig, vrm) {
+  const H = vrm.humanoid;
+  rig.model.traverse(o => { if (o.isMesh) o.visible = false; });
+  // size the driver so its hips sit at the VRM's hip height: strides and the weapon hand then line up
+  rig.model.updateMatrixWorld(true); vrm.scene.updateMatrixWorld(true);
+  const vh = H.getNormalizedBoneNode('hips').getWorldPosition(new V3()).y - vrm.scene.getWorldPosition(new V3()).y;
+  const uh = rig.bones.pelvis.getWorldPosition(new V3()).y - rig.root.getWorldPosition(new V3()).y;
+  rig.model.scale.multiplyScalar(vh / uh); rig.model.updateMatrixWorld(true);
+  const rootInv = rig.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const pairs = [], byNode = new Map();
+  for (const [u, v] of VRM_MAP) {
+    const b = rig.bones[u], n = H.getNormalizedBoneNode(v); if (!b || !n) continue;
+    const restInv = rootInv.clone().multiply(b.getWorldQuaternion(new THREE.Quaternion())).invert();
+    const p = { b, n, restInv, w: new THREE.Quaternion(), parent: null };
+    for (let a = n.parent; a && a !== vrm.scene; a = a.parent) if (byNode.has(a)) { p.parent = byNode.get(a); break; }
+    pairs.push(p); byNode.set(n, p);
+  }
+  const hips = byNode.get(H.getNormalizedBoneNode('hips'));
+  rig.root.add(vrm.scene);
+  rig.vrm = { vrm, pairs, hips, hip0: hips.n.position.clone(), uhip0: rig.bones.pelvis.getWorldPosition(new V3()).applyMatrix4(rig.root.matrixWorld.clone().invert()), rootInv };
+  const R = n => H.getRawBoneNode(n);
+  rig.vb = { hand_r: R('rightHand'), lowerarm_r: R('rightLowerArm'), spine_03: R('upperChest') || R('chest'), Head: R('head'), hand_l: R('leftHand') };
+  rig.headScale = 1;
+}
+function driveVrm(rig, dt) {
+  const V = rig.vrm, S = _vS.copy(V.vrm.scene.quaternion), Si = _vSi.copy(S).invert();
+  _vq2.copy(rig.root.getWorldQuaternion(_vq2)).invert();
+  for (const p of V.pairs) {
+    // delta from rest in root space, re-expressed in the VRM scene's frame (VRM 0.x is turned 180°)
+    p.b.getWorldQuaternion(_vq); _vq.premultiply(_vq2).multiply(p.restInv);
+    p.w.copy(Si).multiply(_vq).multiply(S);
+    if (p.parent) p.n.quaternion.copy(p.parent.w).invert().multiply(p.w); else p.n.quaternion.copy(p.w);
+  }
+  // hips travel (bob, crouches, getting up off the floor)
+  rig.root.updateMatrixWorld(true);
+  _vp.copy(rig.bones.pelvis.getWorldPosition(_vp)).applyMatrix4(_m4.copy(rig.root.matrixWorld).invert()).sub(V.uhip0).applyQuaternion(Si);
+  V.hips.n.position.copy(V.hip0).add(_vp);
+  V.vrm.update(Math.max(dt, 1e-4));
+}
+const _m4 = new THREE.Matrix4();
+// a driver skeleton wearing the loaded VRM
+function makeVrmRig() {
+  const rig = new Rig(matJoint, 1, KNIGHT);
+  attachVrm(rig, VRM_BODY);
+  rig.mats = { body: new THREE.MeshStandardMaterial({ emissive: new THREE.Color(0, 0, 0) }), hairs: {} }; // blink target (unused on MToon)
+  return rig;
+}
+let USE_VRM = false;
 // look null = the mannequin (before the editor has been used). The spear only appears once the hero has a look.
 function buildPlayer(look, old = null) {
-  if (old) { scene.remove(old.root); disposeRig(old.rig); }
-  const rig = look ? makeHeroRig(look) : makeMannequinRig();
+  if (old) { scene.remove(old.root); if (old.rig.vrm) old.rig.root.remove(old.rig.vrm.vrm.scene); disposeRig(old.rig); }
+  const rig = USE_VRM && VRM_BODY ? makeVrmRig() : look ? makeHeroRig(look) : makeMannequinRig();
   const w = addSpear(rig, matTip, matShaftP); w.hold.visible = !!look;
   const chest = new THREE.Object3D(); chest.position.set(0, 0.05, 0.25); rig.bones.spine_03.add(chest);
   const tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); tipLight.position.z = 2.35; w.spear.add(tipLight);
@@ -1707,6 +1788,14 @@ function buildPlayer(look, old = null) {
   return { look, armed: !!look, rig, root: rig.root, spear: w.hold, tip: w.tip, tipAnchor: w.tipAnchor, midAnchor: w.midAnchor, tipLight, chest, trail: old ? old.trail : new Trail() };
 }
 let PM = buildPlayer(LOOK);
+// ?vrm=<name> plays as assets/<name>.vrm.js (built by tools/build-vrm.mjs) instead of the customizable hero
+{
+  const name = new URLSearchParams(location.search).get('vrm');
+  if (name && /^[\w-]+$/.test(name)) {
+    try { await loadVrm(`./assets/${name}.vrm.js`); USE_VRM = true; PM = buildPlayer(LOOK || defaultLook('f'), PM); }
+    catch (err) { console.warn('VRM load failed', err); }
+  }
+}
 // apply a look to the player, rebuilding only what changed: colours in place, hair swapped, body rebuilt
 function applyLook(look) {
   const prev = PM.look;
@@ -3566,5 +3655,15 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
   get raid() { return raid; },
   // prologue + editor
   ED, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
+  // VRoid test: load a VRM module, play as it, or stand it next to the current hero under the editor lights
+  loadVrm, useVrm: on => { USE_VRM = on; PM = buildPlayer(LOOK || defaultLook('f'), PM); },
+  compareVrm: (look = LOOK || defaultLook('f'), t = 0.5) => {
+    const a = makeHeroRig(look), b = makeVrmRig();
+    a.root.position.set(-0.5, 0, 0); b.root.position.set(0.5, 0, 0); scene.add(a.root, b.root);
+    for (const r of [a, b]) r.play('Idle', { from: t });
+    for (let i = 0; i < 90; i++) { a.update(1 / 60); b.update(1 / 60); } // let the spring bones settle
+    PM.root.visible = false; scene.add(edLights); bloom.strength = 0.3; bloom.threshold = 1.05;
+    return [a, b];
+  },
   clearLook: () => { LOOK = null; try { localStorage.removeItem('arcLancerLook'); } catch (e) {} } };
 </script>

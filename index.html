@@ -1212,7 +1212,7 @@ function buildPlayer(kind = heroKind, old = null) {
 }
 let PM = buildPlayer();
 function syncHeroUI() {
-  document.querySelectorAll('.hero-pick button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.hero === heroKind)));
+  document.querySelectorAll('.hero-pick button[data-hero]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.hero === heroKind)));
   document.querySelectorAll('.build-pick button').forEach((btn, i) => {
     btn.textContent = BUILDS[heroKind][i].name;
     btn.setAttribute('aria-pressed', String(i === heroBuild[heroKind]));
@@ -2247,7 +2247,7 @@ function toggleMute() {
   $('mute').textContent = Snd.on ? '소리 ON' : '소리 OFF';
 }
 $('mute').addEventListener('click', toggleMute);
-document.querySelectorAll('.hero-pick button').forEach(btn => btn.addEventListener('click', () => setHero(btn.dataset.hero)));
+document.querySelectorAll('.hero-pick button[data-hero]').forEach(btn => btn.addEventListener('click', () => setHero(btn.dataset.hero)));
 document.querySelectorAll('.build-pick button').forEach((btn, i) => btn.addEventListener('click', () => setHero(heroKind, i)));
 syncHeroUI();
 function showGameOver() {

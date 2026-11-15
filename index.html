@@ -104,8 +104,26 @@ body.lbox .lb{height:12vh}
 .hero-pick button:hover{border-color:var(--dim)}
 .hero-pick button[aria-pressed="true"]{border-color:var(--ember);color:var(--ink);background:rgba(255,122,42,.1)}
 .hero-pick button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+/* pause menu */
+#pauseBtn{position:fixed;pointer-events:auto;top:calc(100px + env(safe-area-inset-top,0px));right:calc(16px + env(safe-area-inset-right,0px));background:none;border:1px solid var(--line);color:var(--dim);font-family:var(--f-mono);font-size:10px;letter-spacing:.1em;padding:4px 8px;cursor:pointer}
+#pauseBtn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+#pause{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(5,6,9,.74);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);padding:16px}
+.pbox{width:min(360px,100%);display:grid;gap:16px;border-left:2px solid var(--ember);padding:8px 0 8px 24px}
+.pbox h2{margin:0;font-family:var(--f-display);font-weight:800;font-size:56px;line-height:.9;letter-spacing:.01em;color:var(--ink)}
+.plist{display:grid;gap:6px}
+.pitem{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;background:rgba(255,255,255,.03);border:1px solid var(--line);color:var(--ink);font-family:var(--f-body);font-size:15px;padding:12px 16px;cursor:pointer;transition:border-color .12s,background .12s}
+.pitem:hover,.pitem:focus-visible{border-color:var(--ember);background:rgba(255,122,42,.1);outline:none}
+.pitem kbd{font-family:var(--f-mono);font-size:10px;color:var(--dim);border:1px solid var(--line);padding:1px 5px}
+.pitem small{font-size:12px;color:var(--dim)}
+.pitem.armed{border-color:#d23a2a;background:rgba(210,58,42,.14);color:#ffc2b6}
+.prow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:14px;color:#c9c3b8}
+.tog{min-width:64px;background:rgba(255,255,255,.03);border:1px solid var(--line);color:var(--dim);font-family:var(--f-mono);font-size:11px;letter-spacing:.1em;padding:6px 10px;cursor:pointer}
+.tog[aria-pressed="true"]{border-color:var(--ember);color:var(--ink);background:rgba(255,122,42,.12)}
+.tog:focus-visible,.prow input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.prow input[type=range]{width:min(160px,45vw);accent-color:var(--ember)}
 @media (max-width:560px){
   .panel{padding-left:0}
+  #pauseBtn{top:calc(92px + env(safe-area-inset-top,0px))}
   .tr b{font-size:22px}
   #mute{top:calc(62px + env(safe-area-inset-top,0px))}
 }
@@ -129,6 +147,26 @@ body.lbox .lb{height:12vh}
   <div class="stat"><span>Score</span><b id="score">0</b></div>
 </div>
 <button id="mute" type="button">소리 ON</button>
+<button id="pauseBtn" type="button" hidden aria-label="메뉴 열기">Ⅱ 메뉴</button>
+<div id="pause" hidden role="dialog" aria-modal="true" aria-labelledby="pTitle">
+  <div class="pbox">
+    <div class="eyebrow" id="pEyebrow">일시 정지</div>
+    <h2 id="pTitle">PAUSED</h2>
+    <div class="plist" id="pMain">
+      <button type="button" class="pitem" id="pResume">계속하기 <kbd>ESC</kbd></button>
+      <button type="button" class="pitem" id="pRestart" data-label="처음부터 다시">처음부터 다시</button>
+      <button type="button" class="pitem" id="pOpt">옵션</button>
+      <button type="button" class="pitem" id="pQuit" data-label="타이틀로 나가기">타이틀로 나가기</button>
+    </div>
+    <div class="plist" id="pOptPage" hidden>
+      <div class="prow"><span>소리 전체</span><button type="button" class="tog" id="oSound">ON</button></div>
+      <div class="prow"><label for="oSfx">효과음</label><input type="range" id="oSfx" min="0" max="100" step="5"></div>
+      <div class="prow"><label for="oBgm">배경음</label><input type="range" id="oBgm" min="0" max="100" step="5"></div>
+      <div class="prow"><span>화면 흔들림</span><button type="button" class="tog" id="oShake">ON</button></div>
+      <button type="button" class="pitem" id="pBack">돌아가기 <kbd>ESC</kbd></button>
+    </div>
+  </div>
+</div>
 <div id="combo"><b id="comboN">0</b><span>HIT</span></div>
 <div id="bossbar" class="hud" hidden><span>흑창 기사단장</span><div class="bar boss"><i id="bossHp"></i></div></div>
 <div id="banner"><b id="bannerT">WAVE 1</b><span id="bannerS"></span></div>
@@ -139,6 +177,7 @@ body.lbox .lb{height:12vh}
   <span><kbd>Space</kbd>회전 투척</span>
   <span><kbd>Q</kbd>섬광 일섬</span>
   <span><kbd>Shift</kbd>대시</span>
+  <span><kbd>ESC</kbd>메뉴</span>
 </div>
 
 <div id="touch" hidden>
@@ -163,6 +202,7 @@ body.lbox .lb{height:12vh}
       <dt><kbd>Space</kbd></dt><dd>창을 바퀴처럼 굴려 던지기 · 적을 갈아내고 돌아옴</dd>
       <dt><kbd>Q</kbd></dt><dd>섬광 일섬 · 화면이 어두워지고 적 앞으로 순간이동해 두 번 베기</dd>
       <dt><kbd>Shift</kbd></dt><dd>짧은 무적 대시</dd>
+      <dt><kbd>ESC</kbd></dt><dd>일시 정지 · 옵션 · 타이틀로 나가기</dd>
     </dl>
     <div class="result" id="ovResult" hidden>
       <div>도달 웨이브<b id="rWave">0</b></div>
@@ -299,6 +339,15 @@ const smokeTex = cnv(128, 128, (g) => {
 });
 
 /* ---------------- audio (synthesized) ---------------- */
+// player options (volume, screen shake) remembered per browser
+const OPT = { sfx: 0.75, bgm: 0.5, shake: true };
+try {
+  const o = JSON.parse(localStorage.getItem('arcLancerOpt') || 'null');
+  if (o) for (const k of ['sfx', 'bgm']) if (typeof o[k] === 'number') OPT[k] = clamp(o[k], 0, 1);
+  if (o && typeof o.shake === 'boolean') OPT.shake = o.shake;
+} catch (e) {}
+const saveOpt = () => { try { localStorage.setItem('arcLancerOpt', JSON.stringify(OPT)); } catch (e) {} };
+let paused = false;
 const Snd = {
   ctx: null, on: true,
   init() {
@@ -306,14 +355,68 @@ const Snd = {
     const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
     this.ctx = new C();
     const comp = this.ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5;
-    this.master = this.ctx.createGain(); this.master.gain.value = 0.75;
+    // master = sound effects bus, mus = background music bus; both pass through the impact ducker
+    this.master = this.ctx.createGain();
+    this.mus = this.ctx.createGain();
     this.ducker = this.ctx.createGain(); this.ducker.gain.value = 1;
-    this.master.connect(this.ducker); this.ducker.connect(comp); comp.connect(this.ctx.destination);
+    this.master.connect(this.ducker); this.mus.connect(this.ducker); this.ducker.connect(comp); comp.connect(this.ctx.destination);
+    this.applyVol();
+    setInterval(() => this.musicTick(), 200);
     const len = this.ctx.sampleRate * 2, b = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = b;
   },
   ok() { return this.ctx && this.on; },
+  applyVol() {
+    if (!this.ctx) return;
+    this.master.gain.value = this.on ? OPT.sfx : 0;
+    this.mus.gain.value = this.on ? OPT.bgm * 0.55 : 0;
+  },
+  /* background music, synthesized and scheduled ahead in bars: a dark minor pad with a sub bass;
+     during a fight a soft kick and off-beat hats join, and a boss opens the filter */
+  bar: 0, nextBar: 0,
+  musicTick() {
+    const c = this.ctx; if (!c || c.state !== 'running') return;
+    const BEAT = 60 / 84, BARL = BEAT * 4;
+    if (this.nextBar < c.currentTime) this.nextBar = c.currentTime + 0.05;
+    while (this.nextBar < c.currentTime + 0.6) { this.playBar(this.nextBar, BEAT, BARL, this.bar++); this.nextBar += BARL; }
+  },
+  playBar(t, BEAT, BARL, n) {
+    const c = this.ctx, fight = running && !paused, boss = enemies.some(e => e.type === 'boss' && !e.dead);
+    // Am – F – Dm – E (A minor, E major for the pull back home)
+    const CH = [[110, 130.81, 164.81], [87.31, 110, 130.81], [73.42, 87.31, 110], [82.41, 103.83, 123.47]][n % 4];
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7;
+    lp.frequency.setValueAtTime(boss ? 900 : fight ? 620 : 420, t);
+    lp.frequency.linearRampToValueAtTime(boss ? 1400 : fight ? 820 : 520, t + BARL * 0.5);
+    lp.frequency.linearRampToValueAtTime(boss ? 900 : fight ? 620 : 420, t + BARL);
+    const pg = c.createGain();
+    pg.gain.setValueAtTime(0.0001, t); pg.gain.linearRampToValueAtTime(0.09, t + 0.6);
+    pg.gain.setValueAtTime(0.09, t + BARL - 0.4); pg.gain.linearRampToValueAtTime(0.0001, t + BARL + 0.5);
+    lp.connect(pg).connect(this.mus);
+    CH.forEach(f => [-7, 7].forEach(cents => {
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f * 2; o.detune.value = cents;
+      o.connect(lp); o.start(t); o.stop(t + BARL + 0.6);
+    }));
+    // sub bass on beats 1 and 3
+    [0, 2].forEach(b => {
+      const tt = t + b * BEAT, o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = CH[0] / 2;
+      g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(0.32, tt + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, tt + BEAT * 1.6);
+      o.connect(g).connect(this.mus); o.start(tt); o.stop(tt + BEAT * 1.7);
+    });
+    if (!fight) return;
+    for (let b = 0; b < 4; b++) {
+      const tt = t + b * BEAT;
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(70, tt); o.frequency.exponentialRampToValueAtTime(34, tt + 0.22);
+      g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime(boss ? 0.5 : 0.36, tt + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.3);
+      o.connect(g).connect(this.mus); o.start(tt); o.stop(tt + 0.32);
+      const th = tt + BEAT / 2, s = c.createBufferSource(), hp = c.createBiquadFilter(), hg = c.createGain();
+      s.buffer = this.noise; hp.type = 'highpass'; hp.frequency.value = 7500;
+      hg.gain.setValueAtTime(0.0001, th); hg.gain.exponentialRampToValueAtTime(boss ? 0.07 : 0.045, th + 0.003); hg.gain.exponentialRampToValueAtTime(0.0001, th + 0.06);
+      s.connect(hp).connect(hg).connect(this.mus); s.start(th, Math.random()); s.stop(th + 0.08);
+    }
+  },
   t(d = 0) { return this.ctx.currentTime + d; },
   env(t, a, peak, dec) {
     const g = this.ctx.createGain();
@@ -809,10 +912,15 @@ class Rig {
     const at = n => this.phase * CLIP[n].duration;
     if (speed < 0.3) { this.play(idle, { fade: 0.22, speed: this.rate, from: at(idle) }); this.legTarget = 0; return; }
     let rel = wrapAng(moveYaw - faceYaw), dir = 1;
-    if (Math.abs(rel) > 1.95) { rel = wrapAng(rel - Math.PI); dir = -1; }
-    this.legTarget = clamp(rel, -1.15, 1.15);
-    const run = speed > runAt, n = run ? 'Jog' : 'Walk';
-    this.play(n, { fade: 0.2, from: at(n), speed: dir * this.rate * clamp(speed / (run ? runRate : walkRate), 0.6, 1.7) });
+    // moving away from where the chest aims = backpedal: the WALK cycle played in reverse
+    // (a reversed jog reads as running toward the aim while sliding backwards).
+    // Hysteresis keeps diagonals from flickering between the two.
+    const a = Math.abs(rel);
+    this.back = this.back ? a > 1.7 : a > 2.05;
+    if (this.back) { rel = wrapAng(rel - Math.PI); dir = -1; }
+    this.legTarget = clamp(rel, -1.25, 1.25);
+    const run = !this.back && speed > runAt, n = run ? 'Jog' : 'Walk';
+    this.play(n, { fade: 0.2, from: at(n), speed: dir * this.rate * clamp(speed / (run ? runRate : walkRate), 0.6, this.back ? 2.4 : 1.7) });
   }
   update(dt) {
     this.mixer.update(dt);
@@ -1298,7 +1406,7 @@ function canAct(a) {
   const c = CANCEL[P.state]; return c !== undefined && P.t >= c;
 }
 function act(a) {
-  if (!running) return;
+  if (!running || paused) return;
   if (a === 'ult' && P.ultCd > 0) return;
   if (canAct(a)) doAction(a); else buffer = { a, t: 0.35 };
 }
@@ -1338,7 +1446,7 @@ function doAction(a) {
     Snd.servo(0, 0.6, 1.2); chargeSnd = Snd.charge(); chargeFlare = makeFlare();
   }
 }
-function chargeDown() { chargeHeld = true; act('charge'); }
+function chargeDown() { if (paused) return; chargeHeld = true; act('charge'); }
 function chargeUp() { chargeHeld = false; if (buffer && buffer.a === 'charge') buffer = null; }
 
 function releaseCharge() {
@@ -1528,6 +1636,23 @@ const aimPoint = new V3(0, 0, 3);
 let targetYaw = 0;
 const touchMove = new THREE.Vector2();
 addEventListener('keydown', e => {
+  if (e.code === 'Escape' || e.code === 'KeyP') {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (paused) { if (!$('pOptPage').hidden) showPausePage('main'); else resumeGame(); }
+    else pauseGame();
+    return;
+  }
+  if (paused) {
+    // arrow keys walk the menu
+    if (e.code === 'ArrowDown' || e.code === 'ArrowUp') {
+      e.preventDefault();
+      const items = [...$('pause').querySelectorAll('button,input')].filter(x => x.offsetParent);
+      const i = items.indexOf(document.activeElement);
+      items[(i + (e.code === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    }
+    return;
+  }
   if (e.code === 'Space') e.preventDefault();
   if (e.repeat) return;
   keys[e.code] = true;
@@ -1539,7 +1664,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') toggleMute();
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyK' || e.code === 'KeyE') chargeUp(); });
-addEventListener('blur', () => { for (const k in keys) keys[k] = false; chargeUp(); });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; chargeUp(); pauseGame(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 canvas.addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; mouseNDC.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerType === 'touch') return;
@@ -1607,7 +1733,10 @@ function updatePlayer(dt) {
   const st = P.state;
   if (st === 'idle' || st === 'charge') P.facing = angLerp(P.facing, targetYaw, 1 - Math.exp(-(st === 'idle' ? 16 : 8) * dt));
   const mul = SPEED_MUL[st] ?? 1;
-  P.vel.copy(mv).multiplyScalar(6.2 * mul);
+  // stepping backward or sideways away from the aim is slower than running forward, so the feet keep up
+  let back = 1;
+  if (mv.lengthSq() > 0.01) back = 1 - 0.42 * clamp((angDiff(P.facing, Math.atan2(mv.x, mv.z)) - 1.2) / 0.85, 0, 1);
+  P.vel.copy(mv).multiplyScalar(6.2 * mul * back);
   P.moveAmt = lerp(P.moveAmt, mv.length() * (mul > 0.5 ? 1 : 0.3), 1 - Math.exp(-10 * dt));
   const f = fwd(P.attackYaw);
 
@@ -2201,7 +2330,7 @@ function updateCamera(dt) {
   camTarget.lerp(want, 1 - Math.exp(-6 * dt));
   camera.position.copy(camTarget).addScaledVector(camOff, k);
   shake = Math.max(0, shake - dt * 1.7);
-  const s = shake * shake * 0.6 * motionScale;
+  const s = OPT.shake ? shake * shake * 0.6 * motionScale : 0;
   camera.position.x += (Math.random() - 0.5) * s; camera.position.y += (Math.random() - 0.5) * s; camera.position.z += (Math.random() - 0.5) * s;
   camera.lookAt(camTarget.x, 0.8, camTarget.z);
   sun.position.set(P.pos.x - 6, 14, P.pos.z + 5); sun.target.position.copy(P.pos);
@@ -2236,17 +2365,82 @@ function resetGame() {
   wave = 0; waveTimer = 0.6; score = 0; hitCombo = 0; buffer = null; lastHud = ''; dimTarget = 0;
   running = true;
 }
+// drop every live effect (incl. a pending boss drop) so a restart or quit starts clean
+function clearFX() { for (const f of FX) f.dispose && f.dispose(); FX.length = 0; slowmo = 0; letterbox = 0; hitstop = 0; }
 $('startBtn').addEventListener('click', () => {
   Snd.init();
-  $('overlay').hidden = true;
-  resetGame(); canvas.focus();
+  $('overlay').hidden = true; $('pauseBtn').hidden = false;
+  clearFX(); resetGame(); canvas.focus();
 });
 function toggleMute() {
   Snd.on = !Snd.on;
-  if (Snd.master) Snd.master.gain.value = Snd.on ? 0.75 : 0;
-  $('mute').textContent = Snd.on ? '소리 ON' : '소리 OFF';
+  Snd.applyVol();
+  syncOptUI();
 }
 $('mute').addEventListener('click', toggleMute);
+
+/* ---------------- pause menu ---------------- */
+const TITLE = { eb: $('ovEyebrow').textContent, t: $('ovTitle').innerHTML, p: $('ovText').textContent };
+function syncOptUI() {
+  $('mute').textContent = Snd.on ? '소리 ON' : '소리 OFF';
+  $('oSound').textContent = Snd.on ? 'ON' : 'OFF'; $('oSound').setAttribute('aria-pressed', String(Snd.on));
+  $('oShake').textContent = OPT.shake ? 'ON' : 'OFF'; $('oShake').setAttribute('aria-pressed', String(OPT.shake));
+  $('oSfx').value = Math.round(OPT.sfx * 100); $('oBgm').value = Math.round(OPT.bgm * 100);
+}
+function disarm() { ['pRestart', 'pQuit'].forEach(id => { const b = $(id); b.classList.remove('armed'); b.textContent = b.dataset.label; }); }
+function showPausePage(p) {
+  disarm();
+  const opt = p === 'opt';
+  $('pMain').hidden = opt; $('pOptPage').hidden = !opt;
+  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : `일시 정지 · WAVE ${wave}`;
+  $('pTitle').textContent = opt ? 'OPTIONS' : 'PAUSED';
+  (opt ? $('oSound') : $('pResume')).focus();
+}
+function pauseGame() {
+  if (paused || !running || !$('overlay').hidden) return;
+  paused = true;
+  for (const k in keys) keys[k] = false;
+  chargeHeld = false; buffer = null;
+  if (P.state === 'charge') { stopCharge(); setState('idle'); }
+  // audio keeps running so the volume sliders can be judged; only the spinning-spear grind loop stops
+  if (wheel && wheel.snd) { wheel.snd.stop(); wheel.snd = null; }
+  $('pause').hidden = false; syncOptUI(); showPausePage('main');
+}
+function resumeGame() {
+  if (!paused) return;
+  paused = false; $('pause').hidden = true; disarm();
+  if (wheel && !wheel.snd) wheel.snd = Snd.grind();
+  last = performance.now(); canvas.focus();
+}
+// destructive choices ask once more instead of a separate dialog
+function confirmTwice(btn, fn) {
+  if (btn.classList.contains('armed')) { fn(); return; }
+  disarm(); btn.classList.add('armed'); btn.innerHTML = `${btn.dataset.label} <small>진행이 사라져요 · 한 번 더</small>`;
+}
+function toTitle() {
+  paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
+  for (const e of enemies) disposeEnemy(e);
+  enemies.length = 0; spawnQueue = [];
+  if (wheel) catchWheel();
+  stopCharge(); clearFX();
+  P.pos.set(0, 0, 0); P.kv.set(0, 0, 0); P.hp = 100; setState('idle'); dimTarget = 0; hitCombo = 0; wave = 0; score = 0; lastHud = '';
+  $('ovEyebrow').textContent = TITLE.eb; $('ovTitle').innerHTML = TITLE.t; $('ovText').textContent = TITLE.p;
+  $('ovCtl').hidden = false; $('ovResult').hidden = true; $('startBtn').textContent = '출격';
+  $('overlay').hidden = false; $('startBtn').focus();
+}
+$('pauseBtn').addEventListener('click', pauseGame);
+$('pResume').addEventListener('click', resumeGame);
+$('pOpt').addEventListener('click', () => showPausePage('opt'));
+$('pBack').addEventListener('click', () => showPausePage('main'));
+$('pRestart').addEventListener('click', e => confirmTwice(e.currentTarget, () => { resumeGame(); clearFX(); resetGame(); }));
+$('pQuit').addEventListener('click', e => confirmTwice(e.currentTarget, toTitle));
+$('oSound').addEventListener('click', toggleMute);
+$('oShake').addEventListener('click', () => { OPT.shake = !OPT.shake; saveOpt(); syncOptUI(); });
+$('oSfx').addEventListener('input', e => { OPT.sfx = e.target.value / 100; Snd.applyVol(); saveOpt(); });
+$('oSfx').addEventListener('change', () => Snd.metal(0.5)); // a sample hit so the level can be judged
+$('oBgm').addEventListener('input', e => { OPT.bgm = e.target.value / 100; Snd.applyVol(); saveOpt(); });
+$('pause').addEventListener('pointerdown', e => { if (e.target === $('pause')) resumeGame(); });
+syncOptUI();
 document.querySelectorAll('.hero-pick button[data-hero]').forEach(btn => btn.addEventListener('click', () => setHero(btn.dataset.hero)));
 document.querySelectorAll('.build-pick button').forEach((btn, i) => btn.addEventListener('click', () => setHero(heroKind, i)));
 syncHeroUI();
@@ -2264,7 +2458,9 @@ function showGameOver() {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const rdt = Math.min(0.05, (now - last) / 1000); last = now; time += rdt;
+  const rdt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (paused) { composer.render(); return; }
+  time += rdt;
   let dt = rdt;
   if (hitstop > 0) { hitstop -= rdt; dt = rdt * 0.04; }
   else if (slowmo > 0) { slowmo -= rdt; dt = rdt * 0.25; }

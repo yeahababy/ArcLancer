@@ -86,5 +86,10 @@ npx serve .
   ```
   cd tools && node build-varco.mjs ../assets/source/varco/sera_rigged.glb sera
   ```
-  → 주소에 `?body=sera`를 붙이면 그 캐릭터로 플레이(예: `http://localhost:5199/?body=sera`). 머리카락은 한 덩어리라 흔들리지 않는다.
+  → 주소에 `?body=sera`를 붙이면 그 캐릭터로 플레이(예: `http://localhost:5199/?body=sera`).
+- VARCO 애니메이션 스튜디오에서 받은 동작(파일마다 같은 몸 + 동작 1개)은 뼈와 동작만 뽑아 하나로 묶는다. 게임은 이 중 구르기(대시), 방향별 피격 4종, 쓰러짐(사망)을 몸에 직접 재생하고 나머지는 UAL 동작을 쓴다. 전환은 0.05~0.2초 섞는다. 동작마다 시작 방향이 달라서 첫 프레임 골반 방향으로 정면을 맞추고, 관절이 바닥 밑으로 가면 몸을 들어 올린다.
+  ```
+  cd tools && node build-varco-anims.mjs ../assets/source/varco/anim sera   → assets/sera_anims.glb.js
+  ```
+- 자동 리깅 보정(`prepSkinBody`): 등 뒤 머리카락(척추선보다 6cm 이상 뒤)을 가슴에 매단 새 뼈로 옮겨 허리를 숙여도 접히지 않고 중력·관성으로 흔들리게 함(`swayHair`). 손가락 뼈가 없어서 손가락 부분을 새 뼈로 나눠 오른손은 창을 쥐게, 왼손은 반쯤 굽힘.
 - 테스트 샘플: three-vrm의 `VRM1_Constraint_Twist_Sample.vrm`(pixiv, 상업 이용·수정 허용, 표기 불필요)을 `vrm_sample`로 빌드해 쓴다(용량 때문에 git 제외).

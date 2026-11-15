@@ -82,4 +82,9 @@ npx serve .
   cd tools && node build-vrm.mjs ../assets/source/vroid/내캐릭터.vrm hero_vrm
   ```
   → 주소 끝에 `?vrm=hero_vrm`을 붙이면 그 캐릭터로 플레이.
+- VARCO 3D 캐릭터(자동 리깅 GLB, Mixamo식 뼈 23개)도 같은 방식으로 붙인다. 바인드 자세가 A자세라서 뼈마다 "UAL 뼈와 같은 방향을 가리키도록 돌리는" 고정 보정값을 붙일 때 한 번 계산한다(`attachSkinBody`). 텍스처는 색 2048·노멀 1024 JPG로 줄인다.
+  ```
+  cd tools && node build-varco.mjs ../assets/source/varco/sera_rigged.glb sera
+  ```
+  → 주소에 `?body=sera`를 붙이면 그 캐릭터로 플레이(예: `http://localhost:5199/?body=sera`). 머리카락은 한 덩어리라 흔들리지 않는다.
 - 테스트 샘플: three-vrm의 `VRM1_Constraint_Twist_Sample.vrm`(pixiv, 상업 이용·수정 허용, 표기 불필요)을 `vrm_sample`로 빌드해 쓴다(용량 때문에 git 제외).

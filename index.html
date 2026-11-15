@@ -1108,6 +1108,7 @@ class Rig {
     }
     // a VRM body copies this (hidden) skeleton's pose; its own hand then carries the weapon
     if (this.vrm) driveVrm(this, dt);
+    if (this.skin) driveSkinBody(this);
     // the two clip libraries disagree on hand orientation, so the weapon follows the forearm
     // (elbow → hand) with a bias toward where the body faces: thrusts point forward, raises point up
     if (this.weapon) {
@@ -1243,7 +1244,9 @@ function dressKnight(rig, m, o = {}) {
 }
 function addSpear(rig, tipMat, shaftMat = matShaft) {
   // VRM hand bones keep world-aligned axes (local Y is up, not along the hand), so no grip offset there
-  const hold = new THREE.Group(); if (!rig.vb) hold.position.set(0, 0.085, 0); (rig.vb || rig.bones).hand_r.add(hold);
+  const hold = new THREE.Group(); (rig.vb || rig.bones).hand_r.add(hold);
+  if (rig.skin) { hold.scale.setScalar(rig.gripScale); hold.position.set(0, 0.075 * rig.gripScale, 0); } // Mixamo hand: Y along the hand
+  else if (!rig.vb) hold.position.set(0, 0.085, 0);
   const { spear, tip } = makeSpear(0, tipMat, shaftMat); hold.add(spear);
   const tipAnchor = new THREE.Object3D(); tipAnchor.position.z = 2.5; spear.add(tipAnchor);
   const midAnchor = new THREE.Object3D(); midAnchor.position.z = 1.15; spear.add(midAnchor);
@@ -1776,10 +1779,98 @@ function makeVrmRig() {
   return rig;
 }
 let USE_VRM = false;
+
+/* ---- skinned bodies with a Mixamo-style skeleton (VARCO 3D auto-rig: Hips, Spine..Spine2, LeftArm, LeftUpLeg ...) ----
+   Same idea as VRM: the hidden UAL skeleton plays the clips and its pose is copied across every frame. The body's
+   bind pose is not a T-pose (VARCO rigs in the A-pose of the source image) and its bone axes differ, so each bone
+   gets a fixed offset at attach time: rotate the body bone so it points the same way as the UAL bone at rest,
+   then follow the UAL bone's rotation from there.  world_body(t) = world_ual(t) · inv(rest_ual) · align · rest_body */
+const MIXAMO_MAP = [['pelvis', 'Hips'], ['spine_01', 'Spine'], ['spine_02', 'Spine1'], ['spine_03', 'Spine2'], ['neck_01', 'Neck'], ['Head', 'Head'],
+  ...['l', 'r'].flatMap(s => {
+    const S = s === 'l' ? 'Left' : 'Right';
+    return [[`clavicle_${s}`, `${S}Shoulder`], [`upperarm_${s}`, `${S}Arm`], [`lowerarm_${s}`, `${S}ForeArm`], [`hand_${s}`, `${S}Hand`],
+      [`thigh_${s}`, `${S}UpLeg`], [`calf_${s}`, `${S}Leg`], [`foot_${s}`, `${S}Foot`], [`ball_${s}`, `${S}ToeBase`]];
+  })];
+const SKIN_BODIES = {}; // name -> loaded gltf
+function attachSkinBody(rig, gltf) {
+  rig.model.traverse(o => { if (o.isMesh) o.visible = false; });
+  const body = SU.clone(gltf.scene), nb = {};
+  body.traverse(o => {
+    if (o.isBone) nb[o.name] = o;
+    if (o.isMesh) {
+      o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+      // the AI texture is painted near white (pale skin, silver hair): pull it under the bloom threshold
+      o.material = o.material.clone(); o.material.color.setScalar(0.62); o.material.envMapIntensity = 0.5;
+      if (o.material.normalScale) o.material.normalScale.setScalar(0.6);
+    }
+  });
+  rig.root.add(body);
+  rig.root.updateMatrixWorld(true);
+  const rootM = rig.root.matrixWorld.clone().invert(), rootQ = rig.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const pos = o => o.getWorldPosition(new V3()).applyMatrix4(rootM);
+  // face +Z like the driver, feet on the ground, hips at the driver's hip height
+  if (pos(nb.LeftToeBase).z < pos(nb.LeftFoot).z) { body.rotation.y = Math.PI; rig.root.updateMatrixWorld(true); }
+  const box = new THREE.Box3().setFromObject(body);
+  const minY = box.min.applyMatrix4(rootM).y, hipY = pos(nb.Hips).y - minY;
+  const uh = pos(rig.bones.pelvis).y;
+  const s = uh / hipY; body.scale.setScalar(s); body.position.y = -minY * s;
+  rig.root.updateMatrixWorld(true);
+  const pairs = [], byName = {};
+  for (const [u, v] of MIXAMO_MAP) {
+    const b = rig.bones[u], n = nb[v]; if (!b || !n) continue;
+    const p = { u, v, b, n, w: new THREE.Quaternion(), parent: null, off: null };
+    p.ub = rootQ.clone().multiply(b.getWorldQuaternion(new THREE.Quaternion()));
+    p.nb = rootQ.clone().multiply(n.getWorldQuaternion(new THREE.Quaternion()));
+    pairs.push(p); byName[v] = p;
+  }
+  const childOf = { Hips: 'Spine', Spine: 'Spine1', Spine1: 'Spine2', Spine2: 'Neck', Neck: 'Head' };
+  for (const S of ['Left', 'Right']) Object.assign(childOf, { [S + 'Shoulder']: S + 'Arm', [S + 'Arm']: S + 'ForeArm', [S + 'ForeArm']: S + 'Hand', [S + 'UpLeg']: S + 'Leg', [S + 'Leg']: S + 'Foot', [S + 'Foot']: S + 'ToeBase' });
+  const align = {};
+  for (const p of pairs) {
+    const c = byName[childOf[p.v]];
+    if (c) {
+      const du = pos(c.b).sub(pos(p.b)).normalize(), dv = pos(c.n).sub(pos(p.n)).normalize();
+      align[p.v] = new THREE.Quaternion().setFromUnitVectors(dv, du);
+    }
+  }
+  const leafParent = { Head: 'Neck', LeftHand: 'LeftForeArm', RightHand: 'RightForeArm', LeftToeBase: 'LeftFoot', RightToeBase: 'RightFoot' };
+  for (const p of pairs) {
+    const A = p.v === 'Hips' ? new THREE.Quaternion() : align[p.v] || align[leafParent[p.v]] || new THREE.Quaternion();
+    p.off = p.ub.clone().invert().multiply(A).multiply(p.nb);
+    for (let a = p.n.parent; a; a = a.parent) if (byName[a.name] && byName[a.name].n === a) { p.parent = byName[a.name]; break; }
+    // unmapped parent (the rig's Root node): its root-space rotation never changes
+    if (!p.parent) p.baseInv = rootQ.clone().multiply(p.n.parent.getWorldQuaternion(new THREE.Quaternion())).invert();
+  }
+  const hips = byName.Hips;
+  rig.skin = { body, pairs, hips, hipRest: pos(hips.n), uhip0: pos(rig.bones.pelvis), parentInv: hips.n.parent.matrixWorld.clone().invert().multiply(rig.root.matrixWorld) };
+  rig.vb = { hand_r: nb.RightHand, lowerarm_r: nb.RightForeArm, spine_03: nb.Spine2, Head: nb.Head, hand_l: nb.LeftHand };
+  rig.gripScale = 1 / s; // children of the body's bones inherit its scale
+  rig.headScale = 1;
+}
+const _sq = new THREE.Quaternion(), _sp = new V3();
+function driveSkinBody(rig) {
+  const K = rig.skin;
+  _sq.copy(rig.root.getWorldQuaternion(_sq)).invert();
+  for (const p of K.pairs) {
+    p.b.getWorldQuaternion(p.w); p.w.premultiply(_sq).multiply(p.off);
+    if (p.parent) p.n.quaternion.copy(p.parent.w).invert().multiply(p.w); else p.n.quaternion.copy(p.baseInv).multiply(p.w);
+  }
+  rig.root.updateMatrixWorld(true);
+  _sp.copy(rig.bones.pelvis.getWorldPosition(_sp)).applyMatrix4(_m4.copy(rig.root.matrixWorld).invert()).sub(K.uhip0).add(K.hipRest);
+  K.hips.n.position.copy(_sp.applyMatrix4(K.parentInv));
+  K.body.updateMatrixWorld(true);
+}
+function makeSkinRig(name) {
+  const rig = new Rig(matJoint, 1, KNIGHT);
+  attachSkinBody(rig, SKIN_BODIES[name]);
+  rig.mats = { body: new THREE.MeshStandardMaterial({ emissive: new THREE.Color(0, 0, 0) }), hairs: {} }; // blink target (unused)
+  return rig;
+}
+let USE_SKIN = null;
 // look null = the mannequin (before the editor has been used). The spear only appears once the hero has a look.
 function buildPlayer(look, old = null) {
   if (old) { scene.remove(old.root); if (old.rig.vrm) old.rig.root.remove(old.rig.vrm.vrm.scene); disposeRig(old.rig); }
-  const rig = USE_VRM && VRM_BODY ? makeVrmRig() : look ? makeHeroRig(look) : makeMannequinRig();
+  const rig = USE_SKIN && SKIN_BODIES[USE_SKIN] && look ? makeSkinRig(USE_SKIN) : USE_VRM && VRM_BODY ? makeVrmRig() : look ? makeHeroRig(look) : makeMannequinRig();
   const w = addSpear(rig, matTip, matShaftP); w.hold.visible = !!look;
   const chest = new THREE.Object3D(); chest.position.set(0, 0.05, 0.25); rig.bones.spine_03.add(chest);
   const tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); tipLight.position.z = 2.35; w.spear.add(tipLight);
@@ -1795,11 +1886,18 @@ let PM = buildPlayer(LOOK);
     try { await loadVrm(`./assets/${name}.vrm.js`); USE_VRM = true; PM = buildPlayer(LOOK || defaultLook('f'), PM); }
     catch (err) { console.warn('VRM load failed', err); }
   }
+  // ?body=<name> plays as assets/<name>.glb.js (a VARCO 3D auto-rigged body, built by tools/build-varco.mjs)
+  const body = new URLSearchParams(location.search).get('body');
+  if (body && /^[\w-]+$/.test(body)) {
+    try { SKIN_BODIES[body] = await loadB64(`./assets/${body}.glb.js`); USE_SKIN = body; PM = buildPlayer(LOOK || defaultLook('f'), PM); }
+    catch (err) { console.warn('body load failed', err); }
+  }
 }
 // apply a look to the player, rebuilding only what changed: colours in place, hair swapped, body rebuilt
 function applyLook(look) {
   const prev = PM.look;
   if (!prev || !PM.armed || lookKey(prev) !== lookKey(look)) { PM = buildPlayer(look, PM); return; }
+  if (PM.rig.skin || PM.rig.vrm) { PM.look = look; return; } // fixed bodies: nothing to recolour
   if (prev.hair !== look.hair || prev.beard !== look.beard || prev.brows !== look.brows) { paintMats(PM.rig.mats, look); dressHair(PM.rig, look); }
   else paintMats(PM.rig.mats, look);
   PM.look = look;

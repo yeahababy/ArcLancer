@@ -93,6 +93,7 @@ body.lbox .lb{height:12vh}
 .pad[data-act="throw"]{width:60px;height:60px;right:12px;bottom:94px}
 .pad[data-act="ult"]{width:56px;height:56px;right:86px;bottom:78px;border-color:rgba(197,139,255,.5);background:rgba(197,139,255,.1)}
 .pad[data-act="dash"]{width:52px;height:52px;right:150px;bottom:132px;border-color:rgba(116,228,255,.45);background:rgba(116,228,255,.08)}
+.pad[data-act="run"]{width:48px;height:48px;right:170px;bottom:70px;font-size:11px}
 
 /* overlay */
 #overlay{position:fixed;inset:0;display:flex;align-items:flex-end;background:linear-gradient(90deg,rgba(11,13,18,.92) 0%,rgba(11,13,18,.7) 45%,rgba(11,13,18,.15) 100%);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px calc(40px + env(safe-area-inset-bottom,0px));overflow-y:auto}
@@ -310,9 +311,10 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
   <span><kbd>WASD</kbd>이동</span>
   <span><kbd>좌클릭</kbd>휩쓸기 3연격</span>
   <span><kbd>우클릭 길게</kbd>관통 찌르기</span>
-  <span><kbd>Space</kbd>회전 투척</span>
+  <span><kbd>F</kbd>회전 투척</span>
   <span><kbd>Q</kbd>섬광 일섬</span>
-  <span><kbd>Shift</kbd>대시</span>
+  <span><kbd>Space</kbd>회피</span>
+  <span><kbd>Shift</kbd>달리기</span>
   <span><kbd>ESC</kbd>메뉴</span>
 </div>
 
@@ -323,7 +325,8 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
     <div class="pad" data-act="charge">관통</div>
     <div class="pad" data-act="throw">투척</div>
     <div class="pad" data-act="ult">섬광</div>
-    <div class="pad" data-act="dash">대시</div>
+    <div class="pad" data-act="dash">회피</div>
+    <div class="pad" data-act="run">달리기</div>
   </div>
 </div>
 
@@ -335,9 +338,10 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
     <dl class="ctl" id="ovCtl">
       <dt><kbd>좌클릭</kbd></dt><dd>가로 휩쓸기 3연격 · 바닥에 원호 흉터가 남음</dd>
       <dt><kbd>우클릭</kbd> 길게</dt><dd>플레어를 모았다가 일직선으로 길게 관통</dd>
-      <dt><kbd>Space</kbd></dt><dd>창을 바퀴처럼 굴려 던지기 · 적을 갈아내고 돌아옴</dd>
+      <dt><kbd>F</kbd></dt><dd>창을 바퀴처럼 굴려 던지기 · 적을 갈아내고 돌아옴</dd>
       <dt><kbd>Q</kbd></dt><dd>섬광 일섬 · 화면이 어두워지고 적 앞으로 순간이동해 두 번 베기</dd>
-      <dt><kbd>Shift</kbd></dt><dd>짧은 무적 대시</dd>
+      <dt><kbd>Space</kbd></dt><dd>회피 · 움직이는 방향으로 구르기, 구르는 동안 무적</dd>
+      <dt><kbd>Shift</kbd> 누르고 있기</dt><dd>달리기 · 공격하면 멈춤</dd>
       <dt><kbd>ESC</kbd></dt><dd>일시 정지 · 옵션 · 타이틀로 나가기</dd>
     </dl>
     <div class="result" id="ovResult" hidden>
@@ -1995,7 +1999,7 @@ function attachSkinBody(rig, gltf) {
 }
 // play one of the body's own clips (null = back to copying the UAL driver)
 // The switch is cross-faded (fade seconds) against the copied UAL pose, so nothing pops.
-function playNative(rig, name, { loop = false, speed = 1, from = 0, fade = 0.08 } = {}) {
+function playNative(rig, name, { loop = false, speed = 1, from = 0, fade = 0.08, faceAt = null } = {}) {
   const K = rig.skin; if (!K) return null;
   K.fade = fade;
   if (!name) { K.nativeName = null; return null; } // fades out; the action keeps playing until then
@@ -2007,7 +2011,14 @@ function playNative(rig, name, { loop = false, speed = 1, from = 0, fade = 0.08 
     return { node, prop, it: t.createInterpolant(), y0: prop === 'position' ? t.values[1] : 0 };
   });
   const byName = {}; K.pairs.forEach(p => { byName[p.v] = p.n; }); byName[K.rootNode.name] = K.rootNode;
-  K.native = { clip, t: from, speed, loop, dur: clip.duration, s: clip.samplers.map(s => ({ ...s, obj: byName[s.node] })).filter(s => s.obj) };
+  K.native = { clip, t: from, speed, loop, dur: clip.duration, s: clip.samplers.map(s => ({ ...s, obj: byName[s.node] })).filter(s => s.obj), yaw: new THREE.Quaternion() };
+  if (faceAt != null) { // turn the whole body so the hips face forward at that moment of the clip
+    const h = K.native.s.find(s => s.node === 'Hips' && s.prop === 'quaternion');
+    if (h) {
+      const r = new V3(1, 0, 0).applyQuaternion(_sq.fromArray(h.it.evaluate(faceAt)));
+      K.native.yaw.setFromAxisAngle(new V3(0, 1, 0), -Math.atan2(-r.z, r.x));
+    }
+  }
   K.nativeName = name; return K.native;
 }
 const _sq = new THREE.Quaternion(), _sp = new V3();
@@ -2021,6 +2032,7 @@ function driveSkinBody(rig, dt) {
     const t = N.loop ? N.t % N.dur : Math.min(N.t, N.dur);
     const w = K.nw;
     K.hips.n.position.lerp(K.hip0, w);
+    K.rootNode.quaternion.identity().slerp(N.yaw, w);
     for (const s of N.s) {
       const v = s.it.evaluate(t);
       if (s.prop === 'quaternion') s.obj.quaternion.slerp(_sq.fromArray(v), w);
@@ -2034,7 +2046,7 @@ function driveSkinBody(rig, dt) {
     let lift = 0;
     for (const [b, r] of K.ground) lift = Math.max(lift, r - b.getWorldPosition(_sp).y + rig.root.position.y);
     if (lift > 0) K.rootNode.position.y += lift / K.body.scale.y;
-  } else if (N) { K.native = null; K.rootNode.position.copy(K.root0); }
+  } else if (N) { K.native = null; K.rootNode.position.copy(K.root0); K.rootNode.quaternion.identity(); }
   K.body.updateMatrixWorld(true);
   swayHair(rig, dt);
 }
@@ -2210,6 +2222,7 @@ function doAction(a) {
   } else if (a === 'dash') {
     const mv = getMove();
     P.relDir.copy(mv.lengthSq() > 0.01 ? mv.normalize() : fwd(P.facing));
+    P.facing = Math.atan2(P.relDir.x, P.relDir.z); // the roll is a forward roll: face where it goes
     setState('dash', DUR.dash); P.inv = 0.34; P.dashCd = 0.5;
     Snd.whoosh(0, 0.18, 1200, 400, 0.22); Snd.servo(0, 1.4, 0.6);
     smokeFX(P.pos.clone().setY(0.2), 3, 0.3, 0.9);
@@ -2441,8 +2454,9 @@ addEventListener('keydown', e => {
   if (e.code === 'Space') e.preventDefault();
   if (e.repeat) return;
   keys[e.code] = true;
-  if (e.code === 'Space') act('throw');
-  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') act('dash');
+  // Space = dodge roll, Shift (held) = sprint, F = spinning throw. (Ctrl isn't used: Ctrl+W closes the tab.)
+  if (e.code === 'Space') act('dash');
+  if (e.code === 'KeyF') act('throw');
   if (e.code === 'KeyQ') act('ult');
   if (e.code === 'KeyJ') act('light');
   if (e.code === 'KeyK' || e.code === 'KeyE') chargeDown();
@@ -2486,13 +2500,22 @@ if (isTouch) {
   joy.addEventListener('pointerup', end); joy.addEventListener('pointercancel', end);
   document.querySelectorAll('.pad').forEach(p => {
     const a = p.dataset.act;
-    p.addEventListener('pointerdown', e => { e.preventDefault(); p.setPointerCapture(e.pointerId); p.classList.add('active'); if (a === 'charge') chargeDown(); else act(a); });
+    p.addEventListener('pointerdown', e => {
+      e.preventDefault(); p.setPointerCapture(e.pointerId);
+      if (a === 'run') { touchRun = !touchRun; p.classList.toggle('active', touchRun); return; } // toggle
+      p.classList.add('active'); if (a === 'charge') chargeDown(); else act(a);
+    });
+    if (a === 'run') return;
     const up = () => { p.classList.remove('active'); if (a === 'charge') chargeUp(); };
     p.addEventListener('pointerup', up); p.addEventListener('pointercancel', up);
   });
 }
 
 /* ---------------- updates ---------------- */
+let touchRun = false;
+const SPRINT_MUL = 1.6;
+// sprinting: Shift held (or the mobile 달리기 toggle) while moving and not attacking
+const sprinting = () => P.state === 'idle' && running && !hub && !ED.open && (keys.ShiftLeft || keys.ShiftRight || touchRun) && getMove().lengthSq() > 0.04;
 const SPEED_MUL = { getup: 0, nod: 0, idle: 1, charge: 0.32, sweep1: 0.3, sweep2: 0.3, sweep3: 0.15, pierce: 0, thrust: 0.2, throw: 0.3, ult: 0, dash: 0, dead: 0 };
 function nearestEnemy(maxD) {
   let best = null, bd = maxD;
@@ -2518,8 +2541,11 @@ function updatePlayer(dt) {
   if (buffer) { buffer.t -= dt; if (buffer.t <= 0) buffer = null; }
   const mv = running && !(hub && hub.talking) ? getMove() : new V3();
   const st = P.state;
-  if (st === 'idle' || st === 'charge') P.facing = angLerp(P.facing, targetYaw, 1 - Math.exp(-(st === 'idle' ? 16 : 8) * dt));
-  const mul = SPEED_MUL[st] ?? 1;
+  P.sprint = sprinting();
+  // a sprint faces where it runs; otherwise the body turns to the aim
+  const faceTo = P.sprint ? Math.atan2(mv.x, mv.z) : targetYaw;
+  if (st === 'idle' || st === 'charge') P.facing = angLerp(P.facing, faceTo, 1 - Math.exp(-(st === 'idle' ? (P.sprint ? 10 : 16) : 8) * dt));
+  const mul = (SPEED_MUL[st] ?? 1) * (P.sprint ? SPRINT_MUL : 1);
   // stepping backward or sideways away from the aim is slower than running forward, so the feet keep up
   let back = 1;
   if (mv.lengthSq() > 0.01) back = 1 - 0.42 * clamp((angDiff(P.facing, Math.atan2(mv.x, mv.z)) - 1.2) / 0.85, 0, 1);
@@ -3394,18 +3420,31 @@ let glow = 0;
 const _ta = new V3(), _tb = new V3(), _gc = new THREE.Color(), _gn = new THREE.Color();
 // a VARCO body swaps in its own clips where it has a better one: roll for the dash, directional hit
 // reactions, the fall on death. Everything else (attacks, locomotion) stays on the retargeted UAL clips.
-const NATIVE = { roll: ['앞구르기', 3.4, 0.12, 0.05], die: ['피격넘어짐', 1, 0, 0.1] };
+const NATIVE = { roll: ['앞구르기', 3.4, 0.12, 0.05], die: ['피격넘어짐', 1, 0, 0.1], sprint: ['전력질주', 1.05, 0, 0.18, true] };
+// sword swings cut out of the VARCO clips: [clip, swing peak (s, found from the hand's speed), playback speed,
+// game time of the hit]. Playback starts so the peak lands on the hit; the body is turned so it faces the aim at the peak.
+const NATIVE_ATK = {
+  sweep1: ['검이단베기', 1.0, 1.6, HIT_AT.sweep1], sweep2: ['검이단베기', 2.1, 1.6, HIT_AT.sweep2],
+  sweep3: ['회전 내려치기', 1.77, 1.7, HIT_AT.sweep3],
+  ult1: ['연속검 공격', 0.73, 1.7, 0.1], ult2: ['연속검 공격', 1.3, 1.7, 0.1]
+};
 function skinNative(r, fresh, hurtNew) {
   const K = r.skin;
-  const want = P.state === 'dash' ? 'roll' : P.state === 'dead' ? 'die' : P.state === 'idle' && P.hurtT > 0 ? 'hurt' : null;
-  if (want === 'hurt' && (hurtNew || K.mode !== 'hurt')) {
+  const st = P.state;
+  const atk = st === 'ult' ? (P.t < 0.32 ? null : P.t < 0.62 ? 'ult1' : 'ult2') : NATIVE_ATK[st] ? st : null;
+  const want = atk && K.clips[NATIVE_ATK[atk][0]] ? 'atk:' + atk : st === 'dash' ? 'roll' : st === 'dead' ? 'die' : st === 'idle' && P.hurtT > 0 ? 'hurt'
+    : st === 'idle' && P.sprint ? 'sprint' : null;
+  if (want && want.startsWith('atk:') && (K.mode !== want || fresh)) {
+    const [n, peak, speed, hit] = NATIVE_ATK[atk];
+    playNative(r, n, { speed, from: Math.max(0, peak - speed * hit), fade: 0.06, faceAt: peak });
+  } else if (want === 'hurt' && (hurtNew || K.mode !== 'hurt')) {
     // push direction relative to facing: pushed back = hit from the front, and so on
     const d = P.hurtDir || fwd(P.facing).negate(), f = fwd(P.facing);
     const fb = d.x * f.x + d.z * f.z, side = d.x * f.z - d.z * f.x;
     const n = Math.abs(fb) >= Math.abs(side) ? (fb < 0 ? '대피격 뒤젖힘' : '대피격 앞젖힘') : side > 0 ? '대피격 좌측숙임' : '대피격 우측숙임';
     playNative(r, n, { speed: 2.4, fade: 0.04 });
   } else if (want && want !== 'hurt' && NATIVE[want] && (K.mode !== want || (want === 'roll' && fresh))) {
-    const [n, speed, from, fade] = NATIVE[want]; playNative(r, n, { speed, from, fade });
+    const [n, speed, from, fade, loop = false] = NATIVE[want]; playNative(r, n, { speed, from, fade, loop });
   } else if (!want && K.mode) playNative(r, null, { fade: K.mode === 'roll' ? 0.1 : 0.22 });
   K.mode = want;
 }
@@ -3918,7 +3957,7 @@ function showGameOver() {
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('ovEyebrow').textContent = '쓰러짐 · 전투 기록';
   $('ovTitle').innerHTML = 'SYSTEM<br><em>DOWN</em>';
-  $('ovText').textContent = '원정이 끝났습니다. 다음 원정은 새 지도의 첫 층부터 시작합니다. 포위되면 섬광 일섬으로, 붉은 원은 대시로 피하세요.';
+  $('ovText').textContent = '원정이 끝났습니다. 다음 원정은 새 지도의 첫 층부터 시작합니다. 포위되면 섬광 일섬으로, 붉은 원은 회피(구르기)로 피하세요.';
   $('ovCtl').hidden = true; $('ovResult').hidden = false;
   $('rWave').textContent = wave; $('rScore').textContent = score.toLocaleString('ko-KR'); $('rBest').textContent = best.toLocaleString('ko-KR');
   $('startBtn').textContent = '새 원정';

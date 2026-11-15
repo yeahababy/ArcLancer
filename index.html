@@ -156,6 +156,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 .sw{position:relative;width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:var(--c);padding:0;cursor:pointer;transition:transform .1s}
 .sw:hover{transform:scale(1.1)}
 .sw[aria-pressed="true"]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ember)}
+.sw-orig{width:auto;padding:0 9px;border-radius:15px;background:transparent;color:var(--ink,#ddd);font:inherit;font-size:11px;letter-spacing:.02em}
 .sw-pick{display:grid;place-items:center;background:conic-gradient(#e0533f,#e0b53f,#5fc46a,#3fa7e0,#8a5fe0,#e0533f);overflow:hidden}
 .sw-pick span{font-weight:700;color:#fff;text-shadow:0 0 3px #000;pointer-events:none}
 .sw-pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:0;padding:0}
@@ -371,8 +372,8 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
     <div class="cz-head"><div class="eyebrow" id="czEyebrow">캐릭터 생성</div><h2 id="czTitle">나의 모습</h2></div>
     <div class="cz-main">
       <div class="cz-tabs" role="tablist" aria-label="꾸미기 항목">
-        <button type="button" role="tab" data-tab="basic" aria-selected="true">기본</button>
-        <button type="button" role="tab" data-tab="face" aria-selected="false">얼굴</button>
+        <button type="button" role="tab" data-tab="basic" aria-selected="true">캐릭터</button>
+        <button type="button" role="tab" data-tab="hair" aria-selected="false">헤어</button>
         <button type="button" role="tab" data-tab="body" aria-selected="false">체형</button>
         <button type="button" role="tab" data-tab="outfit" aria-selected="false">의상</button>
       </div>
@@ -1485,8 +1486,8 @@ function cleanLook(o) {
   return L;
 }
 let LOOK = null;
-try { const s = localStorage.getItem('arcLancerLook'); if (s) LOOK = cleanLook(JSON.parse(s)); } catch (e) {}
-function saveLook(l) { LOOK = l; try { localStorage.setItem('arcLancerLook', JSON.stringify(l)); } catch (e) {} }
+// saved look: the heroine and her customization (format 2; the old UBC hero look under 'arcLancerLook' is ignored)
+function saveLook(l) { LOOK = l; try { localStorage.setItem('arcLancerLook2', JSON.stringify(l)); } catch (e) {} }
 const lookKey = l => JSON.stringify([l.kind, l.build, l.d]); // what forces a full rebuild (body shape)
 
 /* materials: one set per rig, so the editor can recolour the player without touching anything else */
@@ -1928,6 +1929,110 @@ function swayHair(rig, dt) {
   H.bone.quaternion.copy(_hq).invert().multiply(_hq2).multiply(_hq);
   H.bone.updateMatrixWorld(true);
 }
+/* ---- customizing a VARCO body: it is one painted mesh, so recolouring works on the texture by mask ----
+   hair = pale, low-saturation pixels; the streak = saturated red on the head; clothes = near-black pixels, split
+   into top / shorts / socks / shoes by height in the bind pose (mesh units, 0.98 tall, centred). A part left null
+   keeps its painted colour. Recoloured pixels keep their own lightness, so folds and strands stay. */
+const SKIN_ZONES = { hem: 0.035, shorts: -0.1, sock: -0.38 }; // bind-pose y: shirt hem, shorts' lowest, sock/shoe line
+const SKIN_PARTS = ['hair', 'streak', 'top', 'pants', 'socks', 'shoe'];
+function skinRecolor(mat, rig) {
+  const U = {};
+  for (const p of SKIN_PARTS) { U['c_' + p] = { value: new THREE.Color() }; U['on_' + p] = { value: 0 }; }
+  U.zone = { value: new THREE.Vector3(SKIN_ZONES.hem, SKIN_ZONES.shorts, SKIN_ZONES.sock) };
+  U.dbg = { value: 0 }; U.hairDark = { value: 0 };
+  rig.recolor = U;
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vBindY, vBindZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBindY = position.y; vBindZ = position.z;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying float vBindY, vBindZ;
+uniform vec3 c_hair, c_streak, c_top, c_pants, c_socks, c_shoe, zone;
+uniform float on_hair, on_streak, on_top, on_pants, on_socks, on_shoe, dbg, hairDark;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+{
+  vec3 c = diffuseColor.rgb;
+  float L = dot(c, vec3(0.2126, 0.7152, 0.0722)), mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+  float sat = (mx - mn) / (mx + 1e-4);
+  // hair lives on the head, or below it only as the sheet down the back (pale skin elsewhere looks alike)
+  // (black hair borders the black shirt, so its zone starts higher and further behind the back)
+  float headY = hairDark > 0.5 ? 0.325 : 0.27, backZ = hairDark > 0.5 ? -0.05 : -0.02;
+  float hairZone = vBindY > headY ? 1.0 : (vBindY > (hairDark > 0.5 ? 0.12 : -0.03) ? smoothstep(backZ, backZ - 0.02, vBindZ) : 0.0);
+  float darkRaw = smoothstep(0.075, 0.035, L * 1.6129);
+  // pale hair (Sera) is found by low saturation; black hair (Yuri) is the dark paint on the head and down the back
+  float hairM = (hairDark > 0.5 ? darkRaw : smoothstep(0.24, 0.13, sat) * smoothstep(0.1, 0.22, L * 1.6129)) * hairZone;
+  float redM = smoothstep(0.45, 0.65, sat) * step(c.g * 1.8, c.r) * step(0.27, vBindY);
+  float darkM = darkRaw * (1.0 - hairM);
+  float top = step(zone.x, vBindY), pants = step(zone.y, vBindY) * (1.0 - top), shoe = step(vBindY, zone.z), socks = (1.0 - top - pants - shoe);
+  if (dbg > 0.5) { diffuseColor.rgb = hairM * vec3(0.0, 0.6, 1.0) + redM * vec3(1.0, 0.0, 0.0) + darkM * (top * vec3(1.0, 1.0, 0.0) + pants * vec3(0.0, 1.0, 0.0) + socks * vec3(1.0, 0.0, 1.0) + shoe * vec3(1.0, 0.5, 0.0)); }
+  else {
+    // the colour material is pre-darkened (x0.62): new colours are scaled the same way
+    vec3 hairC = hairDark > 0.5 ? c_hair * 0.55 * clamp(L / 0.016, 0.3, 2.2) : c_hair * 0.62 * clamp(L / 0.34, 0.25, 1.6);
+    c = mix(c, hairC, hairM * on_hair);
+    c = mix(c, c_streak * 0.62 * clamp(mx / 0.32, 0.2, 1.6), redM * on_streak);
+    float shade = clamp(L / 0.016, 0.3, 2.2);
+    vec3 dark = c_top * top * on_top + c_pants * pants * on_pants + c_socks * socks * on_socks + c_shoe * shoe * on_shoe;
+    float don = top * on_top + pants * on_pants + socks * on_socks + shoe * on_shoe;
+    c = mix(c, dark * 0.55 * shade, darkM * don);
+    diffuseColor.rgb = c;
+  }
+}`);
+  };
+  mat.customProgramCacheKey = () => 'skinRecolor';
+}
+// the editor's look for a VARCO body
+const SKIN_PAL = {
+  hair: ['#d9dbe3', '#f2eee6', '#d9bd85', '#b48650', '#5e3b22', '#24170f', '#0e0b0a', '#e8a8c4', '#b9a3e3', '#7fc4d9', '#4a7a6a', '#7a2025'],
+  streak: ['#c0202a', '#ff6a3d', '#ffd24a', '#56d36a', '#3fa8ff', '#9b5cff', '#ff5ca8', '#f2f2f2'],
+  top: ['#141416', '#e7e4dd', '#5d5f63', '#1f2a44', '#3c4a34', '#6b2328', '#c49a3e', '#8a6a52'],
+  pants: ['#141416', '#e7e4dd', '#2f4a73', '#4a4c50', '#7a6a50', '#4a5236', '#6b2328'],
+  socks: ['#141416', '#f2f0ea', '#5d5f63', '#1f2a44', '#6b2328', '#e8a8c4'],
+  shoe: ['#141416', '#efece6', '#6a4a32', '#7c7f86', '#8f2a2a', '#2b3a5c']
+};
+const SKIN_PART_NAMES = { hair: '머리 색', streak: '브릿지 색', top: '상의', pants: '하의', socks: '양말', shoe: '신발' };
+// body sliders (-50..50): [bone, x, y, z] scale weights in the bone's own bind frame (Y runs along limbs and up the spine)
+const SKIN_DETAIL = [
+  { k: 'height', name: '키' },
+  { k: 'head', name: '머리 크기', bones: [['Head', 1, 1, 1]], amt: 0.12 },
+  { k: 'neck', name: '목 굵기', bones: [['Neck', 1, 0, 1]] },
+  { k: 'shoulder', name: '어깨', bones: [['Spine2', 0.45, 0, 0], ['LeftShoulder', 1, 0, 1], ['RightShoulder', 1, 0, 1]] },
+  { k: 'chest', name: '가슴 둘레', bones: [['Spine2', 0.8, 0, 1]] },
+  { k: 'waist', name: '허리 둘레', bones: [['Spine', 1, 0, 1], ['Spine1', 0.6, 0, 0.6]] },
+  { k: 'hip', name: '엉덩이', bones: [['Hips', 1, 0, 1], ['LeftUpLeg', 0.3, 0, 0.3], ['RightUpLeg', 0.3, 0, 0.3]] },
+  { k: 'arm', name: '팔 굵기', bones: ['Left', 'Right'].flatMap(s => [[s + 'Arm', 1, 0, 1], [s + 'ForeArm', 0.85, 0, 0.85], [s + 'Hand', 0.25, 0, 0.25]]) },
+  { k: 'leg', name: '다리 굵기', bones: ['Left', 'Right'].flatMap(s => [[s + 'UpLeg', 1, 0, 1], [s + 'Leg', 0.9, 0, 0.9]]) }
+];
+const HEROINES = [{ id: 'sera', name: '권세라' }, { id: 'yuri', name: '서유리', hairDark: true }];
+const defaultSkinLook = (char = 'sera') => ({ v: 2, char, hair: null, streak: null, top: null, pants: null, socks: null, shoe: null, d: {} });
+function cleanSkinLook(o) {
+  const L = defaultSkinLook(), hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+  if (!o || typeof o !== 'object' || o.v !== 2) return L;
+  if (HEROINES.some(h => h.id === o.char)) L.char = o.char;
+  for (const p of SKIN_PARTS) if (hex(o[p])) L[p] = o[p].toLowerCase();
+  for (const x of SKIN_DETAIL) { const v = o.d && +o.d[x.k]; if (v && isFinite(v)) L.d[x.k] = clamp(Math.round(v), -50, 50); }
+  return L;
+}
+try { const s = localStorage.getItem('arcLancerLook2'); if (s) LOOK = cleanSkinLook(JSON.parse(s)); } catch (e) {}
+// colours and body shape, applied in place (no rebuild)
+function applySkinLook(rig, look) {
+  const U = rig.recolor;
+  if (U) for (const p of SKIN_PARTS) { U['on_' + p].value = look[p] ? 1 : 0; if (look[p]) U['c_' + p].value.set(look[p]); }
+  const m = rig.skinMesh; if (!m) return;
+  const sk = m.skeleton;
+  if (!rig.inv0) rig.inv0 = sk.boneInverses.map(x => x.clone());
+  const sc = sk.bones.map(() => new V3(1, 1, 1));
+  for (const x of SKIN_DETAIL) {
+    const v = (look.d[x.k] || 0) / 50; if (!v || !x.bones) continue;
+    for (const [bn, sx, sy, sz] of x.bones) {
+      const i = sk.bones.findIndex(b => b.name === bn); if (i < 0) continue;
+      const a = v * (x.amt || 0.18);
+      sc[i].x *= 1 + a * sx; sc[i].y *= 1 + a * sy; sc[i].z *= 1 + a * sz;
+    }
+  }
+  // scaling in the bone's bind frame only touches the vertices that bone carries; children don't inherit it
+  sk.boneInverses.forEach((inv, i) => inv.makeScale(sc[i].x, sc[i].y, sc[i].z).multiply(rig.inv0[i]));
+  rig.root.scale.setScalar(1 + (look.d.height || 0) / 50 * 0.07);
+}
 function attachSkinBody(rig, gltf) {
   prepSkinBody(gltf);
   rig.model.traverse(o => { if (o.isMesh) o.visible = false; });
@@ -1939,6 +2044,10 @@ function attachSkinBody(rig, gltf) {
       // the AI texture is painted near white (pale skin, silver hair): pull it under the bloom threshold
       o.material = o.material.clone(); o.material.color.setScalar(0.62); o.material.envMapIntensity = 0.5;
       if (o.material.normalScale) o.material.normalScale.setScalar(0.6);
+      skinRecolor(o.material, rig);
+      // own copy of the bind matrices: body sliders reshape through them, per rig
+      o.skeleton.boneInverses = o.skeleton.boneInverses.map(m => m.clone());
+      rig.skinMesh = o;
     }
   });
   rig.root.add(body);
@@ -2062,9 +2171,12 @@ function copySkinPose(rig) {
   K.hips.n.position.copy(_sp.applyMatrix4(K.parentInv));
   K.body.updateMatrixWorld(true);
 }
-function makeSkinRig(name) {
+function makeSkinRig(name, look) {
   const rig = new Rig(matJoint, 1, KNIGHT);
   attachSkinBody(rig, SKIN_BODIES[name]);
+  const H = HEROINES.find(h => h.id === name);
+  if (rig.recolor && H && H.hairDark) rig.recolor.hairDark.value = 1;
+  applySkinLook(rig, look && look.v === 2 ? look : defaultSkinLook());
   rig.mats = { body: new THREE.MeshStandardMaterial({ emissive: new THREE.Color(0, 0, 0) }), hairs: {} }; // blink target (unused)
   return rig;
 }
@@ -2072,7 +2184,8 @@ let USE_SKIN = null;
 // look null = the mannequin (before the editor has been used). The spear only appears once the hero has a look.
 function buildPlayer(look, old = null) {
   if (old) { scene.remove(old.root); if (old.rig.vrm) old.rig.root.remove(old.rig.vrm.vrm.scene); disposeRig(old.rig); }
-  const rig = USE_SKIN && SKIN_BODIES[USE_SKIN] && look ? makeSkinRig(USE_SKIN) : USE_VRM && VRM_BODY ? makeVrmRig() : look ? makeHeroRig(look) : makeMannequinRig();
+  if (look && look.v === 2 && !SKIN_BODIES[look.char]) look = null; // heroine not loaded (yet): the mannequin
+  const rig = USE_SKIN && look && look.v === 2 ? makeSkinRig(look.char, look) : USE_VRM && VRM_BODY ? makeVrmRig() : look ? makeHeroRig(look) : makeMannequinRig();
   const w = addSpear(rig, matTip, matShaftP); w.hold.visible = !!look;
   const chest = new THREE.Object3D(); chest.position.set(0, 0.05, 0.25); rig.bones.spine_03.add(chest);
   const tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); tipLight.position.z = 2.35; w.spear.add(tipLight);
@@ -2080,7 +2193,7 @@ function buildPlayer(look, old = null) {
   if (old) { rig.root.position.copy(old.root.position); rig.root.rotation.y = old.root.rotation.y; }
   return { look, armed: !!look, rig, root: rig.root, spear: w.hold, tip: w.tip, tipAnchor: w.tipAnchor, midAnchor: w.midAnchor, tipLight, chest, trail: old ? old.trail : new Trail() };
 }
-let PM = buildPlayer(LOOK);
+let PM = buildPlayer(null); // the saved heroine replaces this once her model has loaded (below)
 // ?vrm=<name> plays as assets/<name>.vrm.js (built by tools/build-vrm.mjs) instead of the customizable hero
 {
   const name = new URLSearchParams(location.search).get('vrm');
@@ -2088,20 +2201,25 @@ let PM = buildPlayer(LOOK);
     try { await loadVrm(`./assets/${name}.vrm.js`); USE_VRM = true; PM = buildPlayer(LOOK || defaultLook('f'), PM); }
     catch (err) { console.warn('VRM load failed', err); }
   }
-  // ?body=<name> plays as assets/<name>.glb.js (a VARCO 3D auto-rigged body, built by tools/build-varco.mjs)
-  const body = new URLSearchParams(location.search).get('body');
-  if (body && /^[\w-]+$/.test(body)) {
-    try {
-      const [g, anims] = await Promise.all([loadB64(`./assets/${body}.glb.js`), loadB64(`./assets/${body}_anims.glb.js`).catch(() => null)]);
-      g.clips = {}; if (anims) anims.animations.forEach(c => { g.clips[c.name] = faceClipForward(c); });
-      SKIN_BODIES[body] = g; USE_SKIN = body; PM = buildPlayer(LOOK || defaultLook('f'), PM);
-    }
-    catch (err) { console.warn('body load failed', err); }
+  // the playable heroines: VARCO 3D auto-rigged bodies (tools/build-varco.mjs). All share one skeleton layout, so
+  // the VARCO clips (tools/build-varco-anims.mjs, recorded on Sera) play on every one of them.
+  try {
+    const [anims, ...bodies] = await Promise.all([loadB64('./assets/sera_anims.glb.js').catch(() => null), ...HEROINES.map(h => loadB64(`./assets/${h.id}.glb.js`).catch(() => null))]);
+    const clips = {}; if (anims) anims.animations.forEach(c => { clips[c.name] = faceClipForward(c); });
+    HEROINES.forEach((h, i) => { if (bodies[i]) { bodies[i].clips = clips; SKIN_BODIES[h.id] = bodies[i]; } });
+    if (SKIN_BODIES.sera) { USE_SKIN = true; if (LOOK) PM = buildPlayer(LOOK, PM); }
   }
+  catch (err) { console.warn('heroine load failed', err); }
 }
 // apply a look to the player, rebuilding only what changed: colours in place, hair swapped, body rebuilt
 function applyLook(look) {
   const prev = PM.look;
+  // a heroine: colours and shape change in place; only switching heroine rebuilds
+  if (look.v === 2) {
+    if (PM.rig.skin && prev && prev.char === look.char) { applySkinLook(PM.rig, look); PM.look = look; }
+    else PM = buildPlayer(look, PM);
+    return;
+  }
   if (!prev || !PM.armed || lookKey(prev) !== lookKey(look)) { PM = buildPlayer(look, PM); return; }
   if (PM.rig.skin || PM.rig.vrm) { PM.look = look; return; } // fixed bodies: nothing to recolour
   if (prev.hair !== look.hair || prev.beard !== look.beard || prev.brows !== look.brows) { paintMats(PM.rig.mats, look); dressHair(PM.rig, look); }
@@ -3562,8 +3680,7 @@ const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
    real renders of the current head with each style, drawn off-screen. */
 const ED = { open: false, from: null, yaw: 0, zoom: 0, zt: 0, tab: 'basic', draft: null, start: null, thumbs: {}, thumbKey: '', drag: null, wasRunning: false };
 const HAIR_ORDER = ['long', 'buns', 'parted', 'buzzed_f', 'buzzed', 'none'];
-const TABS = [['basic', '기본'], ['face', '얼굴'], ['body', '체형'], ['outfit', '의상']];
-const TAB_ZOOM = { basic: 0.55, face: 1, body: 0, outfit: 0 };
+const TAB_ZOOM = { basic: 0, hair: 0.55, body: 0, outfit: 0 };
 // editor lighting: a warm key from the front, a cool rim behind, so the figure reads like a character-select screen
 const edLights = new THREE.Group();
 {
@@ -3611,17 +3728,30 @@ function renderThumbs(look, keys, apply) {
   TH.scene.remove(rig.root); disposeRig(rig);
   return out;
 }
-let thumbTimer = 0;
-function refreshThumbs(now = false) {
-  const d = ED.draft, key = JSON.stringify([d.kind, d.skin, d.hairCol, d.brows, d.beard, d.eye]);
-  if (key === ED.thumbKey) return;
-  clearTimeout(thumbTimer);
-  const run = () => {
-    ED.thumbKey = key;
-    ED.thumbs = renderThumbs(d, HAIR_ORDER, (rig, k) => dressHair(rig, { ...d, hair: k }));
-    document.querySelectorAll('#czBody .thumb img').forEach(img => { img.src = ED.thumbs[img.dataset.h] || ''; });
-  };
-  if (now) run(); else thumbTimer = setTimeout(run, 220);
+// heroine portraits for the picker: each heroine as she is by default, rendered once
+function heroineThumbs() {
+  if (ED.heroThumbs) return ED.heroThumbs;
+  thumbSetup();
+  const S = TH.size, bg = TH.big.getContext('2d'), sg = TH.small.getContext('2d'), out = {};
+  for (const h of HEROINES) {
+    if (!SKIN_BODIES[h.id]) continue;
+    const rig = makeSkinRig(h.id, defaultSkinLook(h.id)); TH.scene.add(rig.root);
+    rig.play('Idle', { from: 0.6 }); rig.update(1 / 60); rig.root.updateMatrixWorld(true);
+    const c = rig.vb.Head.getWorldPosition(new V3()).add(new V3(0, 0.02, 0));
+    TH.cam.position.copy(c).add(new V3(0.25, 0.02, 0.8)); TH.cam.lookAt(c);
+    renderer.setRenderTarget(TH.rt); renderer.render(TH.scene, TH.cam);
+    renderer.readRenderTargetPixels(TH.rt, 0, 0, S, S, TH.px);
+    const im = bg.createImageData(S, S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = ((S - 1 - y) * S + x) * 4, o = (y * S + x) * 4;
+      im.data[o] = TH.lut[TH.px[i]]; im.data[o + 1] = TH.lut[TH.px[i + 1]]; im.data[o + 2] = TH.lut[TH.px[i + 2]]; im.data[o + 3] = 255;
+    }
+    bg.putImageData(im, 0, 0); sg.drawImage(TH.big, 0, 0, S / 2, S / 2);
+    out[h.id] = TH.small.toDataURL('image/jpeg', 0.86);
+    TH.scene.remove(rig.root); disposeRig(rig);
+  }
+  renderer.setRenderTarget(null);
+  return (ED.heroThumbs = out);
 }
 
 /* panel */
@@ -3632,25 +3762,25 @@ const swatches = (key, list) => {
 };
 const chips = (key, opts) => `<div class="chips">${opts.map(([v, l]) => `<button type="button" class="chip" data-k="${key}" data-v="${v}" aria-pressed="${String(ED.draft[key]) === String(v)}">${l}</button>`).join('')}</div>`;
 const sec = (title, html, note = '') => `<section class="cz-sec"><h3>${title}${note ? `<small>${note}</small>` : ''}</h3>${html}</section>`;
+// a colour row whose first chip is "원래 색" (null: keep the painted colour)
+const partSwatches = key => {
+  const cur = ED.draft[key];
+  return `<div class="sw-row"><button type="button" class="sw sw-orig" data-k="${key}" data-v="" aria-pressed="${!cur}" title="원래 색" aria-label="원래 색">원래</button>`
+    + SKIN_PAL[key].map(c => `<button type="button" class="sw" style="--c:${c}" data-k="${key}" data-v="${c}" aria-label="${c}" aria-pressed="${c === cur}"></button>`).join('')
+    + `<label class="sw sw-pick" title="직접 고르기"><input type="color" data-color="${key}" value="${cur || '#888888'}" aria-label="직접 고르기"><span aria-hidden="true">+</span></label></div>`;
+};
 function renderPanel() {
   const d = ED.draft; let h = '';
   if (ED.tab === 'basic') {
-    h += sec('성별', `<div class="sex">${[['f', '여성'], ['m', '남성']].map(([v, l]) => `<button type="button" class="sexbtn" data-k="kind" data-v="${v}" aria-pressed="${d.kind === v}">${l}</button>`).join('')}</div>`);
-    h += sec('헤어스타일', `<div class="thumbs">${HAIR_ORDER.map(k => `<button type="button" class="thumb" data-k="hair" data-v="${k}" aria-pressed="${d.hair === k}"><img alt="" data-h="${k}" src="${ED.thumbs[k] || ''}"><span>${HAIR_NAMES[k]}</span></button>`).join('')}</div>`);
-    h += sec('머리 색', swatches('hairCol', PALETTE.hairCol));
-  } else if (ED.tab === 'face') {
-    h += sec('피부색', swatches('skin', PALETTE.skin));
-    h += sec('눈동자', swatches('eye', PALETTE.eye));
-    h += sec('눈썹', chips('brows', Object.entries(BROW_NAMES)));
-    h += sec('수염', chips('beard', [[false, '없음'], [true, '턱수염']]));
+    const th = heroineThumbs();
+    h += sec('캐릭터', `<div class="thumbs">${HEROINES.filter(x => SKIN_BODIES[x.id]).map(x => `<button type="button" class="thumb" data-k="char" data-v="${x.id}" aria-pressed="${d.char === x.id}"><img alt="" src="${th[x.id] || ''}"><span>${x.name}</span></button>`).join('')}</div>`);
+  } else if (ED.tab === 'hair') {
+    h += sec(SKIN_PART_NAMES.hair, partSwatches('hair'));
+    h += sec(SKIN_PART_NAMES.streak, partSwatches('streak'), '붉은 가닥이 있는 캐릭터만');
   } else if (ED.tab === 'body') {
-    h += sec('체형', chips('build', BUILDS[d.kind].map((b, i) => [i, b.name])));
-    h += sec('세부 조정', `<div class="sliders">${DETAIL.map(x => `<label class="sl"><span>${x.name}</span><input type="range" min="-50" max="50" step="1" data-d="${x.k}" value="${d.d[x.k] || 0}"><output>${d.d[x.k] || 0}</output></label>`).join('')}</div>`, '두 번 누르면 0');
+    h += sec('세부 조정', `<div class="sliders">${SKIN_DETAIL.map(x => `<label class="sl"><span>${x.name}</span><input type="range" min="-50" max="50" step="1" data-d="${x.k}" value="${d.d[x.k] || 0}"><output>${d.d[x.k] || 0}</output></label>`).join('')}</div>`, '두 번 누르면 0');
   } else {
-    h += sec('상의 · 티셔츠', swatches('top', PALETTE.top));
-    h += sec('하의 · 청바지', swatches('pants', PALETTE.pants));
-    h += sec('신발 · 운동화', swatches('shoe', PALETTE.shoe));
-    h += `<p class="cz-note">옷 종류를 바꾸는 기능(갑옷·로브 등)은 다음 단계에서 들어옵니다.</p>`;
+    for (const p of ['top', 'pants', 'socks', 'shoe']) h += sec(SKIN_PART_NAMES[p], partSwatches(p));
   }
   $('czBody').innerHTML = h;
   document.querySelectorAll('.cz-tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === ED.tab)));
@@ -3659,22 +3789,14 @@ function renderPanel() {
 let applyQueued = false;
 function edChanged() {
   if (!applyQueued) { applyQueued = true; requestAnimationFrame(() => { applyQueued = false; if (ED.open) applyLook(ED.draft); }); }
-  if (ED.tab === 'basic' || ED.tab === 'face') refreshThumbs();
 }
 function setDraft(k, v) {
-  const d = ED.draft;
-  if (k === 'kind') {
-    if (v === d.kind) return;
-    // switching gender keeps colours and sliders; hair, brows, beard and body type reset to that gender's defaults
-    const n = defaultLook(v); ED.draft = { ...n, skin: d.skin, hairCol: d.hairCol, eye: d.eye, top: d.top, pants: d.pants, shoe: d.shoe, d: { ...d.d } };
-  } else ED.draft = { ...d, [k]: v };
+  ED.draft = { ...ED.draft, [k]: v };
   edChanged();
 }
 $('czBody').addEventListener('click', e => {
   const b = e.target.closest('[data-k]'); if (!b) return;
-  const k = b.dataset.k; let v = b.dataset.v;
-  if (k === 'beard') v = v === 'true'; else if (k === 'build') v = +v;
-  setDraft(k, v); renderPanel();
+  setDraft(b.dataset.k, b.dataset.v || null); renderPanel();
 });
 $('czBody').addEventListener('input', e => {
   const t = e.target;
@@ -3690,19 +3812,15 @@ $('czBody').addEventListener('dblclick', e => {
 });
 document.querySelectorAll('.cz-tabs [data-tab]').forEach(b => b.addEventListener('click', () => {
   ED.tab = b.dataset.tab; ED.zoom = TAB_ZOOM[ED.tab]; syncZoomBtn(); renderPanel();
-  if (ED.tab === 'basic') refreshThumbs(true);
 }));
 const pick = a => a[Math.floor(Math.random() * a.length)];
 $('czRandom').addEventListener('click', () => {
-  const kind = Math.random() < 0.5 ? 'f' : 'm', l = defaultLook(kind);
-  Object.assign(l, {
-    build: Math.floor(Math.random() * 3), hair: pick(HAIR_ORDER.slice(0, 5)), brows: pick(['brows_f', 'brows_m']), beard: kind === 'm' && Math.random() < 0.35,
-    skin: pick(PALETTE.skin), hairCol: pick(PALETTE.hairCol), eye: pick(PALETTE.eye), top: pick(PALETTE.top), pants: pick(PALETTE.pants), shoe: pick(PALETTE.shoe)
-  });
-  for (const x of DETAIL) if (Math.random() < 0.5) l.d[x.k] = Math.round(rand(-22, 22));
+  const l = defaultSkinLook(ED.draft.char); // keeps the chosen heroine
+  for (const p of SKIN_PARTS) if (Math.random() < 0.6) l[p] = pick(SKIN_PAL[p]);
+  for (const x of SKIN_DETAIL) if (Math.random() < 0.5) l.d[x.k] = Math.round(rand(-22, 22));
   ED.draft = l; edChanged(); renderPanel();
 });
-$('czReset').addEventListener('click', () => { ED.draft = defaultLook(ED.draft.kind); edChanged(); renderPanel(); });
+$('czReset').addEventListener('click', () => { ED.draft = defaultSkinLook(ED.draft.char); edChanged(); renderPanel(); });
 $('czDone').addEventListener('click', () => closeEditor(true));
 $('czCancel').addEventListener('click', () => closeEditor(false));
 $('czRotL').addEventListener('click', () => { ED.yaw -= Math.PI / 4; });
@@ -3717,7 +3835,7 @@ canvas.addEventListener('pointerup', dragEnd); canvas.addEventListener('pointerc
 
 function openEditor(from) {
   ED.open = true; ED.from = from; ED.start = PM.armed ? PM.look : null;
-  ED.draft = cleanLook(JSON.parse(JSON.stringify(LOOK || defaultLook(Math.random() < 0.5 ? 'f' : 'm'))));
+  ED.draft = cleanSkinLook(JSON.parse(JSON.stringify(LOOK || defaultSkinLook())));
   ED.wasRunning = running; running = false;
   for (const k in keys) keys[k] = false;
   ED.yaw = 0; ED.tab = 'basic'; ED.zoom = TAB_ZOOM.basic; ED.zt = 0; syncZoomBtn();
@@ -3729,12 +3847,12 @@ function openEditor(from) {
   $('czCancel').hidden = from === 'prologue';
   $('overlay').hidden = true; $('pauseBtn').hidden = true; hubUI();
   document.body.classList.add('editing'); $('cz').hidden = false;
-  renderPanel(); refreshThumbs(true);
+  renderPanel();
   $('czDone').focus({ preventScroll: true });
 }
 function closeEditor(ok) {
   if (!ED.open) return;
-  if (ok) { saveLook(cleanLook(ED.draft)); applyLook(LOOK); }
+  if (ok) { saveLook(cleanSkinLook(ED.draft)); applyLook(LOOK); }
   else if (ED.start) applyLook(ED.start); else PM = buildPlayer(null, PM);
   ED.open = false; ED.drag = null;
   $('cz').hidden = true; document.body.classList.remove('editing');
@@ -3748,7 +3866,7 @@ function edCamera(dt) {
   ED.zt = lerp(ED.zt, ED.zoom, 1 - Math.exp(-5 * dt));
   const W = innerWidth, H = innerHeight, mob = W < 760, p = P.pos, z = ED.zt;
   PM.root.updateMatrixWorld(true);
-  const hy = PM.rig.bones.Head.getWorldPosition(_ta).y + 0.08;
+  const hy = (PM.rig.vb || PM.rig.bones).Head.getWorldPosition(_ta).y + (PM.rig.vb ? 0.12 : 0.08);
   // on phones the figure only gets the top half of the screen, so the camera stands further back
   const dist = lerp(mob ? 6.6 : 3.5, mob ? 1.9 : 1.0, z), ly = lerp(0.9, hy - 0.01, z), cy = lerp(1.05, hy + 0.03, z);
   camera.position.set(p.x, cy, p.z + dist); camera.lookAt(p.x, ly, p.z);
@@ -4005,7 +4123,7 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
   // prologue + editor
   ED, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
   // VRoid test: load a VRM module, play as it, or stand it next to the current hero under the editor lights
-  playNative: (name, o) => playNative(PM.rig, name, o), get SKIN_BODIES() { return SKIN_BODIES; },
+  playNative: (name, o) => playNative(PM.rig, name, o), get SKIN_BODIES() { return SKIN_BODIES; }, defaultSkinLook,
   loadVrm, useVrm: on => { USE_VRM = on; PM = buildPlayer(LOOK || defaultLook('f'), PM); },
   compareVrm: (look = LOOK || defaultLook('f'), t = 0.5) => {
     const a = makeHeroRig(look), b = makeVrmRig();
@@ -4015,5 +4133,5 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
     PM.root.visible = false; scene.add(edLights); bloom.strength = 0.3; bloom.threshold = 1.05;
     return [a, b];
   },
-  clearLook: () => { LOOK = null; try { localStorage.removeItem('arcLancerLook'); } catch (e) {} } };
+  clearLook: () => { LOOK = null; try { localStorage.removeItem('arcLancerLook2'); } catch (e) {} } };
 </script>

@@ -17,6 +17,9 @@ import { Api } from 'xatlasjs/dist/node/api.mjs';
 import createXAtlasModule from 'xatlasjs/dist/node/xatlas.js';
 const [gf, outp, ...rest] = process.argv.slice(2);
 const SIZE = +(rest[4] || 2048), viewFiles = rest.slice(0, 4);
+// optional 6th: face.json { image, sheet: [[x,y] x4 on the front sheet: left pupil, right pupil, nose tip, mouth],
+// portrait: the same four on a high-res face portrait, region: [cx, cy, rx, ry] face ellipse on the sheet }
+const FACE = rest[5] ? JSON.parse(readFileSync(rest[5], 'utf8')) : null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 // ---------- read ----------
 const buf = readFileSync(gf);
@@ -70,13 +73,50 @@ for (const V of VIEWS) {
 const XA = Api(createXAtlasModule);
 const xa = await new Promise(res => { const a = new XA(() => res(a), () => path.join(here, 'node_modules/xatlasjs/dist/node/xatlas.wasm')); });
 xa.createAtlas();
-xa.addMesh(Uint16Array.from(idx), W, WN, null, 'm', true, false, 1);
+// the head gets 3x the texel density: its vertices are spread out (about the head centre) for the unwrap only
+const headY = bonePos('Neck').y, headC = bonePos('Head');
+const WU = Float32Array.from(W);
+for (let i = 0; i < NV; i++) {
+  const t = Math.min(1, Math.max(0, (W[i * 3 + 1] - headY + 0.01) / 0.03)), s = 1 + 2 * t;
+  for (let c = 0; c < 3; c++) WU[i * 3 + c] = headC.getComponent(c) + (W[i * 3 + c] - headC.getComponent(c)) * s;
+}
+xa.addMesh(Uint16Array.from(idx), WU, WN, null, 'm', true, false, 1);
 const atlas = xa.generateAtlas({ maxIterations: 2 }, { resolution: SIZE, padding: 6, bilinear: true });
 const am = atlas.meshes[0], nv = am.vertexCount, oldI = am.oldIndexes, newIdx = am.index;
 let umax = 0; for (let i = 0; i < am.vertex.coords1.length; i++) umax = Math.max(umax, am.vertex.coords1[i]);
 const uvScale = umax > 2 ? 1 / SIZE : 1;
 const UV = Float32Array.from(am.vertex.coords1, v => v * uvScale);
 console.log('unwrapped', nv, 'vertices,', newIdx.length / 3, 'triangles, atlas', atlas.width, 'x', atlas.height, 'uv max', umax.toFixed(2));
+// ---------- face portrait ----------
+// sheet px -> portrait px by a least-squares affine through the landmark pairs
+let faceAt = null;
+if (FACE) {
+  const img = readPng(FACE.image), S = FACE.sheet, Q = FACE.portrait;
+  const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], bx = [0, 0, 0], by = [0, 0, 0];
+  S.forEach(([x, y], i) => { const r = [x, y, 1]; for (let a = 0; a < 3; a++) { for (let b = 0; b < 3; b++) A[a][b] += r[a] * r[b]; bx[a] += r[a] * Q[i][0]; by[a] += r[a] * Q[i][1]; } });
+  const Ai = new THREE.Matrix3().set(...A.flat()).invert().elements; // column-major
+  const mul = v => [0, 1, 2].map(r => Ai[r] * v[0] + Ai[3 + r] * v[1] + Ai[6 + r] * v[2]);
+  const ax = mul(bx), ay = mul(by), [cx, cy, rx, ry] = FACE.region, F0 = VIEWS[0];
+  const eyeR = [(S[1][0] - S[0][0]) * 0.28, (S[1][0] - S[0][0]) * 0.18];
+  const isSkin = c => c[0] > 190 && c[0] - c[2] > 14 && c[0] - c[1] > 4;
+  // returns [r,g,b,weight] for a world point and its unit normal, or null outside the face
+  faceAt = (p, n) => {
+    const f = n[0] * F0.toCam[0] + n[1] * F0.toCam[1] + n[2] * F0.toCam[2]; if (f < 0.25) return null;
+    const [x, y] = F0.px(p), e = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2; if (e > 1) return null;
+    const dx = Math.round(x * 2), dy = Math.round(y * 2); if (F0.dep(p) < F0.depth[dy * F0.DW + dx] - 0.006) return null;
+    // only where the sheet (which the shape was built from) shows skin, or inside the eyes: the portrait's bangs
+    // never sit exactly on the model's strands, so hair keeps the sheet's colour
+    const sc = sample(F0.img, x / F0.img.width, y / F0.img.height);
+    const inEye = [S[0], S[1]].some(([ex, ey]) => ((x - ex) / eyeR[0]) ** 2 + ((y - ey) / eyeR[1]) ** 2 < 1);
+    if (!isSkin(sc) && !inEye) return null;
+    const u = ax[0] * x + ax[1] * y + ax[2], v = ay[0] * x + ay[1] * y + ay[2];
+    if (u < 0 || v < 0 || u >= img.width || v >= img.height) return null;
+    const c = sample(img, u / img.width, v / img.height);
+    const w = Math.min(1, (1 - e) / 0.2) * Math.min(1, (f - 0.25) / 0.25);
+    return [c[0], c[1], c[2], w];
+  };
+  console.log('face portrait', FACE.image, 'scale', Math.hypot(ax[0], ay[0]).toFixed(2), 'px per sheet px');
+}
 // ---------- bake ----------
 const T = SIZE * SIZE, D = new Float32Array(T * 4), cover = new Uint8Array(T), seen = new Uint8Array(T);
 const p = [0, 0, 0], n = [0, 0, 0];
@@ -96,6 +136,10 @@ for (let t = 0; t < newIdx.length; t += 3) {
       r += c[0] * w; g += c[1] * w; b += c[2] * w; sw += w;
     }
     if (sw > 0) { D[k * 4] = r / sw; D[k * 4 + 1] = g / sw; D[k * 4 + 2] = b / sw; seen[k] = 1; }
+    if (faceAt) {
+      const q = faceAt(p, [n[0] / nl, n[1] / nl, n[2] / nl]);
+      if (q) for (let c = 0; c < 3; c++) D[k * 4 + c] = D[k * 4 + c] * (1 - q[3]) + q[c] * q[3];
+    }
   });
 }
 // fill unseen texels from seen neighbours (within islands), then pad islands

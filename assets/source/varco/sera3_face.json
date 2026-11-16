@@ -1,0 +1,7 @@
+{
+  "image": "../assets/source/varco/sera3_face.png",
+  "note": "sheet = where the MODEL's features are in front-sheet pixels (read from the shape, DEBUG_FACE), not the drawing's",
+  "sheet": [[488.6, 109.6], [528.4, 109.6], [509, 126], [509, 138.6]],
+  "portrait": [[296.4, 657], [570, 657], [432, 796], [432, 864]],
+  "region": [509, 118, 34, 36]
+}

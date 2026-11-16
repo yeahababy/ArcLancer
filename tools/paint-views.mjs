@@ -89,7 +89,7 @@ const UV = Float32Array.from(am.vertex.coords1, v => v * uvScale);
 console.log('unwrapped', nv, 'vertices,', newIdx.length / 3, 'triangles, atlas', atlas.width, 'x', atlas.height, 'uv max', umax.toFixed(2));
 // ---------- face portrait ----------
 // sheet px -> portrait px by a least-squares affine through the landmark pairs
-let faceAt = null;
+let faceAt = null, faceMap = null, faceImg = null;
 if (FACE) {
   const img = readPng(FACE.image), S = FACE.sheet, Q = FACE.portrait;
   const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], bx = [0, 0, 0], by = [0, 0, 0];
@@ -97,25 +97,85 @@ if (FACE) {
   const Ai = new THREE.Matrix3().set(...A.flat()).invert().elements; // column-major
   const mul = v => [0, 1, 2].map(r => Ai[r] * v[0] + Ai[3 + r] * v[1] + Ai[6 + r] * v[2]);
   const ax = mul(bx), ay = mul(by), [cx, cy, rx, ry] = FACE.region, F0 = VIEWS[0];
+  faceMap = (x, y) => [ax[0] * x + ax[1] * y + ax[2], ay[0] * x + ay[1] * y + ay[2]]; faceImg = img;
   const eyeR = [(S[1][0] - S[0][0]) * 0.28, (S[1][0] - S[0][0]) * 0.18];
   const isSkin = c => c[0] > 190 && c[0] - c[2] > 14 && c[0] - c[1] > 4;
+  const isHair = c => { const mx = Math.max(...c), mn = Math.min(...c); return (mx > 150 && (mx - mn) / mx < 0.12) || (c[0] > 120 && c[0] > c[1] * 1.8); };
+  // Hair or skin is decided by the SHAPE, not by either drawing: a bang strand is a thin sheet with the forehead
+  // a little way behind it, so in the front view a second camera-facing surface lies within a few cm behind.
+  // Second-layer depth: the nearest camera-facing surface at least 3 mm behind the front one.
+  const L2 = new Float32Array(F0.DW * F0.DH).fill(-1e9), P2 = [[0, 0], [0, 0], [0, 0]];
+  for (let t = 0; t < idx.length; t += 3) {
+    const vs = [idx[t], idx[t + 1], idx[t + 2]];
+    const fn = vs.reduce((s, k) => s + WN[k * 3] * F0.toCam[0] + WN[k * 3 + 1] * F0.toCam[1] + WN[k * 3 + 2] * F0.toCam[2], 0); if (fn <= 0) continue;
+    vs.forEach((k, m) => { const q = F0.px(W.subarray(k * 3, k * 3 + 3)); P2[m][0] = q[0] * 2; P2[m][1] = q[1] * 2; });
+    if (Math.max(P2[0][1], P2[1][1], P2[2][1]) < (cy - ry) * 2 || Math.min(P2[0][1], P2[1][1], P2[2][1]) > (cy + ry) * 2) continue;
+    const d = vs.map(k => F0.dep(W.subarray(k * 3, k * 3 + 3)));
+    rasterTri(P2[0][0], P2[0][1], P2[1][0], P2[1][1], P2[2][0], P2[2][1], F0.DW, F0.DH, (x, y, w0, w1, w2) => {
+      const z = d[0] * w0 + d[1] * w1 + d[2] * w2, k = y * F0.DW + x; if (z < F0.depth[k] - 0.003 && z > L2[k]) L2[k] = z;
+    });
+  }
+  // the face's flat skin tone and the silver hair tone, from the portrait (cheek / a bang)
+  const fq = (x, y) => sample(img, (ax[0] * x + ax[1] * y + ax[2]) / img.width, (ay[0] * x + ay[1] * y + ay[2]) / img.height);
+  const skinTone = fq(cx - rx * 0.45, cy + ry * 0.3);
+  const pc_ = (x, y) => fq(x, y), w_ = (e, f) => Math.min(1, (1 - e) / 0.2) * Math.min(1, (f - 0.25) / 0.25);
   // returns [r,g,b,weight] for a world point and its unit normal, or null outside the face
   faceAt = (p, n) => {
     const f = n[0] * F0.toCam[0] + n[1] * F0.toCam[1] + n[2] * F0.toCam[2]; if (f < 0.25) return null;
     const [x, y] = F0.px(p), e = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2; if (e > 1) return null;
-    const dx = Math.round(x * 2), dy = Math.round(y * 2); if (F0.dep(p) < F0.depth[dy * F0.DW + dx] - 0.006) return null;
-    // only where the sheet (which the shape was built from) shows skin, or inside the eyes: the portrait's bangs
-    // never sit exactly on the model's strands, so hair keeps the sheet's colour
-    const sc = sample(F0.img, x / F0.img.width, y / F0.img.height);
-    const inEye = [S[0], S[1]].some(([ex, ey]) => ((x - ex) / eyeR[0]) ** 2 + ((y - ey) / eyeR[1]) ** 2 < 1);
-    if (!isSkin(sc) && !inEye) return null;
+    const dx = Math.round(x * 2), dy = Math.round(y * 2), k = dy * F0.DW + dx, z = F0.dep(p);
+    if (z < F0.depth[k] - 0.006) return null;
+    // eyes (eyeball behind the lid shelf) and the mouth are layered too: there the portrait always draws
+    const inEye = [S[0], S[1]].some(([ex, ey]) => ((x - ex) / (eyeR[0] * 1.25)) ** 2 + ((y - ey) / (eyeR[1] * 1.5)) ** 2 < 1);
+    // mouth, and the nose and chin around it: below the eyes the face has no bangs in front of it
+    const inMouth = y > S[2][1] - 3 && Math.abs(x - S[2][0]) < (S[1][0] - S[0][0]) * 0.55;
+    const strand = !inEye && !inMouth && L2[k] > z - 0.04; // a surface (the forehead) sits behind this one
+    if (inEye || inMouth) return [...pc_(x, y), w_(e, f)];
     const u = ax[0] * x + ax[1] * y + ax[2], v = ay[0] * x + ay[1] * y + ay[2];
     if (u < 0 || v < 0 || u >= img.width || v >= img.height) return null;
-    const c = sample(img, u / img.width, v / img.height);
+    const pc = sample(img, u / img.width, v / img.height);
     const w = Math.min(1, (1 - e) / 0.2) * Math.min(1, (f - 0.25) / 0.25);
-    return [c[0], c[1], c[2], w];
+    if (strand) {
+      // a bang: the portrait's hair where it drew hair here, otherwise the sheet's own colour if it is hair,
+      // otherwise plain silver (never skin colour on a strand)
+      if (isHair(pc)) return [...pc, w];
+      const sc = sample(F0.img, x / F0.img.width, y / F0.img.height);
+      return isHair(sc) ? [...sc, w] : [226, 226, 234, w];
+    }
+    // skin: the portrait's features and skin; where the portrait drew a bang over it, plain skin
+    return isHair(pc) ? [...skinTone, w] : [...pc, w];
   };
   console.log('face portrait', FACE.image, 'scale', Math.hypot(ax[0], ay[0]).toFixed(2), 'px per sheet px');
+}
+// DEBUG_FACE=x0,y0,x1,y1: write the front view's shape (shaded by normal, sheet pixel space, 8x) beside the sheet
+// with a 5 px grid, to read where the model's eyes and bangs really are
+if (process.env.DEBUG_FACE) {
+  const [x0, y0, x1, y1] = process.env.DEBUG_FACE.split(',').map(Number), Z = 8, V = VIEWS[0];
+  const w = (x1 - x0) * Z, h = (y1 - y0) * Z, img = new PNG({ width: w * 2 + 8, height: h }), dz = new Float32Array(w * h).fill(-1e9), sh = new Float32Array(w * h);
+  for (let t = 0; t < idx.length; t += 3) {
+    const vs = [idx[t], idx[t + 1], idx[t + 2]], q = vs.map(k => V.px(W.subarray(k * 3, k * 3 + 3))), d = vs.map(k => V.dep(W.subarray(k * 3, k * 3 + 3)));
+    rasterTri((q[0][0] - x0) * Z, (q[0][1] - y0) * Z, (q[1][0] - x0) * Z, (q[1][1] - y0) * Z, (q[2][0] - x0) * Z, (q[2][1] - y0) * Z, w, h, (x, y, a, b, c) => {
+      const z = d[0] * a + d[1] * b + d[2] * c, k = y * w + x; if (z <= dz[k]) return; dz[k] = z;
+      const nz = vs.reduce((s, vv, m) => s + (WN[vv * 3] * V.toCam[0] + WN[vv * 3 + 2] * V.toCam[2]) * [a, b, c][m], 0);
+      const ny = vs.reduce((s, vv, m) => s + WN[vv * 3 + 1] * [a, b, c][m], 0);
+      sh[k] = Math.max(0, Math.min(1, 0.25 + 0.6 * nz + 0.35 * ny));
+    });
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w * 2 + 8; x++) {
+    const o = (y * (w * 2 + 8) + x) * 4; let c;
+    if (x < w) { const v = dz[y * w + x] > -1e8 ? sh[y * w + x] * 255 : 30; c = [v, v, v]; }
+    else if (x < w + 8) c = [20, 20, 24];
+    else {
+      const sx = x0 + (x - w - 8) / Z, sy = y0 + y / Z;
+      c = sample(V.img, sx / V.img.width, sy / V.img.height);
+      // with a face file: the portrait as it will be mapped, over the shape (half and half)
+      if (FACE && faceMap) { const [u, vv] = faceMap(sx, sy), pi = faceImg; if (u >= 0 && vv >= 0 && u < pi.width && vv < pi.height) { const pc = sample(pi, u / pi.width, vv / pi.height), k = y * w + (x - w - 8), g = dz[k] > -1e8 ? sh[k] * 255 : 30; c = pc.map(q => q * 0.6 + g * 0.4); } }
+    }
+    const gx = x0 + (x % (w + 8)) / Z, gy = y0 + y / Z;
+    if ((x % (w + 8)) < w && ((x % (w + 8)) % (Z * 5) === 0 || y % (Z * 5) === 0)) c = (Math.round(gx) % 25 === 0 && (x % (w + 8)) % (Z * 5) === 0) || (Math.round(gy) % 25 === 0 && y % (Z * 5) === 0) ? [0, 140, 255] : [90, 170, 230];
+    img.data.set([c[0], c[1], c[2], 255], o);
+  }
+  writeFileSync(process.env.DEBUG_OUT, PNG.sync.write(img)); console.log('debug face', process.env.DEBUG_OUT); process.exit(0);
 }
 // ---------- bake ----------
 const T = SIZE * SIZE, D = new Float32Array(T * 4), cover = new Uint8Array(T), seen = new Uint8Array(T);

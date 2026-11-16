@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>Model check</title>
+<style>html,body{margin:0;height:100%;background:#0d0f15;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body><button id="startBtn" disabled hidden></button>
+<script type="module">
+// Shows an (unrigged) model with the game's heroine look: toon ramp, rim, texture-tinted outline, editor lights.
+// ?f=<glb path>   window.__v.view(yawRadians, zoom) for scripted screenshots (tools/cdp-run.mjs)
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x1a2448);
+scene.add(new THREE.HemisphereLight(0x8a96b8, 0x0c0d10, 0.65));
+const sun = new THREE.DirectionalLight(0xc4d2ff, 1.4); sun.position.set(-4, 10, 6); scene.add(sun);
+const key = new THREE.DirectionalLight(0xffe6d0, 1.5); key.position.set(1.6, 2.6, 3); scene.add(key);
+const rim = new THREE.DirectionalLight(0x8fb4ff, 2.2); rim.position.set(-2, 2.2, -2.6); scene.add(rim);
+const fill = new THREE.PointLight(0xffd2b0, 2.2, 6, 2); fill.position.set(-1.2, 1.4, 1.6); scene.add(fill);
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 50);
+const ramp = (() => { const n = 32, d = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { const t = THREE.MathUtils.smoothstep((i + 0.5) / n, 0.47, 0.55), v = Math.round(255 * (0.5 + 0.5 * t)); d.set([v, v, v, 255], i * 4); } const tx = new THREE.DataTexture(d, n, 1); tx.minFilter = tx.magFilter = THREE.LinearFilter; tx.needsUpdate = true; return tx; })();
+const res = new THREE.Vector2(innerWidth, innerHeight);
+const root = new THREE.Group(); scene.add(root);
+const f = new URLSearchParams(location.search).get('f'), texOverride = new URLSearchParams(location.search).get('tex');
+const swapTex = texOverride ? new Promise(r => new THREE.TextureLoader().load(texOverride, t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; r(t); })) : Promise.resolve(null);
+new GLTFLoader().load(f, async g => {
+  const swap = await swapTex;
+  if (swap) g.scene.traverse(o => { if (o.isMesh) o.material.map = swap; });
+  const meshes = []; g.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
+  for (const o of meshes) {
+    const map = o.material.map; map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const m = new THREE.MeshToonMaterial({ map, gradientMap: ramp, color: new THREE.Color().setScalar(0.62) });
+    m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `{ float fr = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0); outgoingLight += vec3(0.737,0.831,1.0) * 0.55 * smoothstep(0.62, 0.9, fr) * (0.35 + diffuseColor.rgb); }
+#include <opaque_fragment>`); };
+    o.material = m;
+    const om = new THREE.MeshBasicMaterial({ map, color: new THREE.Color(0.36, 0.28, 0.3), side: THREE.BackSide });
+    om.onBeforeCompile = sh => { sh.uniforms.olRes = { value: res }; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 olRes;').replace('#include <project_vertex>', `#include <project_vertex>
+{ vec3 objectNormal = normal; mvPosition.z -= 0.01; gl_Position = projectionMatrix * mvPosition; vec2 d = (projectionMatrix * vec4(normalize(normalMatrix * objectNormal), 0.0)).xy * olRes; float l = length(d); if (l > 1e-5) gl_Position.xy += d / l * 1.6 * 2.0 / olRes * gl_Position.w; }`); };
+    const ol = new THREE.Mesh(o.geometry, om); ol.position.copy(o.position); ol.quaternion.copy(o.quaternion); ol.scale.copy(o.scale); o.parent.add(ol);
+  }
+  // scale to ~ a real head-and-shoulders size (0.45 m tall) standing on y = 1.3
+  const box = new THREE.Box3().setFromObject(g.scene), s = 0.45 / (box.max.y - box.min.y);
+  g.scene.scale.setScalar(s); g.scene.position.set(-(box.min.x + box.max.x) / 2 * s, 1.3 - box.min.y * s, -(box.min.z + box.max.z) / 2 * s);
+  root.add(g.scene);
+  window.__v.view(0, 1);
+  window.__arc = {}; document.getElementById('startBtn').disabled = false;
+});
+window.__v = {
+  // yaw: turn the model (0 = front); zoom 1 = whole bust, 2 = face; pitch: camera height above eye level (m)
+  view(yaw = 0, zoom = 1, pitch = 0.05) {
+    root.rotation.y = yaw;
+    const cy = 1.3 + 0.32, dist = 1.3 / zoom;
+    camera.position.set(0, cy + pitch, dist); camera.lookAt(0, cy - 0.02, 0);
+    renderer.render(scene, camera); return true;
+  }
+};
+</script></body></html>

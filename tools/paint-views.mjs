@@ -20,6 +20,7 @@ const SIZE = +(rest[4] || 2048), viewFiles = rest.slice(0, 4);
 // optional 6th: face.json { image, sheet: [[x,y] x4 on the front sheet: left pupil, right pupil, nose tip, mouth],
 // portrait: the same four on a high-res face portrait, region: [cx, cy, rx, ry] face ellipse on the sheet }
 const FACE = rest[5] ? JSON.parse(readFileSync(rest[5], 'utf8')) : null;
+const HAIR_FLAT = +(process.env.HAIR_FLAT ?? 0.6); // 0 = drawings' hair as is, 1 = one flat silver
 const here = path.dirname(fileURLToPath(import.meta.url));
 // ---------- read ----------
 const buf = readFileSync(gf);
@@ -232,7 +233,16 @@ for (let t = 0; t < newIdx.length; t += 3) {
       if (V !== VIEWS[0] && c[0] > 110 && c[0] > c[1] * 1.7 && c[0] > c[2] * 1.5) { c = [222, 222, 230]; if (frontSees) w *= 0.01; }
       r += c[0] * w; g += c[1] * w; b += c[2] * w; sw += w;
     }
-    if (sw > 0) { D[k * 4] = r / sw; D[k * 4 + 1] = g / sw; D[k * 4 + 2] = b / sw; seen[k] = 1; }
+    if (sw > 0) {
+      r /= sw; g /= sw; b /= sw;
+      // silver hair on the head: the drawings' strand lines come out as dark scratches on the 3D strands (the
+      // shape already makes the strands): pull grey-ish texels toward one flat silver, keeping a little variation
+      if (p[1] > headY + 0.005) {
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        if (mx > 70 && (mx - mn) / mx < 0.16) { const a = HAIR_FLAT; r += (226 - r) * a; g += (226 - g) * a; b += (232 - b) * a; }
+      }
+      D[k * 4] = r; D[k * 4 + 1] = g; D[k * 4 + 2] = b; seen[k] = 1;
+    }
     if (faceAt) {
       const q = faceAt(p, [n[0] / nl, n[1] / nl, n[2] / nl]);
       if (q) for (let c = 0; c < 3; c++) D[k * 4 + c] = D[k * 4 + c] * (1 - q[3]) + q[c] * q[3];

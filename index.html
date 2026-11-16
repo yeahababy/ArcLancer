@@ -2081,7 +2081,10 @@ const SKIN_DETAIL = [
 // native: the body shares the VARCO rig's rest pose, so the VARCO clips (roll, sword strikes) play on it directly
 // (11/16) only Sera for now: the Tripo model. Older bodies (sera, sera2 = VARCO; yuri) stay in assets/ and can be
 // listed again as { id: 'yuri', name: '서유리', hairDark: true, native: true }
-const HEROINES = [{ id: 'sera3', name: '권세라', native: false }];
+// recolor:false = the colour masks were tuned on the VARCO textures and don't fit this one (hair/outfit tabs hidden)
+// tint: base colour multiplier (the drawings this one is painted from are bright, flat anime colours)
+const HEROINES = [{ id: 'sera3', name: '권세라', native: false, recolor: false, tint: 0.5 }];
+const heroineOf = id => HEROINES.find(h => h.id === id) || {};
 const defaultSkinLook = (char = 'sera3') => ({ v: 2, char, hair: null, streak: null, top: null, pants: null, socks: null, shoe: null, d: {} });
 function cleanSkinLook(o) {
   const L = defaultSkinLook(), hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
@@ -2094,8 +2097,8 @@ function cleanSkinLook(o) {
 try { const s = localStorage.getItem('arcLancerLook2'); if (s) LOOK = cleanSkinLook(JSON.parse(s)); } catch (e) {}
 // colours and body shape, applied in place (no rebuild)
 function applySkinLook(rig, look) {
-  const U = rig.recolor;
-  if (U) for (const p of SKIN_PARTS) { U['on_' + p].value = look[p] ? 1 : 0; if (look[p]) U['c_' + p].value.set(look[p]); }
+  const U = rig.recolor, canColor = heroineOf(look.char).recolor !== false;
+  if (U) for (const p of SKIN_PARTS) { U['on_' + p].value = look[p] && canColor ? 1 : 0; if (look[p]) U['c_' + p].value.set(look[p]); }
   const m = rig.skinMesh; if (!m) return;
   const sk = m.skeleton;
   if (!rig.inv0) rig.inv0 = sk.boneInverses.map(x => x.clone());
@@ -2266,6 +2269,7 @@ function makeSkinRig(name, look) {
   attachSkinBody(rig, SKIN_BODIES[name]);
   const H = HEROINES.find(h => h.id === name);
   if (rig.recolor && H && H.hairDark) rig.recolor.hairDark.value = 1;
+  if (H && H.tint && rig.skinMesh) { rig.skinMesh.material.color.setScalar(H.tint); rig.recolor.tint.value = H.tint; }
   applySkinLook(rig, look && look.v === 2 ? look : defaultSkinLook());
   rig.mats = { body: new THREE.MeshStandardMaterial({ emissive: new THREE.Color(0, 0, 0) }), hairs: {} }; // blink target (unused)
   return rig;
@@ -3879,6 +3883,10 @@ const partSwatches = key => {
 };
 function renderPanel() {
   const d = ED.draft; let h = '';
+  // colour tabs only for heroines whose colours can be changed
+  const canColor = heroineOf(d.char).recolor !== false;
+  document.querySelectorAll('.cz-tabs [data-tab="hair"], .cz-tabs [data-tab="outfit"]').forEach(b => { b.hidden = !canColor; });
+  if (!canColor && (ED.tab === 'hair' || ED.tab === 'outfit')) ED.tab = 'basic';
   if (ED.tab === 'basic') {
     const th = heroineThumbs();
     h += sec('캐릭터', `<div class="thumbs">${HEROINES.filter(x => SKIN_BODIES[x.id]).map(x => `<button type="button" class="thumb" data-k="char" data-v="${x.id}" aria-pressed="${d.char === x.id}"><img alt="" src="${th[x.id] || ''}"><span>${x.name}</span></button>`).join('')}</div>`);

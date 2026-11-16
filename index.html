@@ -439,6 +439,11 @@ const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerW
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.0, 0.6, 0.8);
 composer.addPass(bloom);
+// a single NaN / infinite pixel (an effect at a degenerate size for one frame) is blurred by the bloom into a black
+// blotch over most of the screen: the bloom input drops such pixels and caps very bright ones
+bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );',
+  'vec4 texel = texture2D( tDiffuse, vUv ); if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.0); texel.rgb = min(texel.rgb, vec3(32.0));');
+bloom.materialHighPassFilter.needsUpdate = true;
 composer.addPass(new OutputPass());
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -4258,7 +4263,7 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
   setRender: on => { noRender = !on; },
   get raid() { return raid; },
   // prologue + editor
-  ED, TOON, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
+  ED, TOON, hurtPlayer, flashFX, burst, get bloom() { return bloom; }, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
   // VRoid test: load a VRM module, play as it, or stand it next to the current hero under the editor lights
   playNative: (name, o) => playNative(PM.rig, name, o), get SKIN_BODIES() { return SKIN_BODIES; }, defaultSkinLook,
   loadVrm, useVrm: on => { USE_VRM = on; PM = buildPlayer(LOOK || defaultLook('f'), PM); },

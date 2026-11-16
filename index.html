@@ -2084,7 +2084,7 @@ const SKIN_DETAIL = [
 // listed again as { id: 'yuri', name: '서유리', hairDark: true, native: true }
 // recolor:false = the colour masks were tuned on the VARCO textures and don't fit this one (hair/outfit tabs hidden)
 // tint: base colour multiplier (the drawings this one is painted from are bright, flat anime colours)
-const HEROINES = [{ id: 'sera3', name: '권세라', native: false, recolor: false, tint: 0.5 }];
+const HEROINES = [{ id: 'sera3', name: '권세라', native: false, recolor: 'mask', tint: 0.5 }];
 const SKIN_MASKS = {}; // heroine id -> part mask texture (recolor: 'mask')
 const heroineOf = id => HEROINES.find(h => h.id === id) || {};
 const defaultSkinLook = (char = 'sera3') => ({ v: 2, char, hair: null, streak: null, top: null, pants: null, socks: null, shoe: null, d: {} });

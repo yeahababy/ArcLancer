@@ -20,7 +20,7 @@ const SIZE = +(rest[4] || 2048), viewFiles = rest.slice(0, 4);
 // optional 6th: face.json { image, sheet: [[x,y] x4 on the front sheet: left pupil, right pupil, nose tip, mouth],
 // portrait: the same four on a high-res face portrait, region: [cx, cy, rx, ry] face ellipse on the sheet }
 const FACE = rest[5] ? JSON.parse(readFileSync(rest[5], 'utf8')) : null;
-const HAIR_FLAT = +(process.env.HAIR_FLAT ?? 0.8);
+const HAIR_FLAT = +(process.env.HAIR_FLAT ?? 0.95);
 const DIRTY_LUM = +(process.env.DIRTY_LUM ?? 175); // hair texels darker than this are line work: refilled
 const GRAZE = +(process.env.GRAZE ?? 0.35); // best view sees the surface flatter than this: refilled
 const BLEND_POW = +(process.env.BLEND_POW ?? 24); // 0 = drawings' hair as is, 1 = one flat silver
@@ -180,9 +180,10 @@ if (FACE) {
       // silver strands; and the portrait's dark strand lines become plain silver too)
       const redAt = c => c[0] > 120 && c[0] > c[1] * 1.8, onStreak = BIGRED(x, y);
       const clean = c => redAt(c) ? onStreak : (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) >= DIRTY_LUM;
-      if (isHair(pc) && clean(pc)) return [...pc, w];
+      const flat = c => redAt(c) ? c : c.map((v, i) => v + ([226, 226, 234][i] - v) * HAIR_FLAT); // bangs as flat as the rest of the hair
+      if (isHair(pc) && clean(pc)) return [...flat(pc), w];
       const sc = sample(F0.img, x / F0.img.width, y / F0.img.height);
-      return isHair(sc) && clean(sc) ? [...sc, w] : [226, 226, 234, w];
+      return isHair(sc) && clean(sc) ? [...flat(sc), w] : [226, 226, 234, w];
     }
     // skin: the portrait's features and skin; where the portrait drew a bang over it, plain skin
     return isHair(pc) ? [...skinTone, w] : [...pc, w];
@@ -448,6 +449,76 @@ for (let pass = 0; pass < 8; pass++) {
     if (c) set.push(k, r / c, g / c, b / c);
   }
   for (let i = 0; i < set.length; i += 4) { const k = set[i]; D[k * 4] = set[i + 1]; D[k * 4 + 1] = set[i + 2]; D[k * 4 + 2] = set[i + 3]; seen[k] = 1; }
+}
+// outfit clean-up (CLOTH_CLEAN=0 skips): the projected drawings leave the white cloth with grey brush strokes and
+// the gold trim and red piping as soft smears. Each outfit texel gets a part label (white cloth / gold / red /
+// other), the labels are cleaned by a neighbourhood vote (crisp, coherent edges), and the white and gold parts are
+// repainted near flat (white keeps a little of its drawn shading; gold two-tone, light and dark), red flat.
+// Dark parts (the suit, the chest belt and its leather) and everything else keep their own drawn colour.
+if (process.env.CLOTH_CLEAN !== '0') {
+  const LB = new Uint8Array(T); // 0 keep, 1 white, 2 gold, 3 red
+  const isOutfit = k => cover[k] && !ZH[k] && !faceP[k] && MASK[k * 2] < 128 && MASK[k * 2 + 1] < 128 && shoulderT[k] !== 4;
+  for (let k = 0; k < T; k++) {
+    if (!isOutfit(k)) continue;
+    const r = D[k * 4], g = D[k * 4 + 1], b = D[k * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), lum = 0.3 * r + 0.59 * g + 0.11 * b, sat = mx ? (mx - mn) / mx : 0;
+    if (r > 65 && r > g * 1.8 && r > b * 1.8) LB[k] = 3;
+    else if (r > g && g > b && r - b > 55 && sat > 0.3 && lum > 70 && !(r - g < 25 && lum > 170)) LB[k] = 2; // (not skin: skin is light with r close to g... and pink)
+    else if (lum > 140 && sat < 0.14) LB[k] = 1; // (white cloth incl. its drawn grey shading)
+  }
+  // skin is never relabelled: light warm texels with a small r-g gap and a pink cast stay "keep"
+  for (let k = 0; k < T; k++) if (LB[k] === 2) { const r = D[k * 4], g = D[k * 4 + 1], b = D[k * 4 + 2]; if (r > 225 && g > 185 && b > 160) LB[k] = 0; }
+  // vote: 5x5 majority among outfit texels; a red texel stays red with 5+ red votes (thin piping survives the
+  // vote, stray red bits do not) and nothing else turns red
+  for (let pass = 0; pass < 2; pass++) {
+    const NL = LB.slice();
+    for (let y = 2; y < SIZE - 2; y++) for (let x = 2; x < SIZE - 2; x++) {
+      const k = y * SIZE + x; if (!isOutfit(k)) continue;
+      const cnt = [0, 0, 0, 0];
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const q = k + dy * SIZE + dx; if (isOutfit(q)) cnt[LB[q]]++; }
+      if (LB[k] === 3) { NL[k] = cnt[3] >= 5 ? 3 : 0; continue; }
+      cnt[3] = 0;
+      let best = LB[k]; for (let l = 0; l < 3; l++) if (cnt[l] > cnt[best]) best = l;
+      NL[k] = best;
+    }
+    LB.set(NL);
+  }
+  // small gold islands on the white cloth (the drawings' filigree, which the projection turns into blobs) become
+  // white; the trims (long runs) and the big emblems (large islands) stay
+  { const SZ = {}, GMIN = +(process.env.GOLD_MIN ?? 1200), seenC = new Uint8Array(T), st = []; let gone = 0;
+    for (let s0 = 0; s0 < T; s0++) {
+      if (LB[s0] !== 2 || seenC[s0]) continue; const comp = []; let wb = 0, ob = 0; st.push(s0); seenC[s0] = 1;
+      while (st.length) { const k = st.pop(); comp.push(k);
+        for (const q of [k - 1, k + 1, k - SIZE, k + SIZE]) { if (q < 0 || q >= T) continue; if (LB[q] === 2) { if (!seenC[q]) { seenC[q] = 1; st.push(q); } } else if (LB[q] === 1) wb++; else ob++; } }
+      { const b = comp.length < 300 ? "<300" : comp.length < 1200 ? "<1200" : comp.length < 3000 ? "<3000" : comp.length < 8000 ? "<8000" : comp.length < 20000 ? "<20000" : "big"; SZ[b] = SZ[b] || [0, 0]; SZ[b][0]++; SZ[b][1] += comp.length; }
+      // (on the sleeves and pauldrons any island under 600 texels (crumbs): their filigree has dark outlines, so the border
+      // test fails there, while everything gold on them that matters, the hem trims and the emblem, is larger)
+      const onSleeve = comp.filter(k => shoulderT[k]).length > comp.length * 0.5;
+      if ((comp.length < GMIN && wb > (wb + ob) * 0.6) || (onSleeve && comp.length < 600)) { for (const k of comp) LB[k] = 1; gone += comp.length; }
+    }
+    console.log('gold blobs whitened', gone, 'islands by size', JSON.stringify(SZ)); }
+  // on the sleeves / pauldrons: small dark or grey crumbs inside the white cloth (outlines of the filigree, drawn
+  // shadow strokes) become white too. Only there: the chest belt, its buckle and the suit are elsewhere and large.
+  { const seenC = new Uint8Array(T), st = []; let gone = 0;
+    for (let s0 = 0; s0 < T; s0++) {
+      if (LB[s0] !== 0 || seenC[s0] || !isOutfit(s0) || !shoulderT[s0] || shoulderT[s0] === 4) continue;
+      const comp = []; let wb = 0, ob = 0, big = false; st.push(s0); seenC[s0] = 1;
+      while (st.length) { const k = st.pop(); comp.push(k); if (comp.length > 600) big = true;
+        for (const q of [k - 1, k + 1, k - SIZE, k + SIZE]) { if (q < 0 || q >= T) continue;
+          if (LB[q] === 0 && isOutfit(q)) { if (!seenC[q]) { seenC[q] = 1; st.push(q); } } else if (LB[q] === 1 || LB[q] === 2) wb++; else ob++; } }
+      if (!big && wb > (wb + ob) * 0.7 && comp.every(k => shoulderT[k])) { for (const k of comp) LB[k] = 1; gone += comp.length; }
+    }
+    console.log('sleeve crumbs whitened', gone); }
+  const n = [0, 0, 0, 0];
+  for (let k = 0; k < T; k++) {
+    const l = LB[k]; if (!l || !isOutfit(k)) continue; n[l]++;
+    const r = D[k * 4], g = D[k * 4 + 1], b = D[k * 4 + 2], lum = 0.3 * r + 0.59 * g + 0.11 * b;
+    let c;
+    if (l === 1) { const v = 236 + (Math.min(lum, 245) - 236) * 0.35; c = [v, v, v + 5]; }
+    else if (l === 2) c = lum > 135 ? [222, 172, 84] : [168, 118, 52];
+    else c = [196, 32, 44];
+    D[k * 4] = c[0]; D[k * 4 + 1] = c[1]; D[k * 4 + 2] = c[2];
+  }
+  console.log('outfit clean: white', n[1], 'gold', n[2], 'red', n[3]);
 }
 // part mask, hair: redone on the FINISHED colours (the in-game hair recolour paints over exactly these texels;
 // the bake-time guess, made on the raw drawings, left holes wherever a line was later cleaned to silver, and

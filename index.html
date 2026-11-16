@@ -113,7 +113,6 @@ body.lbox .lb{height:12vh}
 .btn:hover{background:var(--ember-hot)}
 .btn:disabled{opacity:.45;cursor:wait}
 .title-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-#lookBtn{padding:12px 18px}
 
 /* prologue */
 #hubHint{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font-size:14px;color:#c9c3b8;background:rgba(11,13,18,.72);border:1px solid var(--line);padding:8px 14px;pointer-events:none;white-space:nowrap}
@@ -352,7 +351,6 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
     </div>
     <div class="title-row">
       <button class="btn" id="startBtn" type="button" disabled>출격</button>
-      <button class="pitem" id="lookBtn" type="button" hidden>외형 꾸미기</button>
     </div>
   </div>
 </div>
@@ -2098,7 +2096,8 @@ function cleanSkinLook(o) {
   for (const x of SKIN_DETAIL) { const v = o.d && +o.d[x.k]; if (v && isFinite(v)) L.d[x.k] = clamp(Math.round(v), -50, 50); }
   return L;
 }
-try { const s = localStorage.getItem('arcLancerLook2'); if (s) LOOK = cleanSkinLook(JSON.parse(s)); } catch (e) {}
+// no customization: the heroine is always the designed 권세라 (no saved look)
+LOOK = defaultSkinLook();
 // colours and body shape, applied in place (no rebuild)
 function applySkinLook(rig, look) {
   const rc = heroineOf(look.char).recolor, canColor = p => rc !== false && (rc !== 'mask' || p === 'hair' || p === 'streak');
@@ -3995,9 +3994,9 @@ function closeEditor(ok) {
   $('cz').hidden = true; document.body.classList.remove('editing');
   camera.clearViewOffset(); scene.remove(edLights); bloom.strength = 1.0; bloom.threshold = 0.8; TOON.olW.value = 1.5; PM.rig.lookUp = 0;
   running = ED.wasRunning;
-  $('lookBtn').hidden = !LOOK; refreshTitle();
+  refreshTitle();
   if (ED.from === 'prologue') { hub.npc.root.visible = true; hubAfterEditor(); }
-  else { if (ok) setState('nod', 1.6); $('overlay').hidden = false; $('lookBtn').focus(); }
+  else { if (ok) setState('nod', 1.6); $('overlay').hidden = false; $('startBtn').focus(); }
 }
 function edCamera(dt) {
   ED.zt = lerp(ED.zt, ED.zoom, 1 - Math.exp(-5 * dt));
@@ -4114,8 +4113,7 @@ function hubUI() {
   pr.style.left = ((_hp.x * 0.5 + 0.5) * innerWidth).toFixed(0) + 'px'; pr.style.top = ((-_hp.y * 0.5 + 0.5) * innerHeight).toFixed(0) + 'px';
 }
 function refreshTitle() { $('startBtn').textContent = LOOK ? '출격' : '시작'; }
-$('lookBtn').addEventListener('click', () => { Snd.init(); openEditor('title'); });
-$('lookBtn').hidden = !LOOK; refreshTitle();
+refreshTitle();
 
 /* ---------------- game flow ---------------- */
 
@@ -4124,8 +4122,7 @@ function clearFX() { for (const f of FX) f.dispose && f.dispose(); FX.length = 0
 $('startBtn').addEventListener('click', () => {
   Snd.init();
   $('overlay').hidden = true;
-  // first play: wake up as the blank and meet the guide; after that, straight to the map
-  if (!LOOK) startPrologue(); else startRun();
+  startRun();
 });
 function toggleMute() {
   Snd.on = !Snd.on;
@@ -4182,7 +4179,7 @@ function toTitle() {
   stopCharge(); clearFX();
   P.pos.set(0, 0, 0); P.kv.set(0, 0, 0); P.hp = 100; setState('idle'); dimTarget = 0; hitCombo = 0; wave = 0; score = 0; lastHud = '';
   $('ovEyebrow').textContent = TITLE.eb; $('ovTitle').innerHTML = TITLE.t; $('ovText').textContent = TITLE.p;
-  $('ovCtl').hidden = false; $('ovResult').hidden = true; refreshTitle(); $('lookBtn').hidden = !LOOK;
+  $('ovCtl').hidden = false; $('ovResult').hidden = true; refreshTitle();
   $('overlay').hidden = false; $('startBtn').focus();
 }
 $('pauseBtn').addEventListener('click', pauseGame);
@@ -4273,5 +4270,5 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
     PM.root.visible = false; scene.add(edLights); bloom.strength = 0.3; bloom.threshold = 1.05;
     return [a, b];
   },
-  clearLook: () => { LOOK = null; try { localStorage.removeItem('arcLancerLook2'); } catch (e) {} } };
+  clearLook: () => { LOOK = defaultSkinLook(); } };
 </script>

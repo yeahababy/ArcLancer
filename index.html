@@ -4261,7 +4261,7 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
   setRender: on => { noRender = !on; },
   get raid() { return raid; },
   // prologue + editor
-  ED, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
+  ED, TOON, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
   // VRoid test: load a VRM module, play as it, or stand it next to the current hero under the editor lights
   playNative: (name, o) => playNative(PM.rig, name, o), get SKIN_BODIES() { return SKIN_BODIES; }, defaultSkinLook,
   loadVrm, useVrm: on => { USE_VRM = on; PM = buildPlayer(LOOK || defaultLook('f'), PM); },

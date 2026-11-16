@@ -20,7 +20,9 @@ const SIZE = +(rest[4] || 2048), viewFiles = rest.slice(0, 4);
 // optional 6th: face.json { image, sheet: [[x,y] x4 on the front sheet: left pupil, right pupil, nose tip, mouth],
 // portrait: the same four on a high-res face portrait, region: [cx, cy, rx, ry] face ellipse on the sheet }
 const FACE = rest[5] ? JSON.parse(readFileSync(rest[5], 'utf8')) : null;
-const HAIR_FLAT = +(process.env.HAIR_FLAT ?? 0.6);
+const HAIR_FLAT = +(process.env.HAIR_FLAT ?? 0.8);
+const DIRTY_LUM = +(process.env.DIRTY_LUM ?? 175); // hair texels darker than this are line work: refilled
+const GRAZE = +(process.env.GRAZE ?? 0.35); // best view sees the surface flatter than this: refilled
 const BLEND_POW = +(process.env.BLEND_POW ?? 24); // 0 = drawings' hair as is, 1 = one flat silver
 const here = path.dirname(fileURLToPath(import.meta.url));
 // ---------- read ----------
@@ -71,6 +73,31 @@ for (const V of VIEWS) {
   }
   console.log('view fit', viewFiles[VIEWS.indexOf(V)].split(/[\\/]/).pop(), 'box', b, 'px/unit', V.s.toFixed(1));
 }
+// each drawing's figure edge: background flood-filled from the borders, then grown 4 px. A drawing's pixels at its
+// own silhouette (outline, trim) land on the model's rim wherever the two silhouettes differ a little, smearing
+// gold and dark line paint over the shoulder tops and arm sides; there the other drawings are preferred
+for (const V of VIEWS) {
+  const I = V.img, w = I.width, h = I.height, d = I.data, bg = new Uint8Array(w * h), st = [];
+  const isBg = i => { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; return Math.abs(r - 217) < 10 && Math.abs(g - 217) < 10 && Math.abs(b - 217) < 10; };
+  for (let x = 0; x < w; x++) st.push(x, (h - 1) * w + x); for (let y = 0; y < h; y++) st.push(y * w, y * w + w - 1);
+  while (st.length) { const i = st.pop(); if (bg[i] || !isBg(i)) continue; bg[i] = 1; const x = i % w; if (x > 0) st.push(i - 1); if (x < w - 1) st.push(i + 1); if (i >= w) st.push(i - w); if (i < w * h - w) st.push(i + w); }
+  let e = bg; for (let pass = 0; pass < 4; pass++) { const n2 = e.slice(); for (let i = w; i < w * h - w; i++) if (!e[i] && (e[i - 1] || e[i + 1] || e[i - w] || e[i + w])) n2[i] = 1; e = n2; }
+  V.edge = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return xi < 0 || yi < 0 || xi >= w || yi >= h || e[yi * w + xi] === 1; };
+}
+// the streak in the front drawing = its large red clumps only; small red bits (warm line work on other strands)
+// would leave red specks on the silver hair
+const BIGRED = (() => {
+  const I = VIEWS[0].img, w = I.width, h = I.height, d = I.data, m = new Uint8Array(w * h), out = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; if (r > 100 && r > g * 1.6 && r > b * 1.4) m[i] = 1; }
+  const stack = [];
+  for (let s = 0; s < w * h; s++) {
+    if (m[s] !== 1) continue; const comp = []; stack.push(s); m[s] = 2;
+    while (stack.length) { const i = stack.pop(); comp.push(i); const x = i % w;
+      for (const q of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (q >= 0 && q < w * h && m[q] === 1) { m[q] = 2; stack.push(q); } }
+    if (comp.length >= 120) for (const i of comp) out[i] = 1;
+  }
+  return (x, y) => { const xi = Math.round(x), yi = Math.round(y); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = xi + dx, yy = yi + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h && out[yy * w + xx]) return true; } return false; };
+})();
 // ---------- unwrap ----------
 const XA = Api(createXAtlasModule);
 const xa = await new Promise(res => { const a = new XA(() => res(a), () => path.join(here, 'node_modules/xatlasjs/dist/node/xatlas.wasm')); });
@@ -135,7 +162,7 @@ if (FACE) {
     // eyes: a bang crossing the eye has the eyeball 1 cm+ behind it (lids sit closer); the mouth area never has bangs
     // (the neck behind the chin would read as layered)
     const strand = !inMouth && layered && (!inEye || deep);
-    if (inMouth || (inEye && !strand)) return [...pc_(x, y), w_(e, f)];
+    if (inMouth || (inEye && !strand)) return [...pc_(x, y), w_(e, f), 1]; // (5th: an eye/mouth texel, never hair)
     const u = ax[0] * x + ax[1] * y + ax[2], v = ay[0] * x + ay[1] * y + ay[2];
     if (u < 0 || v < 0 || u >= img.width || v >= img.height) return null;
     const pc = sample(img, u / img.width, v / img.height);
@@ -143,9 +170,13 @@ if (FACE) {
     if (strand) {
       // a bang: the portrait's hair where it drew hair here, otherwise the sheet's own colour if it is hair,
       // otherwise plain silver (never skin colour on a strand)
-      if (isHair(pc)) return [...pc, w];
+      // (the streak only where the sheet's streak is: the portrait draws it a little off, leaving red bits on
+      // silver strands; and the portrait's dark strand lines become plain silver too)
+      const redAt = c => c[0] > 120 && c[0] > c[1] * 1.8, onStreak = BIGRED(x, y);
+      const clean = c => redAt(c) ? onStreak : (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) >= DIRTY_LUM;
+      if (isHair(pc) && clean(pc)) return [...pc, w];
       const sc = sample(F0.img, x / F0.img.width, y / F0.img.height);
-      return isHair(sc) ? [...sc, w] : [226, 226, 234, w];
+      return isHair(sc) && clean(sc) ? [...sc, w] : [226, 226, 234, w];
     }
     // skin: the portrait's features and skin; where the portrait drew a bang over it, plain skin
     return isHair(pc) ? [...skinTone, w] : [...pc, w];
@@ -232,9 +263,13 @@ const F0v = VIEWS[0], L2F = new Float32Array(F0v.DW * F0v.DH).fill(-1e9);
     rasterTri(P2[0][0], P2[0][1], P2[1][0], P2[1][1], P2[2][0], P2[2][1], F0v.DW, F0v.DH, (x, y, w0, w1, w2) => { const z = d[0] * w0 + d[1] * w1 + d[2] * w2, k = y * F0v.DW + x; if (z < F0v.depth[k] - 0.003 && z > L2F[k]) L2F[k] = z; });
   } }
 const MASK = new Uint8Array(SIZE * SIZE * 2); // [hair, streak] per texel, 0..255
+const ZH = new Uint8Array(SIZE * SIZE); // hair possible here by shape
 function classify(k, p, n, nl, r, g, b) {
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
   if (p[1] > headY - 0.02 && r > 110 && r > g * 1.7 && r > b * 1.5) { MASK[k * 2 + 1] = 255; return; }
+  // where hair can be by shape alone (the colour test is redone on the finished texture: see "part mask" below)
+  if (p[1] > headY + 0.005) ZH[k] = 1;
+  else if (p[1] > hipsY - 0.1 && Math.abs(p[0]) < 0.15 && (spineZ(p[1]) - p[2]) * F > 0.07) ZH[k] = 1;
   if (!(mx > 120 && (mx - mn) / mx < 0.14)) return;
   let h = p[1] > headY + 0.005 ? 1 : 0;
   if (!h && p[1] > hipsY - 0.1 && Math.abs(p[0]) < 0.15) { const dz = (spineZ(p[1]) - p[2]) * F; h = Math.min(1, Math.max(0, (dz - 0.055) / 0.03)); }
@@ -244,34 +279,43 @@ function classify(k, p, n, nl, r, g, b) {
       if (z >= F0v.depth[kk] - 0.006 && L2F[kk] < z - 0.015 && L2F[kk] > z - 0.05) h = 1; }
   }
   MASK[k * 2] = Math.round(h * 255);
+  if (h > 0.5) ZH[k] = 1;
 }
 // ---------- bake ----------
-const T = SIZE * SIZE, D = new Float32Array(T * 4), cover = new Uint8Array(T), seen = new Uint8Array(T);
+const T = SIZE * SIZE, D = new Float32Array(T * 4), cover = new Uint8Array(T), seen = new Uint8Array(T), faceP = new Uint8Array(T);
+const shoulderT = new Uint8Array(T); // texels on the pauldrons / jacket shoulders (wider speck cleanup there)
 const p = [0, 0, 0], n = [0, 0, 0];
 for (let t = 0; t < newIdx.length; t += 3) {
   const vs = [newIdx[t], newIdx[t + 1], newIdx[t + 2]], o = vs.map(k => oldI[k]);
   rasterTri(UV[vs[0] * 2] * SIZE, UV[vs[0] * 2 + 1] * SIZE, UV[vs[1] * 2] * SIZE, UV[vs[1] * 2 + 1] * SIZE, UV[vs[2] * 2] * SIZE, UV[vs[2] * 2 + 1] * SIZE, SIZE, SIZE, (x, y, w0, w1, w2) => {
     const k = y * SIZE + x; cover[k] = 1;
     for (let c = 0; c < 3; c++) { p[c] = W[o[0] * 3 + c] * w0 + W[o[1] * 3 + c] * w1 + W[o[2] * 3 + c] * w2; n[c] = WN[o[0] * 3 + c] * w0 + WN[o[1] * 3 + c] * w1 + WN[o[2] * 3 + c] * w2; }
+    if (p[1] < headY && p[1] > headY - 0.3 && Math.abs(p[0]) > 0.09) shoulderT[k] = 1;
     const nl = Math.hypot(n[0], n[1], n[2]) || 1;
-    let r = 0, g = 0, b = 0, sw = 0, frontSees = false;
+    let r = 0, g = 0, b = 0, sw = 0, frontSees = false, maxF = 0, er = 0, eg = 0, eb = 0, esw = 0, inF = 0;
     for (const V of VIEWS) {
       const f = (n[0] * V.toCam[0] + n[1] * V.toCam[1] + n[2] * V.toCam[2]) / nl; if (f <= 0.05) continue;
       const [ix, iy] = V.px(p), dx = Math.round(ix * 2), dy = Math.round(iy * 2);
       if (dx < 0 || dy < 0 || dx >= V.DW || dy >= V.DH) continue;
       if (V.dep(p) < V.depth[dy * V.DW + dx] - 0.006) continue; // hidden behind something in this view
       if (V === VIEWS[0] && f > 0.15) frontSees = true;
+      if (f > maxF) maxF = f;
       // sharp weighting: one drawing dominates each area (blending two drawings of slightly different shading
       // and line placement is what makes the colour blotchy); they only mix in a narrow band at ~45 degrees
       let w = f ** BLEND_POW; let c = sample(V.img, ix / V.img.width, iy / V.img.height);
       // the crimson streak is placed by the front drawing only: side/back drawings draw it loosely on other
       // strands, so their red counts as silver hair (and barely, where the front drawing sees the spot)
-      const isRed = c[0] > 110 && c[0] > c[1] * 1.7 && c[0] > c[2] * 1.5;
+      let isRed = c[0] > 110 && c[0] > c[1] * 1.7 && c[0] > c[2] * 1.5;
+      if (isRed && V === VIEWS[0] && p[1] > headY && !BIGRED(ix, iy)) { isRed = false; c = [222, 222, 230]; }
       if (V !== VIEWS[0] && isRed) { c = [222, 222, 230]; if (frontSees) w *= 0.01; }
       // the front drawing's streak wins even on strands that turn sideways
       if (V === VIEWS[0] && isRed && p[1] > headY) w = Math.max(w, 1) * 1e6;
-      r += c[0] * w; g += c[1] * w; b += c[2] * w; sw += w;
+      if (V.edge(ix, iy) && !(isRed && V === VIEWS[0])) { // this drawing's own silhouette rim: kept aside
+        er += c[0] * w; eg += c[1] * w; eb += c[2] * w; esw += w; continue; }
+      r += c[0] * w; g += c[1] * w; b += c[2] * w; sw += w; if (f > inF) inF = f;
     }
+    // rim paint only where no other drawing sees the spot well
+    if (esw > 0 && (sw === 0 || inF < 0.3)) { r += er; g += eg; b += eb; sw += esw; }
     if (sw > 0) {
       r /= sw; g /= sw; b /= sw;
       // silver hair on the head: the drawings' strand lines come out as dark scratches on the 3D strands (the
@@ -291,10 +335,20 @@ for (let t = 0; t < newIdx.length; t += 3) {
         if (mx > 70 && (mx - mn) / mx < 0.16) { const a = HAIR_FLAT; r += (226 - r) * a; g += (226 - g) * a; b += (232 - b) * a; }
       }
       D[k * 4] = r; D[k * 4 + 1] = g; D[k * 4 + 2] = b; seen[k] = 1;
+      // texels whose drawn colour is not to be trusted are dropped and refilled from clean neighbours below:
+      // - on the hair: the drawings' dark strand lines and blue-grey shadow strokes (spots and scratches on the
+      //   3D strands, which already make their own shading)
+      // - anywhere: surfaces every drawing sees only at a grazing angle (the top of the shoulders), where the
+      //   projection smears a few drawing pixels across a wide area
+      const red = MASK[k * 2 + 1] > 128, lum = 0.3 * r + 0.59 * g + 0.11 * b;
+      const hairZone = p[1] > headC.y - 0.02 || MASK[k * 2] > 128;
+      const skinish = r > b + 18 && r > g && lum > 135; // (dark brown/maroon there is line work, not skin)
+      if (!red && ((hairZone && !skinish && (lum < DIRTY_LUM || b > r + 14)) || maxF < GRAZE)) seen[k] = 0;
+      if (!red && maxF < GRAZE && shoulderT[k]) shoulderT[k] = 3; // grazed shoulder top: refilled with the white cloth only
     }
     if (faceAt) {
       const q = faceAt(p, [n[0] / nl, n[1] / nl, n[2] / nl]);
-      if (q) for (let c = 0; c < 3; c++) D[k * 4 + c] = D[k * 4 + c] * (1 - q[3]) + q[c] * q[3];
+      if (q) { for (let c = 0; c < 3; c++) D[k * 4 + c] = D[k * 4 + c] * (1 - q[3]) + q[c] * q[3]; if (q[3] > 0.3) { seen[k] = 1; faceP[k] = q[4] ? 2 : 1; } }
     }
   });
 }
@@ -316,17 +370,43 @@ for (let t = 0; t < newIdx.length; t += 3) {
     console.log('streak gaps filled', filled);
   }
 }
+// dark specks on light surfaces (black blotches on the white pauldrons and jacket, where a drawing's shadow,
+// background or a neighbouring dark part landed): a grey closing on brightness finds dark bits narrower than
+// ~2R texels with light all around; they are dropped and refilled from their light surroundings
+for (const [R, only] of [[6, null], [18, shoulderT]]) {
+  const L = new Float32Array(T), A = new Float32Array(T), B = new Float32Array(T);
+  for (let k = 0; k < T; k++) L[k] = cover[k] && seen[k] ? 0.3 * D[k * 4] + 0.59 * D[k * 4 + 1] + 0.11 * D[k * 4 + 2] : -1;
+  const pass = (src, dst, horiz, isMax, empty) => {
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+      let v = isMax ? -1 : 1e9;
+      for (let d = -R; d <= R; d++) { const xx = horiz ? x + d : x, yy = horiz ? y : y + d; if (xx < 0 || yy < 0 || xx >= SIZE || yy >= SIZE) continue;
+        let s = src[yy * SIZE + xx]; if (s < 0) s = empty; v = isMax ? Math.max(v, s) : Math.min(v, s); }
+      dst[y * SIZE + x] = v;
+    }
+  };
+  // (off-island texels stay "empty" through the dilation and count as light in the erosion, so a speck that
+  // touches a UV seam still closes)
+  pass(L, A, true, true, -1); pass(A, B, false, true, -1); // dilate (light spreads over the specks)
+  pass(B, A, true, false, 255); pass(A, B, false, false, 255); // erode back
+  let n = 0;
+  for (let k = 0; k < T; k++) if (L[k] >= 0 && (!only || only[k]) && !faceP[k] && MASK[k * 2 + 1] < 128 && B[k] > 170 && B[k] - L[k] > 90) { seen[k] = 0; n++; if (process.env.DEBUG_SPECK) shoulderT[k] = 2; }
+  console.log('dark specks refilled', R, n);
+}
 // fill unseen texels from seen neighbours (within islands), then pad islands
 let left = 0; for (let k = 0; k < T; k++) if (cover[k] && !seen[k]) left++;
 console.log('unseen texels', left);
+// (the grazed shoulder tops take only white-cloth neighbours for the first passes: averaging in the gold trim
+// and dark seams around them made a smeared gold blob)
+const whiteAt = q => { const r = D[q * 4], g = D[q * 4 + 1], b = D[q * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); return mx > 175 && (mx - mn) / mx < 0.15; };
 for (let it = 0; it < 600 && left; it++) {
-  const set = [];
+  const set = [], picky = it < 300;
   for (let k = SIZE + 1; k < T - SIZE - 1; k++) {
     if (!cover[k] || seen[k]) continue; let r = 0, g = 0, b = 0, c = 0;
-    for (const q of [k - 1, k + 1, k - SIZE, k + SIZE]) if (seen[q]) { r += D[q * 4]; g += D[q * 4 + 1]; b += D[q * 4 + 2]; c++; }
+    const onlyWhite = picky && shoulderT[k] === 3;
+    for (const q of [k - 1, k + 1, k - SIZE, k + SIZE]) if (seen[q] && (!onlyWhite || whiteAt(q))) { r += D[q * 4]; g += D[q * 4 + 1]; b += D[q * 4 + 2]; c++; }
     if (c) set.push(k, r / c, g / c, b / c);
   }
-  if (!set.length) break;
+  if (!set.length) { if (picky) { it = 299; continue; } break; }
   for (let i = 0; i < set.length; i += 4) { const k = set[i]; D[k * 4] = set[i + 1]; D[k * 4 + 1] = set[i + 2]; D[k * 4 + 2] = set[i + 3]; seen[k] = 1; left--; }
 }
 for (let pass = 0; pass < 8; pass++) {
@@ -338,10 +418,38 @@ for (let pass = 0; pass < 8; pass++) {
   }
   for (let i = 0; i < set.length; i += 4) { const k = set[i]; D[k * 4] = set[i + 1]; D[k * 4 + 1] = set[i + 2]; D[k * 4 + 2] = set[i + 3]; seen[k] = 1; }
 }
+// part mask, hair: redone on the FINISHED colours (the in-game hair recolour paints over exactly these texels;
+// the bake-time guess, made on the raw drawings, left holes wherever a line was later cleaned to silver, and
+// those holes showed as blotches of unrecoloured paint): silver (neutral or cool, light) where hair can be
+{
+  const H = new Uint8Array(T); let nh = 0;
+  for (let k = 0; k < T; k++) {
+    if (!cover[k] || faceP[k] === 2 || MASK[k * 2 + 1] > 128) continue;
+    const r = D[k * 4], g = D[k * 4 + 1], b = D[k * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx > 140 && (mx - mn) / mx < 0.16 && b > r - 12) H[k] = 1;
+  }
+  // where hair can be: by shape, or next to it (texels the shape test never reached: unseen, then refilled)
+  const Z = new Uint8Array(T); for (let k = 0; k < T; k++) Z[k] = ZH[k];
+  for (let pass = 0; pass < 3; pass++) { const add = []; for (let k = SIZE + 1; k < T - SIZE - 1; k++) if (!Z[k] && cover[k] && (Z[k - 1] || Z[k + 1] || Z[k - SIZE] || Z[k + SIZE])) add.push(k); for (const k of add) Z[k] = 1; }
+  // pinholes (a few texels of shading or a thin line inside the hair): closed
+  const HC = new Uint8Array(T);
+  for (let k = SIZE * 2 + 2; k < T - SIZE * 2 - 2; k++) {
+    if (H[k] || !Z[k] || !cover[k] || faceP[k] === 2 || MASK[k * 2 + 1] > 128) continue;
+    let c = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) c += H[k + dy * SIZE + dx];
+    if (c >= 14) HC[k] = 1;
+  }
+  for (let k = 0; k < T; k++) { const h = (H[k] || HC[k]) && Z[k]; MASK[k * 2] = h ? 255 : 0; nh += h ? 1 : 0; }
+  console.log('hair mask texels', nh);
+}
 const png = new PNG({ width: SIZE, height: SIZE });
 for (let k = 0; k < T; k++) { png.data[k * 4] = D[k * 4]; png.data[k * 4 + 1] = D[k * 4 + 1]; png.data[k * 4 + 2] = D[k * 4 + 2]; png.data[k * 4 + 3] = 255; }
 const pngBuf = PNG.sync.write(png);
 writeFileSync(outp.replace(/\.glb$/, '_tex.png'), pngBuf);
+if (process.env.DEBUG_SPECK) { // the shoulder zone tinted magenta (to check the zone on the model)
+  const q = new PNG({ width: SIZE, height: SIZE }); q.data.set(png.data);
+  for (let k = 0; k < T; k++) if (shoulderT[k] === 2) { q.data[k * 4] = 0; q.data[k * 4 + 1] = 255; q.data[k * 4 + 2] = 0; }
+  writeFileSync(process.env.DEBUG_SPECK, PNG.sync.write(q));
+}
 // part mask at a quarter of the texture size (R = hair, G = streak), islands padded like the colour
 {
   const MS = SIZE / 4, m = new PNG({ width: MS, height: MS }), has = new Uint8Array(MS * MS);

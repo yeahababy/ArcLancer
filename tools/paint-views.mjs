@@ -131,8 +131,11 @@ if (FACE) {
     const inEye = [S[0], S[1]].some(([ex, ey]) => ((x - ex) / (eyeR[0] * 1.25)) ** 2 + ((y - ey) / (eyeR[1] * 1.5)) ** 2 < 1);
     // mouth, and the nose and chin around it: below the eyes the face has no bangs in front of it
     const inMouth = y > S[2][1] - 3 && Math.abs(x - S[2][0]) < (S[1][0] - S[0][0]) * 0.55;
-    const strand = !inEye && !inMouth && L2[k] > z - 0.04; // a surface (the forehead) sits behind this one
-    if (inEye || inMouth) return [...pc_(x, y), w_(e, f)];
+    const layered = L2[k] > z - 0.04, deep = L2[k] < z - 0.01; // something behind; and more than 1 cm behind
+    // eyes: a bang crossing the eye has the eyeball 1 cm+ behind it (lids sit closer); the mouth area never has bangs
+    // (the neck behind the chin would read as layered)
+    const strand = !inMouth && layered && (!inEye || deep);
+    if (inMouth || (inEye && !strand)) return [...pc_(x, y), w_(e, f)];
     const u = ax[0] * x + ax[1] * y + ax[2], v = ay[0] * x + ay[1] * y + ay[2];
     if (u < 0 || v < 0 || u >= img.width || v >= img.height) return null;
     const pc = sample(img, u / img.width, v / img.height);
@@ -273,25 +276,45 @@ for (let t = 0; t < newIdx.length; t += 3) {
       r /= sw; g /= sw; b /= sw;
       // silver hair on the head: the drawings' strand lines come out as dark scratches on the 3D strands (the
       // shape already makes the strands): pull grey-ish texels toward one flat silver, keeping a little variation
-      if (p[1] > headY + 0.005) {
+      classify(k, p, n, nl, r, g, b);
+      const isHairTx = MASK[k * 2] > 128;
+      if (p[1] > headY + 0.005 || isHairTx) {
         // skin colour on the head away from the face (under bangs, inside side locks, ears): hair, not skin
         // (also brown: skin in the drawings' shadow, and warm line work around the face)
         if (FACE && r < g * 1.6 && ((r > 170 && r - b > 18 && r - g > 6) || (r > 60 && r - b > 25 && r > g && g > b))) { // (not the red streak)
           const F0 = VIEWS[0], fz = (n[0] * F0.toCam[0] + n[1] * F0.toCam[1] + n[2] * F0.toCam[2]) / nl, [fx, fy] = F0.px(p);
           const [cx, cy, rx, ry] = FACE.region, inFace = fz > 0.2 && ((fx - cx) / (rx * 1.05)) ** 2 + ((fy - cy) / (ry * 1.15)) ** 2 < 1;
-          if (!inFace) { r = 222; g = 222; b = 230; }
+          const aboveMouth = fy < FACE.sheet[3][1] - 2 || fz < -0.2; // the neck and throat under the chin stay skin
+          if (!inFace && aboveMouth) { r = 222; g = 222; b = 230; }
         }
         const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
         if (mx > 70 && (mx - mn) / mx < 0.16) { const a = HAIR_FLAT; r += (226 - r) * a; g += (226 - g) * a; b += (232 - b) * a; }
       }
       D[k * 4] = r; D[k * 4 + 1] = g; D[k * 4 + 2] = b; seen[k] = 1;
-      classify(k, p, n, nl, r, g, b);
     }
     if (faceAt) {
       const q = faceAt(p, [n[0] / nl, n[1] / nl, n[2] / nl]);
       if (q) for (let c = 0; c < 3; c++) D[k * 4 + c] = D[k * 4 + c] * (1 - q[3]) + q[c] * q[3];
     }
   });
+}
+// the streak as one solid clump: close the narrow silver gaps (the drawing's shine lines) inside it
+{
+  const R = 5, red = new Uint8Array(T); let sr = 0, sg = 0, sb = 0, nr = 0;
+  for (let k = 0; k < T; k++) if (MASK[k * 2 + 1] > 128) { red[k] = 1; sr += D[k * 4]; sg += D[k * 4 + 1]; sb += D[k * 4 + 2]; nr++; }
+  if (nr) {
+    const dil = new Uint8Array(T);
+    for (let y = R; y < SIZE - R; y++) for (let x = R; x < SIZE - R; x++) { const k = y * SIZE + x; if (!red[k]) continue; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) dil[k + dy * SIZE + dx] = 1; }
+    let filled = 0;
+    for (let y = R; y < SIZE - R; y++) for (let x = R; x < SIZE - R; x++) {
+      const k = y * SIZE + x; if (red[k] || !dil[k] || !cover[k]) continue;
+      // closing = dilate then erode: keep only spots surrounded by dilated red on all sides
+      let all = true; for (let dy = -R; dy <= R && all; dy += R) for (let dx = -R; dx <= R; dx += R) if (!dil[k + dy * SIZE + dx]) { all = false; break; }
+      if (!all) continue;
+      D[k * 4] = sr / nr; D[k * 4 + 1] = sg / nr; D[k * 4 + 2] = sb / nr; MASK[k * 2 + 1] = 255; MASK[k * 2] = 0; filled++;
+    }
+    console.log('streak gaps filled', filled);
+  }
 }
 // fill unseen texels from seen neighbours (within islands), then pad islands
 let left = 0; for (let k = 0; k < T; k++) if (cover[k] && !seen[k]) left++;

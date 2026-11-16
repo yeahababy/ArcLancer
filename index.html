@@ -1933,13 +1933,48 @@ function swayHair(rig, dt) {
    hair = pale, low-saturation pixels; the streak = saturated red on the head; clothes = near-black pixels, split
    into top / shorts / socks / shoes by height in the bind pose (mesh units, 0.98 tall, centred). A part left null
    keeps its painted colour. Recoloured pixels keep their own lightness, so folds and strands stay. */
+/* ---- anime look for the heroines: toon ramp (lit / shadow with a soft edge), silhouette rim, texture-tinted outline ---- */
+const SKIN_TINT = 0.62; // the AI texture is painted near white (pale skin, silver hair): kept under the bloom threshold
+const TOON = {
+  rimCol: { value: new THREE.Color(0xbcd4ff) }, rimStr: { value: 0.55 },
+  olW: { value: 1.5 }, olRes: { value: new THREE.Vector2(innerWidth, innerHeight) }
+};
+addEventListener('resize', () => TOON.olRes.value.set(innerWidth, innerHeight));
+// sampled at dot(N,L)*0.5+0.5: shadow side 0.5, lit 1.0, a narrow soft step just past the terminator
+const TOON_RAMP = (() => {
+  const n = 32, d = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const x = (i + 0.5) / n, t = THREE.MathUtils.smoothstep(x, 0.47, 0.55);
+    const v = Math.round(255 * (0.5 + 0.5 * t)); d.set([v, v, v, 255], i * 4);
+  }
+  const tx = new THREE.DataTexture(d, n, 1); tx.minFilter = tx.magFilter = THREE.LinearFilter; tx.needsUpdate = true;
+  return tx;
+})();
+// inverted hull: the back faces pushed out a fixed number of pixels along the screen-space normal, coloured by a
+// darkened copy of the texture (anime lines take the hue of what they outline, never pure black)
+function outlineMaterial(map) {
+  const m = new THREE.MeshBasicMaterial({ map, color: new THREE.Color(0.36, 0.28, 0.3), side: THREE.BackSide });
+  m.onBeforeCompile = sh => {
+    sh.uniforms.olW = TOON.olW; sh.uniforms.olRes = TOON.olRes;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float olW; uniform vec2 olRes;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+{
+  vec2 d = (projectionMatrix * vec4(normalize(normalMatrix * objectNormal), 0.0)).xy * olRes;
+  float l = length(d);
+  if (l > 1e-5) gl_Position.xy += d / l * olW * 2.0 / olRes * gl_Position.w;
+}`);
+  };
+  m.customProgramCacheKey = () => 'toonOutline';
+  return m;
+}
 const SKIN_ZONES = { hem: 0.035, shorts: -0.1, sock: -0.38 }; // bind-pose y: shirt hem, shorts' lowest, sock/shoe line
 const SKIN_PARTS = ['hair', 'streak', 'top', 'pants', 'socks', 'shoe'];
 function skinRecolor(mat, rig) {
   const U = {};
   for (const p of SKIN_PARTS) { U['c_' + p] = { value: new THREE.Color() }; U['on_' + p] = { value: 0 }; }
   U.zone = { value: new THREE.Vector3(SKIN_ZONES.hem, SKIN_ZONES.shorts, SKIN_ZONES.sock) };
-  U.dbg = { value: 0 }; U.hairDark = { value: 0 };
+  U.dbg = { value: 0 }; U.hairDark = { value: 0 }; U.tint = { value: SKIN_TINT };
+  U.rimCol = TOON.rimCol; U.rimStr = TOON.rimStr;
   rig.recolor = U;
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
@@ -1948,10 +1983,17 @@ function skinRecolor(mat, rig) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying float vBindY, vBindZ;
 uniform vec3 c_hair, c_streak, c_top, c_pants, c_socks, c_shoe, zone;
-uniform float on_hair, on_streak, on_top, on_pants, on_socks, on_shoe, dbg, hairDark;`)
+uniform float on_hair, on_streak, on_top, on_pants, on_socks, on_shoe, dbg, hairDark, tint, rimStr;
+uniform vec3 rimCol;`)
+      // anime rim: a thin band of light along the silhouette, tinted by the surface so hair and cloth keep their hue
+      .replace('#include <opaque_fragment>', `{
+  float fr = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+  outgoingLight += rimCol * rimStr * smoothstep(0.62, 0.9, fr) * (0.35 + diffuseColor.rgb);
+}
+#include <opaque_fragment>`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 {
-  vec3 c = diffuseColor.rgb;
+  vec3 c = diffuseColor.rgb * (0.62 / tint);
   float L = dot(c, vec3(0.2126, 0.7152, 0.0722)), mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
   float sat = (mx - mn) / (mx + 1e-4);
   // hair lives on the head, or below it only as the sheet down the back (pale skin elsewhere looks alike)
@@ -1966,7 +2008,7 @@ uniform float on_hair, on_streak, on_top, on_pants, on_socks, on_shoe, dbg, hair
   float top = step(zone.x, vBindY), pants = step(zone.y, vBindY) * (1.0 - top), shoe = step(vBindY, zone.z), socks = (1.0 - top - pants - shoe);
   if (dbg > 0.5) { diffuseColor.rgb = hairM * vec3(0.0, 0.6, 1.0) + redM * vec3(1.0, 0.0, 0.0) + darkM * (top * vec3(1.0, 1.0, 0.0) + pants * vec3(0.0, 1.0, 0.0) + socks * vec3(1.0, 0.0, 1.0) + shoe * vec3(1.0, 0.5, 0.0)); }
   else {
-    // the colour material is pre-darkened (x0.62): new colours are scaled the same way
+    // masks and colours work as if the texture were pre-darkened x0.62 (what they were tuned on); rescaled at the end
     vec3 hairC = hairDark > 0.5 ? c_hair * 0.55 * clamp(L / 0.016, 0.3, 2.2) : c_hair * 0.62 * clamp(L / 0.34, 0.25, 1.6);
     c = mix(c, hairC, hairM * on_hair);
     c = mix(c, c_streak * 0.62 * clamp(mx / 0.32, 0.2, 1.6), redM * on_streak);
@@ -1974,7 +2016,7 @@ uniform float on_hair, on_streak, on_top, on_pants, on_socks, on_shoe, dbg, hair
     vec3 dark = c_top * top * on_top + c_pants * pants * on_pants + c_socks * socks * on_socks + c_shoe * shoe * on_shoe;
     float don = top * on_top + pants * on_pants + socks * on_socks + shoe * on_shoe;
     c = mix(c, dark * 0.55 * shade, darkM * don);
-    diffuseColor.rgb = c;
+    diffuseColor.rgb = c * (tint / 0.62);
   }
 }`);
   };
@@ -2037,19 +2079,22 @@ function attachSkinBody(rig, gltf) {
   prepSkinBody(gltf);
   rig.model.traverse(o => { if (o.isMesh) o.visible = false; });
   const body = SU.clone(gltf.scene), nb = {};
-  body.traverse(o => {
-    if (o.isBone) nb[o.name] = o;
-    if (o.isMesh) {
-      o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
-      // the AI texture is painted near white (pale skin, silver hair): pull it under the bloom threshold
-      o.material = o.material.clone(); o.material.color.setScalar(0.62); o.material.envMapIntensity = 0.5;
-      if (o.material.normalScale) o.material.normalScale.setScalar(0.6);
-      skinRecolor(o.material, rig);
-      // own copy of the bind matrices: body sliders reshape through them, per rig
-      o.skeleton.boneInverses = o.skeleton.boneInverses.map(m => m.clone());
-      rig.skinMesh = o;
-    }
-  });
+  const meshes = [];
+  body.traverse(o => { if (o.isBone) nb[o.name] = o; if (o.isMesh) meshes.push(o); });
+  for (const o of meshes) {
+    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    // toon shading: the painted texture already carries its folds, so the AI normal map is left out (it reads as grain)
+    const map = o.material.map;
+    o.material = new THREE.MeshToonMaterial({ map, gradientMap: TOON_RAMP, color: new THREE.Color().setScalar(SKIN_TINT) });
+    skinRecolor(o.material, rig);
+    // own copy of the bind matrices: body sliders reshape through them, per rig (the outline shares the skeleton)
+    o.skeleton.boneInverses = o.skeleton.boneInverses.map(m => m.clone());
+    const ol = new THREE.SkinnedMesh(o.geometry, outlineMaterial(map));
+    ol.position.copy(o.position); ol.quaternion.copy(o.quaternion); ol.scale.copy(o.scale);
+    ol.bind(o.skeleton, o.bindMatrix); ol.frustumCulled = false; ol.name = 'outline';
+    o.parent.add(ol);
+    rig.skinMesh = o; rig.outline = ol;
+  }
   rig.root.add(body);
   rig.root.updateMatrixWorld(true);
   const rootM = rig.root.matrixWorld.clone().invert(), rootQ = rig.root.getWorldQuaternion(new THREE.Quaternion()).invert();
@@ -3688,6 +3733,24 @@ const edLights = new THREE.Group();
   const rim = new THREE.DirectionalLight(0x8fb4ff, 2.2); rim.position.set(-2, 2.2, -2.6); rim.target.position.set(0, 1.2, 0);
   const fill = new THREE.PointLight(0xffd2b0, 2.2, 6, 2); fill.position.set(-1.2, 1.4, 1.6);
   edLights.add(key, key.target, rim, rim.target, fill);
+  // the stage: a pool of light under her feet, a soft halo behind (character-select backdrop)
+  const radial = (stops, s = 256) => {
+    const c = document.createElement('canvas'); c.width = c.height = s;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    stops.forEach(([o, col]) => gr.addColorStop(o, col)); g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  };
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), new THREE.MeshBasicMaterial({
+    map: radial([[0, 'rgba(255,214,170,0.55)'], [0.35, 'rgba(255,170,110,0.18)'], [1, 'rgba(0,0,0,0)']]),
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+  pool.rotation.x = -Math.PI / 2; pool.position.y = 0.012;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.78, 0.8, 96), new THREE.MeshBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.014;
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), new THREE.MeshBasicMaterial({
+    map: radial([[0, 'rgba(120,150,230,0.42)'], [0.4, 'rgba(70,80,150,0.16)'], [1, 'rgba(0,0,0,0)']]),
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+  halo.position.set(0, 1.6, -3.2);
+  edLights.add(pool, ring, halo);
 }
 /* off-screen portraits: render to a target, read back, gamma-encode (targets stay linear), flip, shrink 2:1 */
 const TH = { size: 256 };
@@ -3856,7 +3919,7 @@ function closeEditor(ok) {
   else if (ED.start) applyLook(ED.start); else PM = buildPlayer(null, PM);
   ED.open = false; ED.drag = null;
   $('cz').hidden = true; document.body.classList.remove('editing');
-  camera.clearViewOffset(); scene.remove(edLights); bloom.strength = 1.0; bloom.threshold = 0.8;
+  camera.clearViewOffset(); scene.remove(edLights); bloom.strength = 1.0; bloom.threshold = 0.8; TOON.olW.value = 1.5;
   running = ED.wasRunning;
   $('lookBtn').hidden = !LOOK; refreshTitle();
   if (ED.from === 'prologue') { hub.npc.root.visible = true; hubAfterEditor(); }
@@ -3866,9 +3929,10 @@ function edCamera(dt) {
   ED.zt = lerp(ED.zt, ED.zoom, 1 - Math.exp(-5 * dt));
   const W = innerWidth, H = innerHeight, mob = W < 760, p = P.pos, z = ED.zt;
   PM.root.updateMatrixWorld(true);
-  const hy = (PM.rig.vb || PM.rig.bones).Head.getWorldPosition(_ta).y + (PM.rig.vb ? 0.12 : 0.08);
+  const vb = PM.rig.vb, hy = (vb || PM.rig.bones).Head.getWorldPosition(_ta).y + (vb ? 0.06 : 0.08);
   // on phones the figure only gets the top half of the screen, so the camera stands further back
-  const dist = lerp(mob ? 6.6 : 3.5, mob ? 1.9 : 1.0, z), ly = lerp(0.9, hy - 0.01, z), cy = lerp(1.05, hy + 0.03, z);
+  // (a heroine's idle keeps her chin down: the close-up sits a little under eye level to meet her eyes)
+  const dist = lerp(mob ? 6.6 : 3.5, mob ? 1.9 : 1.0, z), ly = lerp(0.9, hy - 0.01, z), cy = lerp(1.05, hy + (vb ? -0.04 : 0.03), z);
   camera.position.set(p.x, cy, p.z + dist); camera.lookAt(p.x, ly, p.z);
   // keep the figure centred in the space the panel leaves free
   const pw = $('czPanel').offsetWidth || 0, ph = $('czPanel').offsetHeight || 0;
@@ -3877,6 +3941,7 @@ function edCamera(dt) {
   sun.position.set(p.x - 4, 10, p.z + 6); sun.target.position.copy(p);
   // bloom is tuned for spear effects; on a lit close-up it would halo skin and white cloth
   bloom.strength = 0.3; bloom.threshold = 1.05;
+  TOON.olW.value = 1.6;
 }
 
 /* ---------------- prologue: the blank wakes up, the guide asks who you are ---------------- */

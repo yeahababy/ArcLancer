@@ -20,7 +20,8 @@ const SIZE = +(rest[4] || 2048), viewFiles = rest.slice(0, 4);
 // optional 6th: face.json { image, sheet: [[x,y] x4 on the front sheet: left pupil, right pupil, nose tip, mouth],
 // portrait: the same four on a high-res face portrait, region: [cx, cy, rx, ry] face ellipse on the sheet }
 const FACE = rest[5] ? JSON.parse(readFileSync(rest[5], 'utf8')) : null;
-const HAIR_FLAT = +(process.env.HAIR_FLAT ?? 0.6); // 0 = drawings' hair as is, 1 = one flat silver
+const HAIR_FLAT = +(process.env.HAIR_FLAT ?? 0.6);
+const BLEND_POW = +(process.env.BLEND_POW ?? 24); // 0 = drawings' hair as is, 1 = one flat silver
 const here = path.dirname(fileURLToPath(import.meta.url));
 // ---------- read ----------
 const buf = readFileSync(gf);
@@ -211,6 +212,36 @@ if (process.env.DEBUG_FACE) {
   }
   writeFileSync(process.env.DEBUG_OUT, PNG.sync.write(img)); console.log('debug face', process.env.DEBUG_OUT); process.exit(0);
 }
+// ---------- part mask setup (hair / streak, for the in-game colour change) ----------
+// hair = silver on the head; below the neck, the sheet hanging behind the back (6 cm+ behind the spine line, the
+// rule the game's hair-sway bone uses) and locks lying over the clothes in front (another camera-facing surface
+// 1.5-5 cm behind them in the front view)
+const spineNames = ['Hips', 'Spine', 'Chest', 'UpperChest', 'Neck', 'Head'].filter(nm => jointNames.includes(nm));
+const spinePts = spineNames.map(bonePos), hipsY = bonePos('Hips').y;
+const spineZ = y => { for (let s = 0; s < spinePts.length - 1; s++) { const a = spinePts[s], b = spinePts[s + 1]; if (y <= b.y) return a.z + (b.z - a.z) * Math.min(1, Math.max(0, (y - a.y) / (b.y - a.y))); } return spinePts[spinePts.length - 1].z; };
+const F0v = VIEWS[0], L2F = new Float32Array(F0v.DW * F0v.DH).fill(-1e9);
+{ const P2 = [[0, 0], [0, 0], [0, 0]];
+  for (let t = 0; t < idx.length; t += 3) {
+    const vs = [idx[t], idx[t + 1], idx[t + 2]];
+    if (vs.reduce((s, k) => s + WN[k * 3] * F0v.toCam[0] + WN[k * 3 + 2] * F0v.toCam[2], 0) <= 0) continue;
+    vs.forEach((k, m) => { const q = F0v.px(W.subarray(k * 3, k * 3 + 3)); P2[m][0] = q[0] * 2; P2[m][1] = q[1] * 2; });
+    const d = vs.map(k => F0v.dep(W.subarray(k * 3, k * 3 + 3)));
+    rasterTri(P2[0][0], P2[0][1], P2[1][0], P2[1][1], P2[2][0], P2[2][1], F0v.DW, F0v.DH, (x, y, w0, w1, w2) => { const z = d[0] * w0 + d[1] * w1 + d[2] * w2, k = y * F0v.DW + x; if (z < F0v.depth[k] - 0.003 && z > L2F[k]) L2F[k] = z; });
+  } }
+const MASK = new Uint8Array(SIZE * SIZE * 2); // [hair, streak] per texel, 0..255
+function classify(k, p, n, nl, r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  if (p[1] > headY - 0.02 && r > 110 && r > g * 1.7 && r > b * 1.5) { MASK[k * 2 + 1] = 255; return; }
+  if (!(mx > 120 && (mx - mn) / mx < 0.14)) return;
+  let h = p[1] > headY + 0.005 ? 1 : 0;
+  if (!h && p[1] > hipsY - 0.1 && Math.abs(p[0]) < 0.15) { const dz = (spineZ(p[1]) - p[2]) * F; h = Math.min(1, Math.max(0, (dz - 0.055) / 0.03)); }
+  if (h < 1 && p[1] > hipsY) {
+    const fz = (n[0] * F0v.toCam[0] + n[2] * F0v.toCam[2]) / nl;
+    if (fz > 0.2) { const [ix, iy] = F0v.px(p), kk = Math.round(iy * 2) * F0v.DW + Math.round(ix * 2), z = F0v.dep(p);
+      if (z >= F0v.depth[kk] - 0.006 && L2F[kk] < z - 0.015 && L2F[kk] > z - 0.05) h = 1; }
+  }
+  MASK[k * 2] = Math.round(h * 255);
+}
 // ---------- bake ----------
 const T = SIZE * SIZE, D = new Float32Array(T * 4), cover = new Uint8Array(T), seen = new Uint8Array(T);
 const p = [0, 0, 0], n = [0, 0, 0];
@@ -227,10 +258,15 @@ for (let t = 0; t < newIdx.length; t += 3) {
       if (dx < 0 || dy < 0 || dx >= V.DW || dy >= V.DH) continue;
       if (V.dep(p) < V.depth[dy * V.DW + dx] - 0.006) continue; // hidden behind something in this view
       if (V === VIEWS[0] && f > 0.15) frontSees = true;
-      let w = f ** 6; let c = sample(V.img, ix / V.img.width, iy / V.img.height);
+      // sharp weighting: one drawing dominates each area (blending two drawings of slightly different shading
+      // and line placement is what makes the colour blotchy); they only mix in a narrow band at ~45 degrees
+      let w = f ** BLEND_POW; let c = sample(V.img, ix / V.img.width, iy / V.img.height);
       // the crimson streak is placed by the front drawing only: side/back drawings draw it loosely on other
       // strands, so their red counts as silver hair (and barely, where the front drawing sees the spot)
-      if (V !== VIEWS[0] && c[0] > 110 && c[0] > c[1] * 1.7 && c[0] > c[2] * 1.5) { c = [222, 222, 230]; if (frontSees) w *= 0.01; }
+      const isRed = c[0] > 110 && c[0] > c[1] * 1.7 && c[0] > c[2] * 1.5;
+      if (V !== VIEWS[0] && isRed) { c = [222, 222, 230]; if (frontSees) w *= 0.01; }
+      // the front drawing's streak wins even on strands that turn sideways
+      if (V === VIEWS[0] && isRed && p[1] > headY) w = Math.max(w, 1) * 1e6;
       r += c[0] * w; g += c[1] * w; b += c[2] * w; sw += w;
     }
     if (sw > 0) {
@@ -238,10 +274,18 @@ for (let t = 0; t < newIdx.length; t += 3) {
       // silver hair on the head: the drawings' strand lines come out as dark scratches on the 3D strands (the
       // shape already makes the strands): pull grey-ish texels toward one flat silver, keeping a little variation
       if (p[1] > headY + 0.005) {
+        // skin colour on the head away from the face (under bangs, inside side locks, ears): hair, not skin
+        // (also brown: skin in the drawings' shadow, and warm line work around the face)
+        if (FACE && r < g * 1.6 && ((r > 170 && r - b > 18 && r - g > 6) || (r > 60 && r - b > 25 && r > g && g > b))) { // (not the red streak)
+          const F0 = VIEWS[0], fz = (n[0] * F0.toCam[0] + n[1] * F0.toCam[1] + n[2] * F0.toCam[2]) / nl, [fx, fy] = F0.px(p);
+          const [cx, cy, rx, ry] = FACE.region, inFace = fz > 0.2 && ((fx - cx) / (rx * 1.05)) ** 2 + ((fy - cy) / (ry * 1.15)) ** 2 < 1;
+          if (!inFace) { r = 222; g = 222; b = 230; }
+        }
         const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
         if (mx > 70 && (mx - mn) / mx < 0.16) { const a = HAIR_FLAT; r += (226 - r) * a; g += (226 - g) * a; b += (232 - b) * a; }
       }
       D[k * 4] = r; D[k * 4 + 1] = g; D[k * 4 + 2] = b; seen[k] = 1;
+      classify(k, p, n, nl, r, g, b);
     }
     if (faceAt) {
       const q = faceAt(p, [n[0] / nl, n[1] / nl, n[2] / nl]);
@@ -275,6 +319,17 @@ const png = new PNG({ width: SIZE, height: SIZE });
 for (let k = 0; k < T; k++) { png.data[k * 4] = D[k * 4]; png.data[k * 4 + 1] = D[k * 4 + 1]; png.data[k * 4 + 2] = D[k * 4 + 2]; png.data[k * 4 + 3] = 255; }
 const pngBuf = PNG.sync.write(png);
 writeFileSync(outp.replace(/\.glb$/, '_tex.png'), pngBuf);
+// part mask at a quarter of the texture size (R = hair, G = streak), islands padded like the colour
+{
+  const MS = SIZE / 4, m = new PNG({ width: MS, height: MS }), has = new Uint8Array(MS * MS);
+  for (let y = 0; y < MS; y++) for (let x = 0; x < MS; x++) {
+    let h = 0, s = 0, c = 0;
+    for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) { const k = (y * 4 + dy) * SIZE + x * 4 + dx; if (cover[k]) { h += MASK[k * 2]; s += MASK[k * 2 + 1]; c++; } }
+    const o = (y * MS + x) * 4; if (c) { m.data[o] = h / c; m.data[o + 1] = s / c; has[y * MS + x] = 1; } m.data[o + 3] = 255;
+  }
+  for (let pass = 0; pass < 4; pass++) { const add = []; for (let i = MS + 1; i < MS * MS - MS - 1; i++) if (!has[i]) for (const q of [i - 1, i + 1, i - MS, i + MS]) if (has[q]) { add.push(i, q); break; } for (let a = 0; a < add.length; a += 2) { m.data[add[a] * 4] = m.data[add[a + 1] * 4]; m.data[add[a] * 4 + 1] = m.data[add[a + 1] * 4 + 1]; has[add[a]] = 1; } }
+  writeFileSync(outp.replace(/\.glb$/, '_mask.png'), PNG.sync.write(m));
+}
 // ---------- write the new GLB ----------
 const out = { pos: new Float32Array(nv * 3), nrm: new Float32Array(nv * 3), uv: UV, jt: new Uint16Array(nv * 4), wt: new Float32Array(nv * 4) };
 for (let i = 0; i < nv; i++) { const o = oldI[i]; for (let c = 0; c < 3; c++) { out.pos[i * 3 + c] = pos[o * 3 + c]; out.nrm[i * 3 + c] = nrm[o * 3 + c]; } for (let c = 0; c < 4; c++) { out.jt[i * 4 + c] = JT[o * 4 + c]; out.wt[i * 4 + c] = WT[o * 4 + c]; } }

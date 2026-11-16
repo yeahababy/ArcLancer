@@ -2007,7 +2007,7 @@ function skinRecolor(mat, rig) {
   const U = {};
   for (const p of SKIN_PARTS) { U['c_' + p] = { value: new THREE.Color() }; U['on_' + p] = { value: 0 }; }
   U.zone = { value: new THREE.Vector3(SKIN_ZONES.hem, SKIN_ZONES.shorts, SKIN_ZONES.sock) };
-  U.dbg = { value: 0 }; U.hairDark = { value: 0 }; U.tint = { value: SKIN_TINT };
+  U.dbg = { value: 0 }; U.hairDark = { value: 0 }; U.tint = { value: SKIN_TINT }; U.partMask = { value: null }; U.useMask = { value: 0 };
   U.rimCol = TOON.rimCol; U.rimStr = TOON.rimStr;
   rig.recolor = U;
   mat.onBeforeCompile = sh => {
@@ -2018,7 +2018,8 @@ function skinRecolor(mat, rig) {
 varying float vBindY, vBindZ;
 uniform vec3 c_hair, c_streak, c_top, c_pants, c_socks, c_shoe, zone;
 uniform float on_hair, on_streak, on_top, on_pants, on_socks, on_shoe, dbg, hairDark, tint, rimStr;
-uniform vec3 rimCol;`)
+uniform vec3 rimCol;
+uniform sampler2D partMask; uniform float useMask;`)
       // anime rim: a thin band of light along the silhouette, tinted by the surface so hair and cloth keep their hue
       .replace('#include <opaque_fragment>', `{
   float fr = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
@@ -2039,11 +2040,13 @@ uniform vec3 rimCol;`)
   float hairM = (hairDark > 0.5 ? darkRaw : smoothstep(0.24, 0.13, sat) * smoothstep(0.1, 0.22, L * 1.6129)) * hairZone;
   float redM = smoothstep(0.45, 0.65, sat) * step(c.g * 1.8, c.r) * step(0.27, vBindY);
   float darkM = darkRaw * (1.0 - hairM);
+  // painted bodies carry a part mask (R hair, G streak): it replaces the colour guesses; no outfit parts
+  if (useMask > 0.5) { vec2 pm = texture2D(partMask, vMapUv).rg; hairM = pm.r; redM = pm.g; darkM = 0.0; }
   float top = step(zone.x, vBindY), pants = step(zone.y, vBindY) * (1.0 - top), shoe = step(vBindY, zone.z), socks = (1.0 - top - pants - shoe);
   if (dbg > 0.5) { diffuseColor.rgb = hairM * vec3(0.0, 0.6, 1.0) + redM * vec3(1.0, 0.0, 0.0) + darkM * (top * vec3(1.0, 1.0, 0.0) + pants * vec3(0.0, 1.0, 0.0) + socks * vec3(1.0, 0.0, 1.0) + shoe * vec3(1.0, 0.5, 0.0)); }
   else {
     // masks and colours work as if the texture were pre-darkened x0.62 (what they were tuned on); rescaled at the end
-    vec3 hairC = hairDark > 0.5 ? c_hair * 0.55 * clamp(L / 0.016, 0.3, 2.2) : c_hair * 0.62 * clamp(L / 0.34, 0.25, 1.6);
+    vec3 hairC = hairDark > 0.5 ? c_hair * 0.55 * clamp(L / 0.016, 0.3, 2.2) : c_hair * 0.62 * clamp(L / (useMask > 0.5 ? 0.44 : 0.34), 0.25, 1.6);
     c = mix(c, hairC, hairM * on_hair);
     c = mix(c, c_streak * 0.62 * clamp(mx / 0.32, 0.2, 1.6), redM * on_streak);
     float shade = clamp(L / 0.016, 0.3, 2.2);
@@ -2083,7 +2086,8 @@ const SKIN_DETAIL = [
 // listed again as { id: 'yuri', name: '서유리', hairDark: true, native: true }
 // recolor:false = the colour masks were tuned on the VARCO textures and don't fit this one (hair/outfit tabs hidden)
 // tint: base colour multiplier (the drawings this one is painted from are bright, flat anime colours)
-const HEROINES = [{ id: 'sera3', name: '권세라', native: false, recolor: false, tint: 0.5 }];
+const HEROINES = [{ id: 'sera3', name: '권세라', native: false, recolor: 'mask', tint: 0.5 }];
+const SKIN_MASKS = {}; // heroine id -> part mask texture (recolor: 'mask')
 const heroineOf = id => HEROINES.find(h => h.id === id) || {};
 const defaultSkinLook = (char = 'sera3') => ({ v: 2, char, hair: null, streak: null, top: null, pants: null, socks: null, shoe: null, d: {} });
 function cleanSkinLook(o) {
@@ -2097,8 +2101,9 @@ function cleanSkinLook(o) {
 try { const s = localStorage.getItem('arcLancerLook2'); if (s) LOOK = cleanSkinLook(JSON.parse(s)); } catch (e) {}
 // colours and body shape, applied in place (no rebuild)
 function applySkinLook(rig, look) {
-  const U = rig.recolor, canColor = heroineOf(look.char).recolor !== false;
-  if (U) for (const p of SKIN_PARTS) { U['on_' + p].value = look[p] && canColor ? 1 : 0; if (look[p]) U['c_' + p].value.set(look[p]); }
+  const rc = heroineOf(look.char).recolor, canColor = p => rc !== false && (rc !== 'mask' || p === 'hair' || p === 'streak');
+  const U = rig.recolor;
+  if (U) for (const p of SKIN_PARTS) { U['on_' + p].value = look[p] && canColor(p) ? 1 : 0; if (look[p]) U['c_' + p].value.set(look[p]); }
   const m = rig.skinMesh; if (!m) return;
   const sk = m.skeleton;
   if (!rig.inv0) rig.inv0 = sk.boneInverses.map(x => x.clone());
@@ -2186,7 +2191,9 @@ function attachSkinBody(rig, gltf) {
   // joints that must stay above the floor in the body's own clips, with the body's thickness there (m)
   K.ground = [['Head', 0.12], ['Hips', 0.1], ['Spine2', 0.1], ['LeftHand', 0.03], ['RightHand', 0.03], ['LeftForeArm', 0.04], ['RightForeArm', 0.04],
     ['LeftLeg', 0.05], ['RightLeg', 0.05], ['LeftFoot', 0.05], ['RightFoot', 0.05], ['LeftToeBase', 0.02], ['RightToeBase', 0.02]].map(([n, r]) => [nb[n], r]);
-  K.rootNode = hips.n.parent; K.root0 = K.rootNode.position.clone();
+  K.rootNode = hips.n.parent; K.root0 = K.rootNode.position.clone(); K.rootQ0 = K.rootNode.quaternion.clone();
+  { const toLocal = K.rootNode.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(rig.root.getWorldQuaternion(new THREE.Quaternion()));
+    K.xLocal = new V3(1, 0, 0).applyQuaternion(toLocal); K.yLocal = new V3(0, 1, 0).applyQuaternion(toLocal); }
   K.headBone = nb.Spine2; K.headRest = rootQ.clone().multiply(nb.Spine2.getWorldQuaternion(new THREE.Quaternion())); // the hair bone's parent
   K.chestBone = nb.Spine2; K.chestRestInv = rootQ.clone().multiply(nb.Spine2.getWorldQuaternion(new THREE.Quaternion())).invert();
   const hb = body.getObjectByName('HairSway');
@@ -2210,13 +2217,16 @@ function playNative(rig, name, { loop = false, speed = 1, from = 0, fade = 0.08,
   if (faceAt != null) { // turn the whole body so the hips face forward at that moment of the clip
     const h = K.native.s.find(s => s.node === 'Hips' && s.prop === 'quaternion');
     if (h) {
-      const r = new V3(1, 0, 0).applyQuaternion(_sq.fromArray(h.it.evaluate(faceAt)));
-      K.native.yaw.setFromAxisAngle(new V3(0, 1, 0), -Math.atan2(-r.z, r.x));
+      // the body's right/up axes in the hips' parent frame (a Tripo armature sits under a rotated node)
+      const r = K.xLocal.clone().applyQuaternion(_sq.fromArray(h.it.evaluate(faceAt)));
+      const ang = Math.atan2(new V3().crossVectors(K.xLocal, r).dot(K.yLocal), K.xLocal.dot(r));
+      K.native.yaw.setFromAxisAngle(K.yLocal, -ang);
     }
   }
   K.nativeName = name; return K.native;
 }
 const _sq = new THREE.Quaternion(), _sp = new V3();
+const _sq2 = new THREE.Quaternion();
 function driveSkinBody(rig, dt) {
   const K = rig.skin;
   copySkinPose(rig);
@@ -2227,7 +2237,7 @@ function driveSkinBody(rig, dt) {
     const t = N.loop ? N.t % N.dur : Math.min(N.t, N.dur);
     const w = K.nw;
     K.hips.n.position.lerp(K.hip0, w);
-    K.rootNode.quaternion.identity().slerp(N.yaw, w);
+    K.rootNode.quaternion.copy(K.rootQ0).multiply(_sq2.identity().slerp(N.yaw, w));
     for (const s of N.s) {
       const v = s.it.evaluate(t);
       if (s.prop === 'quaternion') s.obj.quaternion.slerp(_sq.fromArray(v), w);
@@ -2241,7 +2251,7 @@ function driveSkinBody(rig, dt) {
     let lift = 0;
     for (const [b, r] of K.ground) lift = Math.max(lift, r - b.getWorldPosition(_sp).y + rig.root.position.y);
     if (lift > 0) K.rootNode.position.y += lift / K.body.scale.y;
-  } else if (N) { K.native = null; K.rootNode.position.copy(K.root0); K.rootNode.quaternion.identity(); }
+  } else if (N) { K.native = null; K.rootNode.position.copy(K.root0); K.rootNode.quaternion.copy(K.rootQ0); }
   K.body.updateMatrixWorld(true);
   // editor close-up: the idle keeps the chin down; lift the head toward the camera (about the body's right axis)
   if (rig.lookUp > 0.001 && rig.vb && rig.vb.Head) {
@@ -2270,6 +2280,7 @@ function makeSkinRig(name, look) {
   const H = HEROINES.find(h => h.id === name);
   if (rig.recolor && H && H.hairDark) rig.recolor.hairDark.value = 1;
   if (H && H.tint && rig.skinMesh) { rig.skinMesh.material.color.setScalar(H.tint); rig.recolor.tint.value = H.tint; }
+  if (H && H.recolor === 'mask' && SKIN_MASKS[name]) { rig.recolor.partMask.value = SKIN_MASKS[name]; rig.recolor.useMask.value = 1; }
   applySkinLook(rig, look && look.v === 2 ? look : defaultSkinLook());
   rig.mats = { body: new THREE.MeshStandardMaterial({ emissive: new THREE.Color(0, 0, 0) }), hairs: {} }; // blink target (unused)
   return rig;
@@ -2298,9 +2309,18 @@ let PM = buildPlayer(null); // the saved heroine replaces this once her model ha
   // the playable heroines: VARCO 3D auto-rigged bodies (tools/build-varco.mjs). All share one skeleton layout, so
   // the VARCO clips (tools/build-varco-anims.mjs, recorded on Sera) play on every one of them.
   try {
-    const [anims, ...bodies] = await Promise.all([loadB64('./assets/sera_anims.glb.js').catch(() => null), ...HEROINES.map(h => loadB64(`./assets/${h.id}.glb.js`).catch(() => null))]);
+    // bodies with the VARCO clips retargeted into their own file (tools/retarget-varco.mjs) use those; native
+    // VARCO bodies share sera_anims (loaded only if one needs it)
+    const needShared = HEROINES.some(h => h.native);
+    const [anims, ...bodies] = await Promise.all([needShared ? loadB64('./assets/sera_anims.glb.js').catch(() => null) : null, ...HEROINES.map(h => loadB64(`./assets/${h.id}.glb.js`).catch(() => null))]);
     const clips = {}; if (anims) anims.animations.forEach(c => { clips[c.name] = faceClipForward(c); });
-    HEROINES.forEach((h, i) => { if (bodies[i]) { bodies[i].clips = h.native ? clips : {}; SKIN_BODIES[h.id] = bodies[i]; } });
+    HEROINES.forEach((h, i) => {
+      const b = bodies[i]; if (!b) return;
+      if (b.animations && b.animations.length) { b.clips = {}; b.animations.forEach(c => { b.clips[c.name] = c; }); } // already facing forward
+      else b.clips = h.native ? clips : {};
+      SKIN_BODIES[h.id] = b;
+    });
+    await Promise.all(HEROINES.filter(h => h.recolor === 'mask' && SKIN_BODIES[h.id]).map(h => import(`./assets/${h.id}_mask.png.js`).then(m => new Promise(res => new THREE.TextureLoader().load(m.default, t => { t.flipY = false; t.colorSpace = THREE.NoColorSpace; SKIN_MASKS[h.id] = t; res(); }, undefined, () => res()))).catch(() => {})));
     if (Object.keys(SKIN_BODIES).length) { USE_SKIN = true; if (LOOK) PM = buildPlayer(LOOK, PM); }
   }
   catch (err) { console.warn('heroine load failed', err); }
@@ -3884,9 +3904,10 @@ const partSwatches = key => {
 function renderPanel() {
   const d = ED.draft; let h = '';
   // colour tabs only for heroines whose colours can be changed
-  const canColor = heroineOf(d.char).recolor !== false;
-  document.querySelectorAll('.cz-tabs [data-tab="hair"], .cz-tabs [data-tab="outfit"]').forEach(b => { b.hidden = !canColor; });
-  if (!canColor && (ED.tab === 'hair' || ED.tab === 'outfit')) ED.tab = 'basic';
+  const rc = heroineOf(d.char).recolor, hairOk = rc !== false, outfitOk = rc !== false && rc !== 'mask';
+  const tb = t => document.querySelector('.cz-tabs [data-tab="' + t + '"]');
+  tb('hair').hidden = !hairOk; tb('outfit').hidden = !outfitOk;
+  if ((ED.tab === 'hair' && !hairOk) || (ED.tab === 'outfit' && !outfitOk)) ED.tab = 'basic';
   if (ED.tab === 'basic') {
     const th = heroineThumbs();
     h += sec('캐릭터', `<div class="thumbs">${HEROINES.filter(x => SKIN_BODIES[x.id]).map(x => `<button type="button" class="thumb" data-k="char" data-v="${x.id}" aria-pressed="${d.char === x.id}"><img alt="" src="${th[x.id] || ''}"><span>${x.name}</span></button>`).join('')}</div>`);

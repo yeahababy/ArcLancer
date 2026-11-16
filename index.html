@@ -1864,9 +1864,14 @@ function prepSkinBody(g) {
   const nape = neck.y + (head.y - neck.y) * 0.3, bottom = hipsP.y - 0.1;
   const hb = addBone('HairSway', 'Spine2', new V3(0, nape, neck.z - 0.07));
   let n = 0, low = nape;
+  // arms: a body whose arms hang close behind the spine line (Tripo A-pose) would have its elbows and sleeves
+  // taken for hair and flung around by the sway bone; vertices bound mostly to arm bones are never hair
+  const armBone = sk.bones.map(b => /Arm|Hand|Shoulder|Thumb|Index|Middle|Ring|Pinky/.test(b.name));
   for (let i = 0; i < P.count; i++) {
     v.fromBufferAttribute(P, i).applyMatrix4(MW);
     if (v.y > nape || v.y < bottom || Math.abs(v.x) > 0.15) continue;
+    let armW = 0; for (let k = 0; k < 4; k++) if (armBone[SI.getComponent(i, k)]) armW += SW.getComponent(i, k);
+    if (armW > 0.25) continue;
     const depth = spineZ(v.y) - v.z;
     const w = THREE.MathUtils.smoothstep(depth, 0.055, 0.085) * THREE.MathUtils.smoothstep(nape - v.y, 0, 0.07);
     if (w <= 0.01) continue;

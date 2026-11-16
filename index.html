@@ -1827,10 +1827,13 @@ function prepSkinBody(g) {
   const sk = mesh.skeleton, geo = mesh.geometry, P = geo.attributes.position;
   const SI = geo.attributes.skinIndex, SW = geo.attributes.skinWeight;
   const bi = n => sk.bones.findIndex(b => b.name === n);
-  const wpos = n => sk.bones[bi(n)].getWorldPosition(new V3()).applyMatrix4(mesh.matrixWorld.clone().invert());
+  // everything below works in the loaded scene's world frame (y up, facing +z): VARCO meshes sit there as they
+  // are, Tripo meshes are rotated into it by a parent node
+  const MW = mesh.matrixWorld;
+  const wpos = n => sk.bones[bi(n)].getWorldPosition(new V3());
   const addBone = (name, parentName, at) => {
     const parent = sk.bones[bi(parentName)], b = new THREE.Bone(); b.name = name;
-    parent.add(b); b.position.copy(parent.worldToLocal(at.clone().applyMatrix4(mesh.matrixWorld)));
+    parent.add(b); b.position.copy(parent.worldToLocal(at.clone()));
     b.updateMatrixWorld(true);
     sk.bones.push(b); sk.boneInverses.push(b.matrixWorld.clone().invert());
     return sk.bones.length - 1;
@@ -1855,7 +1858,7 @@ function prepSkinBody(g) {
   const hb = addBone('HairSway', 'Spine2', new V3(0, nape, neck.z - 0.07));
   let n = 0, low = nape;
   for (let i = 0; i < P.count; i++) {
-    v.fromBufferAttribute(P, i);
+    v.fromBufferAttribute(P, i).applyMatrix4(MW);
     if (v.y > nape || v.y < bottom || Math.abs(v.x) > 0.15) continue;
     const depth = spineZ(v.y) - v.z;
     const w = THREE.MathUtils.smoothstep(depth, 0.055, 0.085) * THREE.MathUtils.smoothstep(nape - v.y, 0, 0.07);
@@ -1870,23 +1873,30 @@ function prepSkinBody(g) {
   }
   g.hairCount = n; g.hairLen = nape - low;
   // ---- fingers ----
-  const meshQinv = mesh.getWorldQuaternion(new THREE.Quaternion()).invert();
+  // lateral axis toward her left hand; a palm faces the body: -sgn along it
+  const lat = wpos('LeftHand').sub(wpos('RightHand')).setY(0).normalize();
   for (const [side, sgn] of [['Right', -1], ['Left', 1]]) {
     const hIdx = bi(side + 'Hand'), wrist = wpos(side + 'Hand'), elbow = wpos(side + 'ForeArm');
     const dir = wrist.clone().sub(elbow).normalize();
     // newer exports carry real finger chains (HandLoRA_Bip01_<L|R>_Finger<n><seg>): curl those instead
     const fn = (n, s = '') => `HandLoRA_Bip01_${side[0]}_Finger${n}${s}`;
-    if (bi(fn(1)) >= 0) {
-      const palm = new V3(-sgn, 0, 0), axis = new V3().crossVectors(dir, palm).normalize();
+    // VARCO: HandLoRA_Bip01_L_Finger1, Finger11, Finger12 ... / Tripo: Left_IndexProximal, Left_ThumbIntermediate ...
+    const fingerBones = bi(fn(1)) >= 0
+      ? [0, 1, 2, 3, 4].flatMap(n => ['', n + '1', n + '2'].map(s => [bi(fn(n, s)), n === 0]))
+      : sk.bones.map((b, k) => [k, b.name.startsWith(side + '_') && /(Thumb|Index|Middle|Ring|Pinky)(Proximal|Intermediate|Distal)$/.test(b.name), /Thumb/.test(b.name)])
+          .filter(x => x[1]).map(([k, , t]) => [k, t]);
+    if (fingerBones.some(([k]) => k >= 0)) {
+      const palm = lat.clone().multiplyScalar(-sgn), axis = new V3().crossVectors(dir, palm).normalize();
       const segs = [];
-      for (let n = 0; n <= 4; n++) for (const s of ['', n + '1', n + '2']) { // Finger1, Finger11, Finger12
-        const k = bi(fn(n, s)); if (k < 0) continue;
-        const bq = sk.bones[k].getWorldQuaternion(new THREE.Quaternion()).premultiply(meshQinv);
+      for (const [k, thumb] of fingerBones) {
+        if (k < 0) continue; const n = thumb ? 0 : 1;
+        const bq = sk.bones[k].getWorldQuaternion(new THREE.Quaternion());
         segs.push({ k, thumb: n === 0, rest: sk.bones[k].quaternion.clone(), axisLocal: axis.clone().applyQuaternion(bq.invert()) });
       }
       g['fingers' + side] = segs;
-      const hq = sk.bones[hIdx].getWorldQuaternion(new THREE.Quaternion()).premultiply(meshQinv).invert();
-      const knuckle = wpos(fn(2)).sub(wrist).dot(dir);
+      const hq = sk.bones[hIdx].getWorldQuaternion(new THREE.Quaternion()).invert();
+      const mid = sk.bones[fingerBones.find(([k, t]) => k >= 0 && !t)[0]].name;
+      const knuckle = wpos(mid).sub(wrist).dot(dir);
       g['grip' + side] = { palm: palm.clone().applyQuaternion(hq), along: dir.clone().applyQuaternion(hq), knuckle };
       continue;
     }
@@ -1894,7 +1904,7 @@ function prepSkinBody(g) {
     for (let i = 0; i < P.count; i++) {
       let w = 0; for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === hIdx) w += SW.getComponent(i, k);
       if (w < 0.5) continue;
-      const d = v.fromBufferAttribute(P, i).sub(wrist).dot(dir); if (d > 0) { mine.push([i, d]); tip = Math.max(tip, d); }
+      const d = v.fromBufferAttribute(P, i).applyMatrix4(MW).sub(wrist).dot(dir); if (d > 0) { mine.push([i, d]); tip = Math.max(tip, d); }
     }
     if (!mine.length) continue;
     const knuckle = tip * 0.45;
@@ -1905,11 +1915,11 @@ function prepSkinBody(g) {
     }
     // curl axis: across the palm. Palms face the body in the A-pose, so the palm normal points toward x = 0.
     // rotating the finger direction about (dir × palm) by a positive angle bends it toward the palm
-    const palm = new V3(-sgn, 0, 0), axis = new V3().crossVectors(dir, palm).normalize();
-    const bone = sk.bones[fb], bq = bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(mesh.getWorldQuaternion(new THREE.Quaternion()).invert());
+    const palm = lat.clone().multiplyScalar(-sgn), axis = new V3().crossVectors(dir, palm).normalize();
+    const bone = sk.bones[fb], bq = bone.getWorldQuaternion(new THREE.Quaternion());
     g['curl' + side] = { axisLocal: axis.applyQuaternion(bq.clone().invert()) };
     // palm direction and hand length in the hand bone's frame: where the spear shaft should sit
-    const hq = sk.bones[hIdx].getWorldQuaternion(new THREE.Quaternion()).premultiply(mesh.getWorldQuaternion(new THREE.Quaternion()).invert()).invert();
+    const hq = sk.bones[hIdx].getWorldQuaternion(new THREE.Quaternion()).invert();
     g['grip' + side] = { palm: palm.clone().applyQuaternion(hq), along: dir.clone().applyQuaternion(hq), knuckle };
   }
   SI.needsUpdate = true; SW.needsUpdate = true;
@@ -2068,7 +2078,9 @@ const SKIN_DETAIL = [
   { k: 'arm', name: '팔 굵기', bones: ['Left', 'Right'].flatMap(s => [[s + 'Arm', 1, 0, 1], [s + 'ForeArm', 0.85, 0, 0.85], [s + 'Hand', 0.25, 0, 0.25]]) },
   { k: 'leg', name: '다리 굵기', bones: ['Left', 'Right'].flatMap(s => [[s + 'UpLeg', 1, 0, 1], [s + 'Leg', 0.9, 0, 0.9]]) }
 ];
-const HEROINES = [{ id: 'sera', name: '권세라' }, { id: 'yuri', name: '서유리', hairDark: true }, { id: 'sera2', name: '권세라 (새 모델)' }];
+// native: the body shares the VARCO rig's rest pose, so the VARCO clips (roll, sword strikes) play on it directly
+const HEROINES = [{ id: 'sera', name: '권세라', native: true }, { id: 'yuri', name: '서유리', hairDark: true, native: true },
+  { id: 'sera2', name: '권세라 (VARCO 2)', native: true }, { id: 'sera3', name: '권세라 (Tripo)', native: false }];
 const defaultSkinLook = (char = 'sera') => ({ v: 2, char, hair: null, streak: null, top: null, pants: null, socks: null, shoe: null, d: {} });
 function cleanSkinLook(o) {
   const L = defaultSkinLook(), hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
@@ -2283,7 +2295,7 @@ let PM = buildPlayer(null); // the saved heroine replaces this once her model ha
   try {
     const [anims, ...bodies] = await Promise.all([loadB64('./assets/sera_anims.glb.js').catch(() => null), ...HEROINES.map(h => loadB64(`./assets/${h.id}.glb.js`).catch(() => null))]);
     const clips = {}; if (anims) anims.animations.forEach(c => { clips[c.name] = faceClipForward(c); });
-    HEROINES.forEach((h, i) => { if (bodies[i]) { bodies[i].clips = clips; SKIN_BODIES[h.id] = bodies[i]; } });
+    HEROINES.forEach((h, i) => { if (bodies[i]) { bodies[i].clips = h.native ? clips : {}; SKIN_BODIES[h.id] = bodies[i]; } });
     if (SKIN_BODIES.sera) { USE_SKIN = true; if (LOOK) PM = buildPlayer(LOOK, PM); }
   }
   catch (err) { console.warn('heroine load failed', err); }

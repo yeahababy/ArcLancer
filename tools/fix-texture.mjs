@@ -126,5 +126,20 @@ if (faceArg) {
   }
   console.log('face texels', n);
 }
+// ---- 3. padding: grow every UV island 12 texels into the empty space with its own edge colour, so filtering and
+// mipmaps never pull the black background into the seams (dark specks along hair and cloth edges)
+{
+  const filled = Uint8Array.from(cover);
+  for (let pass = 0; pass < 12; pass++) {
+    const add = [];
+    for (let y = 1; y < TH - 1; y++) for (let x = 1; x < TW - 1; x++) {
+      const k = y * TW + x; if (filled[k]) continue;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (const o of [-1, 1, -TW, TW, -TW - 1, -TW + 1, TW - 1, TW + 1]) { const q = k + o; if (filled[q]) { r += D[q * 4]; g += D[q * 4 + 1]; b += D[q * 4 + 2]; n++; } }
+      if (n) add.push([k, r / n, g / n, b / n]);
+    }
+    for (const [k, r, g, b] of add) { D[k * 4] = r; D[k * 4 + 1] = g; D[k * 4 + 2] = b; D[k * 4 + 3] = 255; filled[k] = 1; }
+  }
+}
 writePng(outp, TW, TH, D);
 console.log('wrote', outp);

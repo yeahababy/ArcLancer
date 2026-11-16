@@ -436,7 +436,8 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
-const composer = new EffectComposer(renderer);
+// the composer renders into its own target, where the canvas' antialias doesn't apply: multisample it explicitly
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: isTouch ? 2 : 4 }));
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.0, 0.6, 0.8);
 composer.addPass(bloom);
@@ -2108,6 +2109,7 @@ function attachSkinBody(rig, gltf) {
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
     // toon shading: the painted texture already carries its folds, so the AI normal map is left out (it reads as grain)
     const map = o.material.map;
+    if (map) { map.anisotropy = renderer.capabilities.getMaxAnisotropy(); map.needsUpdate = true; } // sharp at grazing angles
     o.material = new THREE.MeshToonMaterial({ map, gradientMap: TOON_RAMP, color: new THREE.Color().setScalar(SKIN_TINT) });
     skinRecolor(o.material, rig);
     // own copy of the bind matrices: body sliders reshape through them, per rig (the outline shares the skeleton)

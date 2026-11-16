@@ -37,7 +37,7 @@ for (let t = 0; t < idx.length; t += 3) {
     if (p[1] < neckY || (p[2] - head.z) * F < 0.02 || nn[2] * F < 0.2) return;
     const dx = (p[0] - head.x) * sideSign; if (dx < 0.008 || dx > 0.06) return;
     const k = y * S + x, r = d[k * 4], g = d[k * 4 + 1], bb = d[k * 4 + 2], mx = Math.max(r, g, bb), mn = Math.min(r, g, bb);
-    if (!(r > g && g >= bb * 0.9 && r - bb > 45 && (mx - mn) / mx > 0.35)) return; // warm, saturated: the iris
+    if (!(r > g && g >= bb * 0.9 && r - bb > +(process.env.RB ?? 45) && (mx - mn) / mx > +(process.env.SAT ?? 0.35))) return; // warm, saturated: the iris
     if (r > 215 && g > 175) return; // skin highlights
     const yb = Math.round((p[1] - head.y) * 200) / 200; hist.set(yb, (hist.get(yb) || 0) + 1);
     if (EY0 > -1 && (p[1] - head.y < EY0 || p[1] - head.y > EY1)) return;

@@ -2079,9 +2079,10 @@ const SKIN_DETAIL = [
   { k: 'leg', name: '다리 굵기', bones: ['Left', 'Right'].flatMap(s => [[s + 'UpLeg', 1, 0, 1], [s + 'Leg', 0.9, 0, 0.9]]) }
 ];
 // native: the body shares the VARCO rig's rest pose, so the VARCO clips (roll, sword strikes) play on it directly
-const HEROINES = [{ id: 'sera', name: '권세라', native: true }, { id: 'yuri', name: '서유리', hairDark: true, native: true },
-  { id: 'sera2', name: '권세라 (VARCO 2)', native: true }, { id: 'sera3', name: '권세라 (Tripo)', native: false }];
-const defaultSkinLook = (char = 'sera') => ({ v: 2, char, hair: null, streak: null, top: null, pants: null, socks: null, shoe: null, d: {} });
+// (11/16) only Sera for now: the Tripo model. Older bodies (sera, sera2 = VARCO; yuri) stay in assets/ and can be
+// listed again as { id: 'yuri', name: '서유리', hairDark: true, native: true }
+const HEROINES = [{ id: 'sera3', name: '권세라', native: false }];
+const defaultSkinLook = (char = 'sera3') => ({ v: 2, char, hair: null, streak: null, top: null, pants: null, socks: null, shoe: null, d: {} });
 function cleanSkinLook(o) {
   const L = defaultSkinLook(), hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   if (!o || typeof o !== 'object' || o.v !== 2) return L;
@@ -2296,7 +2297,7 @@ let PM = buildPlayer(null); // the saved heroine replaces this once her model ha
     const [anims, ...bodies] = await Promise.all([loadB64('./assets/sera_anims.glb.js').catch(() => null), ...HEROINES.map(h => loadB64(`./assets/${h.id}.glb.js`).catch(() => null))]);
     const clips = {}; if (anims) anims.animations.forEach(c => { clips[c.name] = faceClipForward(c); });
     HEROINES.forEach((h, i) => { if (bodies[i]) { bodies[i].clips = h.native ? clips : {}; SKIN_BODIES[h.id] = bodies[i]; } });
-    if (SKIN_BODIES.sera) { USE_SKIN = true; if (LOOK) PM = buildPlayer(LOOK, PM); }
+    if (Object.keys(SKIN_BODIES).length) { USE_SKIN = true; if (LOOK) PM = buildPlayer(LOOK, PM); }
   }
   catch (err) { console.warn('heroine load failed', err); }
 }

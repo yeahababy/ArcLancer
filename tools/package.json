@@ -1,1 +1,1 @@
-{ "name": "arc-lancer-tools", "private": true, "type": "module", "dependencies": { "three": "0.160.0" } }
+{"name":"arc-lancer-tools","private":true,"type":"module","dependencies":{"meshoptimizer":"^0.22.0","pngjs":"^7.0.0","three":"0.160.0"}}

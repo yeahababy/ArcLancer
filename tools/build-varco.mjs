@@ -5,7 +5,8 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-const [file, name = 'sera'] = process.argv.slice(2);
+const [file, name = 'sera', colorArg, colorOverride] = process.argv.slice(2); // colorOverride: a cleaned colour PNG (fix-texture.mjs)
+const colorSize = +(colorArg || 2048); // 4096 keeps the face sharp in the editor close-up
 if (!file) { console.log('usage: node build-varco.mjs <file.glb> [name]'); process.exit(1); }
 const here = path.dirname(fileURLToPath(import.meta.url));
 const buf = readFileSync(file);
@@ -18,8 +19,8 @@ const normalImg = new Set((j.materials || []).filter(m => m.normalTexture).map(m
 const imgs = j.images.map((im, i) => {
   const bv = j.bufferViews[im.bufferView];
   const src = path.join(tmp, `img${i}.png`), dst = path.join(tmp, `img${i}.jpg`);
-  writeFileSync(src, bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength));
-  const size = normalImg.has(i) ? 1024 : 2048, q = normalImg.has(i) ? 90 : 88;
+  writeFileSync(src, colorOverride && !normalImg.has(i) ? readFileSync(colorOverride) : bin.subarray(bv.byteOffset || 0, (bv.byteOffset || 0) + bv.byteLength));
+  const size = normalImg.has(i) ? 1024 : colorSize, q = normalImg.has(i) ? 90 : 88;
   execFileSync('powershell', ['-NoProfile', '-Command', `
     Add-Type -AssemblyName System.Drawing
     $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }

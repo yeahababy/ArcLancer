@@ -1869,9 +1869,26 @@ function prepSkinBody(g) {
   }
   g.hairCount = n; g.hairLen = nape - low;
   // ---- fingers ----
+  const meshQinv = mesh.getWorldQuaternion(new THREE.Quaternion()).invert();
   for (const [side, sgn] of [['Right', -1], ['Left', 1]]) {
     const hIdx = bi(side + 'Hand'), wrist = wpos(side + 'Hand'), elbow = wpos(side + 'ForeArm');
     const dir = wrist.clone().sub(elbow).normalize();
+    // newer exports carry real finger chains (HandLoRA_Bip01_<L|R>_Finger<n><seg>): curl those instead
+    const fn = (n, s = '') => `HandLoRA_Bip01_${side[0]}_Finger${n}${s}`;
+    if (bi(fn(1)) >= 0) {
+      const palm = new V3(-sgn, 0, 0), axis = new V3().crossVectors(dir, palm).normalize();
+      const segs = [];
+      for (let n = 0; n <= 4; n++) for (const s of ['', n + '1', n + '2']) { // Finger1, Finger11, Finger12
+        const k = bi(fn(n, s)); if (k < 0) continue;
+        const bq = sk.bones[k].getWorldQuaternion(new THREE.Quaternion()).premultiply(meshQinv);
+        segs.push({ k, thumb: n === 0, rest: sk.bones[k].quaternion.clone(), axisLocal: axis.clone().applyQuaternion(bq.invert()) });
+      }
+      g['fingers' + side] = segs;
+      const hq = sk.bones[hIdx].getWorldQuaternion(new THREE.Quaternion()).premultiply(meshQinv).invert();
+      const knuckle = wpos(fn(2)).sub(wrist).dot(dir);
+      g['grip' + side] = { palm: palm.clone().applyQuaternion(hq), along: dir.clone().applyQuaternion(hq), knuckle };
+      continue;
+    }
     let tip = 0; const mine = [];
     for (let i = 0; i < P.count; i++) {
       let w = 0; for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === hIdx) w += SW.getComponent(i, k);
@@ -1901,6 +1918,9 @@ function prepSkinBody(g) {
   for (const [side, ang] of [['Right', SKIN_CURL.r], ['Left', SKIN_CURL.l]]) {
     const c = g['curl' + side], b = sk.bones[bi(side + 'Fingers')];
     if (c && b) b.quaternion.setFromAxisAngle(c.axisLocal, ang);
+    // real finger chains: spread the curl over the three joints (thumb bends less)
+    for (const s of g['fingers' + side] || [])
+      sk.bones[s.k].quaternion.copy(s.rest).multiply(new THREE.Quaternion().setFromAxisAngle(s.axisLocal, ang * (s.thumb ? 0.25 : 0.75)));
   }
 }
 const SKIN_CURL = { r: 1.15, l: 0.6 }; // radians: right hand closed on the shaft, left relaxed
@@ -1959,6 +1979,9 @@ function outlineMaterial(map) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float olW; uniform vec2 olRes;')
       .replace('#include <project_vertex>', `#include <project_vertex>
 {
+  // pushed 1 cm away from the camera: the hull then shows on the silhouette and real overlaps (hair over the
+  // face), not through every small crease of the AI mesh
+  mvPosition.z -= 0.01; gl_Position = projectionMatrix * mvPosition;
   vec2 d = (projectionMatrix * vec4(normalize(normalMatrix * objectNormal), 0.0)).xy * olRes;
   float l = length(d);
   if (l > 1e-5) gl_Position.xy += d / l * olW * 2.0 / olRes * gl_Position.w;
@@ -2044,7 +2067,7 @@ const SKIN_DETAIL = [
   { k: 'arm', name: '팔 굵기', bones: ['Left', 'Right'].flatMap(s => [[s + 'Arm', 1, 0, 1], [s + 'ForeArm', 0.85, 0, 0.85], [s + 'Hand', 0.25, 0, 0.25]]) },
   { k: 'leg', name: '다리 굵기', bones: ['Left', 'Right'].flatMap(s => [[s + 'UpLeg', 1, 0, 1], [s + 'Leg', 0.9, 0, 0.9]]) }
 ];
-const HEROINES = [{ id: 'sera', name: '권세라' }, { id: 'yuri', name: '서유리', hairDark: true }];
+const HEROINES = [{ id: 'sera', name: '권세라' }, { id: 'yuri', name: '서유리', hairDark: true }, { id: 'sera2', name: '권세라 (새 모델)' }];
 const defaultSkinLook = (char = 'sera') => ({ v: 2, char, hair: null, streak: null, top: null, pants: null, socks: null, shoe: null, d: {} });
 function cleanSkinLook(o) {
   const L = defaultSkinLook(), hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
@@ -2202,6 +2225,13 @@ function driveSkinBody(rig, dt) {
     if (lift > 0) K.rootNode.position.y += lift / K.body.scale.y;
   } else if (N) { K.native = null; K.rootNode.position.copy(K.root0); K.rootNode.quaternion.identity(); }
   K.body.updateMatrixWorld(true);
+  // editor close-up: the idle keeps the chin down; lift the head toward the camera (about the body's right axis)
+  if (rig.lookUp > 0.001 && rig.vb && rig.vb.Head) {
+    const H = rig.vb.Head, ax = _sp.set(1, 0, 0).applyQuaternion(rig.root.getWorldQuaternion(_hq)).clone();
+    const w = H.getWorldQuaternion(new THREE.Quaternion()).premultiply(new THREE.Quaternion().setFromAxisAngle(ax, -rig.lookUp));
+    H.quaternion.copy(H.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(w));
+    H.updateMatrixWorld(true);
+  }
   swayHair(rig, dt);
 }
 function copySkinPose(rig) {
@@ -3919,7 +3949,7 @@ function closeEditor(ok) {
   else if (ED.start) applyLook(ED.start); else PM = buildPlayer(null, PM);
   ED.open = false; ED.drag = null;
   $('cz').hidden = true; document.body.classList.remove('editing');
-  camera.clearViewOffset(); scene.remove(edLights); bloom.strength = 1.0; bloom.threshold = 0.8; TOON.olW.value = 1.5;
+  camera.clearViewOffset(); scene.remove(edLights); bloom.strength = 1.0; bloom.threshold = 0.8; TOON.olW.value = 1.5; PM.rig.lookUp = 0;
   running = ED.wasRunning;
   $('lookBtn').hidden = !LOOK; refreshTitle();
   if (ED.from === 'prologue') { hub.npc.root.visible = true; hubAfterEditor(); }
@@ -3942,6 +3972,7 @@ function edCamera(dt) {
   // bloom is tuned for spear effects; on a lit close-up it would halo skin and white cloth
   bloom.strength = 0.3; bloom.threshold = 1.05;
   TOON.olW.value = 1.6;
+  PM.rig.lookUp = 0.24 * clamp(z, 0, 1);
 }
 
 /* ---------------- prologue: the blank wakes up, the guide asks who you are ---------------- */

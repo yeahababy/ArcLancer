@@ -147,6 +147,39 @@ if (FACE) {
   };
   console.log('face portrait', FACE.image, 'scale', Math.hypot(ax[0], ay[0]).toFixed(2), 'px per sheet px');
 }
+// RENDER_VIEWS=<dir>: write the model's shape in each view (same framing as that view's sheet), soft grey shading
+// on a flat #D9D9D9 background, for an image model to paint over (so the drawings match the shape exactly)
+if (process.env.RENDER_VIEWS) {
+  const names = ['front', 'right', 'left', 'back'];
+  VIEWS.forEach((V, vi) => {
+    const SS = 2, w = V.img.width * SS, h = V.img.height * SS, dz = new Float32Array(w * h).fill(-1e9), sh = new Float32Array(w * h);
+    // key light from the camera, a little from above and the viewer's left; ambient fill
+    const L = [V.toCam[0] * 0.8 - V.toCam[2] * 0.35, 0.45, V.toCam[2] * 0.8 + V.toCam[0] * 0.35], ll = Math.hypot(...L); L.forEach((_, i) => L[i] /= ll);
+    for (let t = 0; t < idx.length; t += 3) {
+      const vs = [idx[t], idx[t + 1], idx[t + 2]], q = vs.map(k => V.px(W.subarray(k * 3, k * 3 + 3))), d = vs.map(k => V.dep(W.subarray(k * 3, k * 3 + 3)));
+      rasterTri(q[0][0] * SS, q[0][1] * SS, q[1][0] * SS, q[1][1] * SS, q[2][0] * SS, q[2][1] * SS, w, h, (x, y, a, b, c) => {
+        const z = d[0] * a + d[1] * b + d[2] * c, k = y * w + x; if (z <= dz[k]) return; dz[k] = z;
+        const n = [0, 1, 2].map(ci => WN[vs[0] * 3 + ci] * a + WN[vs[1] * 3 + ci] * b + WN[vs[2] * 3 + ci] * c), nl = Math.hypot(...n) || 1;
+        sh[k] = 0.55 + 0.45 * Math.max(0, (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / nl);
+      });
+    }
+    // silhouette and crease lines: depth jumps between neighbours
+    const out = new PNG({ width: V.img.width, height: V.img.height });
+    for (let y = 0; y < V.img.height; y++) for (let x = 0; x < V.img.width; x++) {
+      let s = 0, cov = 0, edge = 0;
+      for (let oy = 0; oy < SS; oy++) for (let ox = 0; ox < SS; ox++) {
+        const X = x * SS + ox, Y = y * SS + oy, k = Y * w + X;
+        if (dz[k] > -1e8) { s += sh[k]; cov++; }
+        for (const [nx, ny] of [[X + 1, Y], [X, Y + 1]]) { if (nx >= w || ny >= h) continue; const k2 = ny * w + nx, a = dz[k] > -1e8, b = dz[k2] > -1e8; if (a !== b || (a && Math.abs(dz[k] - dz[k2]) > 0.01)) edge++; }
+      }
+      const bg = 217, fig = cov ? (s / cov) * 240 : bg, cv = cov / (SS * SS);
+      let v = bg * (1 - cv) + fig * cv; if (edge) v = v * (1 - Math.min(1, edge / 3) * 0.75) + 40 * Math.min(1, edge / 3) * 0.75;
+      out.data.set([v, v, v, 255], (y * V.img.width + x) * 4);
+    }
+    const f = path.join(process.env.RENDER_VIEWS, `shape_${vi + 1}_${names[vi]}.png`); writeFileSync(f, PNG.sync.write(out)); console.log('wrote', f);
+  });
+  process.exit(0);
+}
 // DEBUG_FACE=x0,y0,x1,y1: write the front view's shape (shaded by normal, sheet pixel space, 8x) beside the sheet
 // with a 5 px grid, to read where the model's eyes and bangs really are
 if (process.env.DEBUG_FACE) {

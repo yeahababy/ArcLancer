@@ -219,13 +219,17 @@ for (let t = 0; t < newIdx.length; t += 3) {
     const k = y * SIZE + x; cover[k] = 1;
     for (let c = 0; c < 3; c++) { p[c] = W[o[0] * 3 + c] * w0 + W[o[1] * 3 + c] * w1 + W[o[2] * 3 + c] * w2; n[c] = WN[o[0] * 3 + c] * w0 + WN[o[1] * 3 + c] * w1 + WN[o[2] * 3 + c] * w2; }
     const nl = Math.hypot(n[0], n[1], n[2]) || 1;
-    let r = 0, g = 0, b = 0, sw = 0;
+    let r = 0, g = 0, b = 0, sw = 0, frontSees = false;
     for (const V of VIEWS) {
       const f = (n[0] * V.toCam[0] + n[1] * V.toCam[1] + n[2] * V.toCam[2]) / nl; if (f <= 0.05) continue;
       const [ix, iy] = V.px(p), dx = Math.round(ix * 2), dy = Math.round(iy * 2);
       if (dx < 0 || dy < 0 || dx >= V.DW || dy >= V.DH) continue;
       if (V.dep(p) < V.depth[dy * V.DW + dx] - 0.006) continue; // hidden behind something in this view
-      const w = f ** 6, c = sample(V.img, ix / V.img.width, iy / V.img.height);
+      if (V === VIEWS[0] && f > 0.15) frontSees = true;
+      let w = f ** 6; let c = sample(V.img, ix / V.img.width, iy / V.img.height);
+      // the crimson streak is placed by the front drawing only: side/back drawings draw it loosely on other
+      // strands, so their red counts as silver hair (and barely, where the front drawing sees the spot)
+      if (V !== VIEWS[0] && c[0] > 110 && c[0] > c[1] * 1.7 && c[0] > c[2] * 1.5) { c = [222, 222, 230]; if (frontSees) w *= 0.01; }
       r += c[0] * w; g += c[1] * w; b += c[2] * w; sw += w;
     }
     if (sw > 0) { D[k * 4] = r / sw; D[k * 4 + 1] = g / sw; D[k * 4 + 2] = b / sw; seen[k] = 1; }

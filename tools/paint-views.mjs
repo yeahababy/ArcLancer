@@ -46,6 +46,7 @@ const jointNames = j.skins[0].joints.map(k => j.nodes[k].name);
 const bonePos = n => objs[j.skins[0].joints[jointNames.indexOf(n)]].getWorldPosition(new THREE.Vector3());
 const faceSign = bonePos('Left_Hand').x > 0 ? 1 : -1;
 console.log('vertices', NV, 'faces +z?', faceSign > 0);
+console.log('bones', ['Neck', 'Left_Shoulder', 'Left_UpperArm', 'Left_LowerArm', 'Right_UpperArm', 'Hips'].filter(n => jointNames.includes(n)).map(n => n + ' ' + bonePos(n).toArray().map(v => v.toFixed(3)).join(',')).join(' | '));
 // ---------- views ----------
 // each view: image axes from world: h = horizontal world coordinate growing to the image's right, toCam = direction to the camera
 const F = faceSign;
@@ -104,6 +105,11 @@ const xa = await new Promise(res => { const a = new XA(() => res(a), () => path.
 xa.createAtlas();
 // the head gets 3x the texel density: its vertices are spread out (about the head centre) for the unwrap only
 const headY = bonePos('Neck').y, headC = bonePos('Head');
+// bare forearms (elbow to wrist, a little above the elbow for the skin under the short sleeves): any drawn colour
+// there that is not skin (dark bits of the belt or gloves behind the arm in a drawing, hair) is repainted as skin
+const ARMSEG = ['Left', 'Right'].filter(sd => jointNames.includes(sd + '_LowerArm') && jointNames.includes(sd + '_Hand')).map(sd => [bonePos(sd + '_LowerArm'), bonePos(sd + '_Hand')]);
+const onForearm = p => ARMSEG.some(([a, b]) => { const ab = [b.x - a.x, b.y - a.y, b.z - a.z], ap = [p[0] - a.x, p[1] - a.y, p[2] - a.z], L2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2, t = (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / L2;
+  if (t < 0.02 || t > 0.78) return false; const d = Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t); return d < 0.03; });
 const WU = Float32Array.from(W);
 for (let i = 0; i < NV; i++) {
   const t = Math.min(1, Math.max(0, (W[i * 3 + 1] - headY + 0.01) / 0.03)), s = 1 + 2 * t;
@@ -283,16 +289,31 @@ function classify(k, p, n, nl, r, g, b) {
 }
 // ---------- bake ----------
 const T = SIZE * SIZE, D = new Float32Array(T * 4), cover = new Uint8Array(T), seen = new Uint8Array(T), faceP = new Uint8Array(T);
-const shoulderT = new Uint8Array(T); // texels on the pauldrons / jacket shoulders (wider speck cleanup there)
-const p = [0, 0, 0], n = [0, 0, 0];
+const shoulderT = new Uint8Array(T), DOM = new Uint8Array(T); // DOM: which drawing painted the texel (debug) // texels on the pauldrons / jacket shoulders (wider speck cleanup there)
+// normals smoothed over a few cm (vertices welded across UV/normal seams), used only to CHOOSE the drawing: on bumpy
+// parts (pauldrons, folds) the raw normals flip between two views texel by texel, giving a checkerboard of two
+// drawings whose lines don't meet; smoothed, each part is painted by one drawing in large coherent areas
+const SN = (() => {
+  const key = new Map(), wid = new Int32Array(NV); let nw = 0;
+  for (let i = 0; i < NV; i++) { const kk = Math.round(W[i * 3] * 2e4) + ',' + Math.round(W[i * 3 + 1] * 2e4) + ',' + Math.round(W[i * 3 + 2] * 2e4); let w = key.get(kk); if (w === undefined) { w = nw++; key.set(kk, w); } wid[i] = w; }
+  let A = new Float32Array(nw * 3); for (let i = 0; i < NV; i++) for (let c = 0; c < 3; c++) A[wid[i] * 3 + c] += WN[i * 3 + c];
+  const nb = Array.from({ length: nw }, () => new Set());
+  for (let t = 0; t < idx.length; t += 3) for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (a !== b) nb[wid[idx[t + a]]].add(wid[idx[t + b]]);
+  const nbA = nb.map(x => Int32Array.from(x));
+  for (let it = 0; it < +(process.env.NSMOOTH ?? 10); it++) { const B = new Float32Array(nw * 3);
+    for (let v = 0; v < nw; v++) { let x = A[v * 3], y = A[v * 3 + 1], z = A[v * 3 + 2]; for (const q of nbA[v]) { x += A[q * 3]; y += A[q * 3 + 1]; z += A[q * 3 + 2]; } const l = Math.hypot(x, y, z) || 1; B[v * 3] = x / l; B[v * 3 + 1] = y / l; B[v * 3 + 2] = z / l; }
+    A = B; }
+  const out = new Float32Array(NV * 3); for (let i = 0; i < NV; i++) for (let c = 0; c < 3; c++) out[i * 3 + c] = A[wid[i] * 3 + c]; return out;
+})();
+const p = [0, 0, 0], n = [0, 0, 0], ns = [0, 0, 0];
 for (let t = 0; t < newIdx.length; t += 3) {
   const vs = [newIdx[t], newIdx[t + 1], newIdx[t + 2]], o = vs.map(k => oldI[k]);
   rasterTri(UV[vs[0] * 2] * SIZE, UV[vs[0] * 2 + 1] * SIZE, UV[vs[1] * 2] * SIZE, UV[vs[1] * 2 + 1] * SIZE, UV[vs[2] * 2] * SIZE, UV[vs[2] * 2 + 1] * SIZE, SIZE, SIZE, (x, y, w0, w1, w2) => {
     const k = y * SIZE + x; cover[k] = 1;
-    for (let c = 0; c < 3; c++) { p[c] = W[o[0] * 3 + c] * w0 + W[o[1] * 3 + c] * w1 + W[o[2] * 3 + c] * w2; n[c] = WN[o[0] * 3 + c] * w0 + WN[o[1] * 3 + c] * w1 + WN[o[2] * 3 + c] * w2; }
+    for (let c = 0; c < 3; c++) { p[c] = W[o[0] * 3 + c] * w0 + W[o[1] * 3 + c] * w1 + W[o[2] * 3 + c] * w2; n[c] = WN[o[0] * 3 + c] * w0 + WN[o[1] * 3 + c] * w1 + WN[o[2] * 3 + c] * w2; ns[c] = SN[o[0] * 3 + c] * w0 + SN[o[1] * 3 + c] * w1 + SN[o[2] * 3 + c] * w2; }
     if (p[1] < headY && p[1] > headY - 0.3 && Math.abs(p[0]) > 0.09) shoulderT[k] = 1;
     const nl = Math.hypot(n[0], n[1], n[2]) || 1;
-    let r = 0, g = 0, b = 0, sw = 0, frontSees = false, maxF = 0, er = 0, eg = 0, eb = 0, esw = 0, inF = 0;
+    let r = 0, g = 0, b = 0, sw = 0, frontSees = false, maxF = 0, er = 0, eg = 0, eb = 0, esw = 0, inF = 0, dom = 0, domW = -1, edom = 0, edomW = -1;
     for (const V of VIEWS) {
       const f = (n[0] * V.toCam[0] + n[1] * V.toCam[1] + n[2] * V.toCam[2]) / nl; if (f <= 0.05) continue;
       const [ix, iy] = V.px(p), dx = Math.round(ix * 2), dy = Math.round(iy * 2);
@@ -302,7 +323,7 @@ for (let t = 0; t < newIdx.length; t += 3) {
       if (f > maxF) maxF = f;
       // sharp weighting: one drawing dominates each area (blending two drawings of slightly different shading
       // and line placement is what makes the colour blotchy); they only mix in a narrow band at ~45 degrees
-      let w = f ** BLEND_POW; let c = sample(V.img, ix / V.img.width, iy / V.img.height);
+      const fs_ = Math.max(0.02, (ns[0] * V.toCam[0] + ns[1] * V.toCam[1] + ns[2] * V.toCam[2]) / (Math.hypot(ns[0], ns[1], ns[2]) || 1)); let w = fs_ ** BLEND_POW; let c = sample(V.img, ix / V.img.width, iy / V.img.height);
       // the crimson streak is placed by the front drawing only: side/back drawings draw it loosely on other
       // strands, so their red counts as silver hair (and barely, where the front drawing sees the spot)
       let isRed = c[0] > 110 && c[0] > c[1] * 1.7 && c[0] > c[2] * 1.5;
@@ -311,11 +332,12 @@ for (let t = 0; t < newIdx.length; t += 3) {
       // the front drawing's streak wins even on strands that turn sideways
       if (V === VIEWS[0] && isRed && p[1] > headY) w = Math.max(w, 1) * 1e6;
       if (V.edge(ix, iy) && !(isRed && V === VIEWS[0])) { // this drawing's own silhouette rim: kept aside
-        er += c[0] * w; eg += c[1] * w; eb += c[2] * w; esw += w; continue; }
-      r += c[0] * w; g += c[1] * w; b += c[2] * w; sw += w; if (f > inF) inF = f;
+        er += c[0] * w; eg += c[1] * w; eb += c[2] * w; esw += w; if (w > edomW) { edomW = w; edom = 5 + VIEWS.indexOf(V); } continue; }
+      r += c[0] * w; g += c[1] * w; b += c[2] * w; sw += w; if (f > inF) inF = f; if (w > domW) { domW = w; dom = 1 + VIEWS.indexOf(V); }
     }
     // rim paint only where no other drawing sees the spot well
-    if (esw > 0 && (sw === 0 || inF < 0.3)) { r += er; g += eg; b += eb; sw += esw; }
+    if (esw > 0 && (sw === 0 || inF < 0.3)) { r += er; g += eg; b += eb; sw += esw; if (edomW > domW) dom = edom; }
+    DOM[k] = dom;
     if (sw > 0) {
       r /= sw; g /= sw; b /= sw;
       // silver hair on the head: the drawings' strand lines come out as dark scratches on the 3D strands (the
@@ -345,6 +367,7 @@ for (let t = 0; t < newIdx.length; t += 3) {
       const skinish = r > b + 18 && r > g && lum > 135; // (dark brown/maroon there is line work, not skin)
       if (!red && ((hairZone && !skinish && (lum < DIRTY_LUM || b > r + 14)) || maxF < GRAZE)) seen[k] = 0;
       if (!red && maxF < GRAZE && shoulderT[k]) shoulderT[k] = 3; // grazed shoulder top: refilled with the white cloth only
+      if (onForearm(p)) { shoulderT[k] = 4; if (!(r > b + 15 && r > g && lum > 150)) seen[k] = 0; } // forearm: skin only
     }
     if (faceAt) {
       const q = faceAt(p, [n[0] / nl, n[1] / nl, n[2] / nl]);
@@ -392,18 +415,26 @@ for (const [R, only] of [[6, null], [18, shoulderT]]) {
   for (let k = 0; k < T; k++) if (L[k] >= 0 && (!only || only[k]) && !faceP[k] && MASK[k * 2 + 1] < 128 && B[k] > 170 && B[k] - L[k] > 90) { seen[k] = 0; n++; if (process.env.DEBUG_SPECK) shoulderT[k] = 2; }
   console.log('dark specks refilled', R, n);
 }
+// forearm texels that were not skin: one flat skin tone (the mean of the forearms' good skin); refilling them from
+// neighbours streaked along the UV direction
+{ let sr = 0, sg = 0, sb = 0, n = 0, bad = 0;
+  for (let k = 0; k < T; k++) if (shoulderT[k] === 4 && seen[k]) { sr += D[k * 4]; sg += D[k * 4 + 1]; sb += D[k * 4 + 2]; n++; }
+  if (n) for (let k = 0; k < T; k++) if (shoulderT[k] === 4 && !seen[k] && cover[k]) { D[k * 4] = sr / n; D[k * 4 + 1] = sg / n; D[k * 4 + 2] = sb / n; seen[k] = 1; bad++; }
+  console.log('forearm skin repainted', bad); }
+const seenOrig = seen.slice(); // (debug: what kept its drawn colour)
 // fill unseen texels from seen neighbours (within islands), then pad islands
 let left = 0; for (let k = 0; k < T; k++) if (cover[k] && !seen[k]) left++;
 console.log('unseen texels', left);
 // (the grazed shoulder tops take only white-cloth neighbours for the first passes: averaging in the gold trim
 // and dark seams around them made a smeared gold blob)
+const skinAt = q => { const r = D[q * 4], g = D[q * 4 + 1], b = D[q * 4 + 2]; return r > b + 15 && r > g && 0.3 * r + 0.59 * g + 0.11 * b > 150; };
 const whiteAt = q => { const r = D[q * 4], g = D[q * 4 + 1], b = D[q * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b); return mx > 175 && (mx - mn) / mx < 0.15; };
 for (let it = 0; it < 600 && left; it++) {
   const set = [], picky = it < 300;
   for (let k = SIZE + 1; k < T - SIZE - 1; k++) {
     if (!cover[k] || seen[k]) continue; let r = 0, g = 0, b = 0, c = 0;
-    const onlyWhite = picky && shoulderT[k] === 3;
-    for (const q of [k - 1, k + 1, k - SIZE, k + SIZE]) if (seen[q] && (!onlyWhite || whiteAt(q))) { r += D[q * 4]; g += D[q * 4 + 1]; b += D[q * 4 + 2]; c++; }
+    const onlyWhite = picky && shoulderT[k] === 3, onlySkin = picky && shoulderT[k] === 4;
+    for (const q of [k - 1, k + 1, k - SIZE, k + SIZE]) if (seen[q] && (!onlyWhite || whiteAt(q)) && (!onlySkin || skinAt(q))) { r += D[q * 4]; g += D[q * 4 + 1]; b += D[q * 4 + 2]; c++; }
     if (c) set.push(k, r / c, g / c, b / c);
   }
   if (!set.length) { if (picky) { it = 299; continue; } break; }
@@ -445,6 +476,12 @@ const png = new PNG({ width: SIZE, height: SIZE });
 for (let k = 0; k < T; k++) { png.data[k * 4] = D[k * 4]; png.data[k * 4 + 1] = D[k * 4 + 1]; png.data[k * 4 + 2] = D[k * 4 + 2]; png.data[k * 4 + 3] = 255; }
 const pngBuf = PNG.sync.write(png);
 writeFileSync(outp.replace(/\.glb$/, '_tex.png'), pngBuf);
+if (process.env.DEBUG_VIEW) { // texel colour = the drawing that painted it, shaded by the texture (filled = grey)
+  const PAL = [[128,128,128],[255,60,60],[60,255,60],[60,120,255],[255,230,40],[255,0,255],[255,0,255],[255,0,255],[255,0,255]];
+  const q = new PNG({ width: SIZE, height: SIZE });
+  for (let k = 0; k < T; k++) { const L = (png.data[k*4]*0.3+png.data[k*4+1]*0.59+png.data[k*4+2]*0.11)/255, c = PAL[seenOrig[k] ? DOM[k] : 0]; for (let j = 0; j < 3; j++) q.data[k*4+j] = c[j]*(0.35+0.65*L); q.data[k*4+3] = 255; }
+  writeFileSync(process.env.DEBUG_VIEW, PNG.sync.write(q));
+}
 if (process.env.DEBUG_SPECK) { // the shoulder zone tinted magenta (to check the zone on the model)
   const q = new PNG({ width: SIZE, height: SIZE }); q.data.set(png.data);
   for (let k = 0; k < T; k++) if (shoulderT[k] === 2) { q.data[k * 4] = 0; q.data[k * 4 + 1] = 255; q.data[k * 4 + 2] = 0; }

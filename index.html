@@ -113,6 +113,9 @@ body.lbox .lb{height:12vh}
 .btn:hover{background:var(--ember-hot)}
 .btn:disabled{opacity:.45;cursor:wait}
 .title-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.hero-pick{display:flex;gap:8px;flex-wrap:wrap}
+.hero-pick button{font-family:var(--f-display);font-weight:700;font-size:15px;letter-spacing:.06em;color:var(--ink);background:rgba(255,255,255,.04);border:1px solid var(--line);padding:8px 16px;cursor:pointer}
+.hero-pick button[aria-pressed="true"]{border-color:var(--ember);color:var(--ember);background:rgba(255,122,42,.1)}
 
 /* prologue */
 #hubHint{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font-size:14px;color:#c9c3b8;background:rgba(11,13,18,.72);border:1px solid var(--line);padding:8px 14px;pointer-events:none;white-space:nowrap}
@@ -349,6 +352,7 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
       <div>점수<b id="rScore">0</b></div>
       <div>최고 기록<b id="rBest">0</b></div>
     </div>
+    <div class="hero-pick" id="heroPick" role="group" aria-label="캐릭터 선택"></div>
     <div class="title-row">
       <button class="btn" id="startBtn" type="button" disabled>출격</button>
     </div>
@@ -2089,7 +2093,7 @@ const SKIN_DETAIL = [
 // listed again as { id: 'yuri', name: '서유리', hairDark: true, native: true }
 // recolor:false = the colour masks were tuned on the VARCO textures and don't fit this one (hair/outfit tabs hidden)
 // tint: base colour multiplier (the drawings this one is painted from are bright, flat anime colours)
-const HEROINES = [{ id: 'sera3', name: '권세라', native: false, recolor: 'mask', tint: 0.5 }];
+const HEROINES = [{ id: 'sera3', name: '권세라', native: false, recolor: 'mask', tint: 0.5 }, { id: 'jade', name: '비취', native: false, recolor: false, tint: 0.5 }];
 const SKIN_MASKS = {}; // heroine id -> part mask texture (recolor: 'mask')
 const heroineOf = id => HEROINES.find(h => h.id === id) || {};
 const defaultSkinLook = (char = 'sera3') => ({ v: 2, char, hair: null, streak: null, top: null, pants: null, socks: null, shoe: null, d: {} });
@@ -2101,8 +2105,9 @@ function cleanSkinLook(o) {
   for (const x of SKIN_DETAIL) { const v = o.d && +o.d[x.k]; if (v && isFinite(v)) L.d[x.k] = clamp(Math.round(v), -50, 50); }
   return L;
 }
-// no customization: the heroine is always the designed 권세라 (no saved look)
-LOOK = defaultSkinLook();
+// no customization: the player picks one of the designed heroines on the title screen (remembered)
+let heroPick = 'sera3'; try { const h = localStorage.getItem('arcLancerHero'); if (HEROINES.some(x => x.id === h)) heroPick = h; } catch (e) {}
+LOOK = defaultSkinLook(heroPick);
 // colours and body shape, applied in place (no rebuild)
 function applySkinLook(rig, look) {
   const rc = heroineOf(look.char).recolor, canColor = p => rc !== false && (rc !== 'mask' || p === 'hair' || p === 'streak');
@@ -4117,7 +4122,22 @@ function hubUI() {
   hub.npc.bones.Head.getWorldPosition(_hp); _hp.y += 0.45; _hp.project(camera);
   pr.style.left = ((_hp.x * 0.5 + 0.5) * innerWidth).toFixed(0) + 'px'; pr.style.top = ((-_hp.y * 0.5 + 0.5) * innerHeight).toFixed(0) + 'px';
 }
-function refreshTitle() { $('startBtn').textContent = LOOK ? '출격' : '시작'; }
+function refreshTitle() { $('startBtn').textContent = LOOK ? '출격' : '시작'; renderHeroPick(); }
+// title screen: one button per loaded heroine; picking one swaps the figure in the background
+function renderHeroPick() {
+  const box = $('heroPick'), list = HEROINES.filter(h => SKIN_BODIES[h.id]);
+  box.hidden = list.length < 2; box.replaceChildren();
+  for (const h of list) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = h.name;
+    b.setAttribute('aria-pressed', String(h.id === heroPick));
+    b.addEventListener('click', () => pickHero(h.id)); box.appendChild(b);
+  }
+}
+function pickHero(id) {
+  if (!HEROINES.some(h => h.id === id)) return;
+  heroPick = id; try { localStorage.setItem('arcLancerHero', id); } catch (e) {}
+  LOOK = defaultSkinLook(id); applyLook(LOOK); renderHeroPick();
+}
 refreshTitle();
 
 /* ---------------- game flow ---------------- */
@@ -4275,5 +4295,5 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
     PM.root.visible = false; scene.add(edLights); bloom.strength = 0.3; bloom.threshold = 1.05;
     return [a, b];
   },
-  clearLook: () => { LOOK = defaultSkinLook(); } };
+  clearLook: () => { LOOK = defaultSkinLook(heroPick); }, pickHero };
 </script>

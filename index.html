@@ -289,11 +289,13 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 .cflash{inset:-20%;border-radius:50%;background:radial-gradient(closest-side,rgba(255,255,255,.6),var(--tg) 45%,transparent)}
 .crays{inset:-70%;background:repeating-conic-gradient(var(--tg) 0 4deg,transparent 4deg 18deg);-webkit-mask:radial-gradient(closest-side,#000 25%,transparent);mask:radial-gradient(closest-side,#000 25%,transparent)}
 .cring{left:50%;bottom:-16px;width:150%;height:34px;border-radius:50%;border:1px solid var(--tc);box-shadow:0 0 8px var(--tg);transform:translateX(-50%)}
-.creroll{font-family:var(--f-body);font-size:13px;color:var(--ink);background:rgba(255,255,255,.04);border:1px solid var(--line);padding:7px 12px;cursor:pointer;white-space:nowrap}
-.creroll small{font-family:var(--f-mono);font-size:10px;color:var(--ember);margin-left:4px}
-.creroll:hover:not(:disabled),.creroll:focus-visible{border-color:var(--ember);outline:none}
-.creroll:disabled{opacity:.4;cursor:default}
-@media (max-width:560px){.creroll{font-size:11px;padding:6px 8px}.cards-keys{display:none}}
+/* reroll: a white frosted-glass pill; once used it goes flat grey and can't be pressed */
+.creroll{position:relative;z-index:1;font-family:var(--f-display);font-weight:700;font-size:15px;letter-spacing:.12em;color:#fff;padding:8px 26px;border-radius:999px;cursor:pointer;white-space:nowrap;border:1px solid rgba(255,255,255,.55);background:linear-gradient(160deg,rgba(255,255,255,.34),rgba(255,255,255,.12));-webkit-backdrop-filter:blur(12px) saturate(160%);backdrop-filter:blur(12px) saturate(160%);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 6px 18px rgba(0,0,0,.35);text-shadow:0 1px 2px rgba(0,0,0,.35);transition:background .15s,box-shadow .15s,transform .1s,opacity .2s}
+.creroll:hover:not(:disabled),.creroll:focus-visible{background:linear-gradient(160deg,rgba(255,255,255,.48),rgba(255,255,255,.2));box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 0 16px rgba(255,255,255,.28),0 6px 18px rgba(0,0,0,.35);outline:none}
+.creroll:active:not(:disabled){transform:scale(.96)}
+.creroll:disabled{cursor:default;opacity:.55}
+.creroll.used{opacity:1;color:rgba(255,255,255,.32);border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.04);box-shadow:none;text-shadow:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+@media (max-width:560px){.creroll{font-size:13px;padding:6px 18px}.cards-keys{display:none}}
 .pcards{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--dim)}
 .pcards span{font-family:var(--f-mono);letter-spacing:.1em;margin-right:4px}
 .pcards i{font-style:normal;color:var(--ink);border:1px solid var(--tc,var(--line));padding:3px 8px}
@@ -368,9 +370,9 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 <div id="minimap" class="hud" hidden aria-label="던전 지도"><div class="mm-grid"></div><span class="mm-cap"></span></div>
 <div id="fade"></div>
 <div id="cards" hidden role="dialog" aria-modal="true" aria-labelledby="cardsTitle">
-  <div class="cards-head"><div class="eyebrow">방 정리 보상</div><h2 id="cardsTitle">증강 선택</h2><p>카드 하나를 고르세요 · 카드마다 다시 뽑기 1번</p></div>
+  <div class="cards-head"><div class="eyebrow">방 정리 보상</div><h2 id="cardsTitle">증강 선택</h2><p>카드 하나를 고르세요 · 카드마다 리롤 1번</p></div>
   <div class="cards-row" id="cardsRow"></div>
-  <p class="cards-keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 고르기 · <kbd>R</kbd> 선택한 카드 다시 뽑기</p>
+  <p class="cards-keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 고르기 · <kbd>R</kbd> 선택한 카드 리롤</p>
 </div>
 <div id="mapToast" role="status"></div>
 <div id="combo"><b id="comboN">0</b><span>HIT</span></div>
@@ -3233,7 +3235,7 @@ function updateEnemies(dt) {
     if (e.dead) { enemies.splice(i, 1); continue; }
     e.t += dt; e.flash -= dt; e.stagger -= dt; e.cd -= dt; e.heat = Math.max(0, e.heat - dt * 0.75); e.landT = (e.landT || 0) - dt;
     e.invuln = (e.invuln || 0) - dt;
-    if (e.boss) { e.rainCd -= dt; e.leapCd -= dt; }
+    if (e.boss) { e.rainCd -= dt; e.leapCd -= dt; e.sumCd = (e.sumCd ?? 4) - dt; }
     const d = new V3().subVectors(P.pos, e.pos); d.y = 0; const dist = d.length();
     const tYaw = Math.atan2(d.x, d.z);
     if (e.state === 'drop') {
@@ -3475,7 +3477,7 @@ function lancerAI(e, dt, d, dist, tYaw) {
   } else if (e.state === 'leap') bossLeap(e, dt, tYaw);
   else if (e.state === 'cast') {
     e.vel.multiplyScalar(Math.exp(-8 * dt));
-    if (!e.cast && e.t >= 0.55) { e.cast = true; spearRain(e); }
+    if (!e.cast && e.t >= 0.55) { e.cast = true; if (e.attack === 'summon') summonKnights(e); else spearRain(e); }
     if (e.t >= 1.25) { e.state = 'recover'; e.t = 0; e.recDur = 0.35; }
   }
 }
@@ -3494,7 +3496,9 @@ const BOSS_KIT = [, { thrust: 1, sweep: 1 }, { thrust: 1, sweep: 1, combo: 0.55,
 function bossPick(e, dist) {
   const n = e.phaseN, K = e.kit || BOSS_KIT[n]; e.combo = 1; e.feint = false;
   let atk;
-  if (K.rain && e.rainCd <= 0 && Math.random() < 0.45) atk = 'rain';
+  const adds = enemies.filter(o => o !== e && !o.dead && o.summoned).length;
+  if (K.summon && e.sumCd <= 0 && adds < (K.summonMax || 2) && Math.random() < 0.6) atk = 'summon';
+  else if (K.rain && e.rainCd <= 0 && Math.random() < 0.45) atk = 'rain';
   else if (K.leap && e.leapCd <= 0 && Math.random() < (dist > 4.5 ? 0.75 : 0.2)) atk = 'leap';
   else if (dist > e.reach + 0.5) return; // out of spear reach: keep closing in
   else {
@@ -3505,6 +3509,7 @@ function bossPick(e, dist) {
   }
   e.attack = atk; e.t = 0; attackers++;
   if (atk === 'rain') { e.state = 'cast'; e.cast = false; e.rainCd = K.rain; Snd.servo(0, 0.4, 1.4); Snd.crackle(0, 0.5, 0.05); return; }
+  if (atk === 'summon') { e.state = 'cast'; e.cast = false; e.sumCd = K.summon; Snd.servo(0, 0.3, 1.6); Snd.crackle(0, 0.6, 0.05); return; }
   if (atk === 'leap') {
     e.state = 'leap'; e.leapCd = K.leap; e.leapTo = P.pos.clone(); e.dropping = false;
     telegraph({ getPos: () => e.leapTo, r: LEAP_R, dur: LEAP.up + LEAP.air + LEAP.drop });
@@ -3549,6 +3554,22 @@ function slam(c, r, dmg) {
   hitLightAt(c.clone().setY(1), 50);
   const d = new V3().subVectors(P.pos, c).setY(0), dist = d.length();
   if (dist < r + 0.3 && P.inv <= 0 && !raid.clear) hurtPlayer(dmg, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing));
+}
+// summon: dark smoke rises beside the caster and spear knights step out of it a moment later (they fall with their master)
+function summonKnights(e) {
+  const N = (e.kit && e.kit.summonN) || 1;
+  Snd.boom(); flareFX(e.pos.clone().setY(2.2), 1.4, 0.5, 0.05, new THREE.Color(3, 0.6, 1.6));
+  for (let i = 0; i < N; i++) {
+    const side = N === 1 ? (Math.random() < 0.5 ? -1 : 1) : i * 2 - 1;
+    const p = e.pos.clone().addScaledVector(fwd(e.facing + side * 1.6), 2.6); confine(p, 1.0, false);
+    smokeFX(p.clone().setY(0.4), 6, 0.8, 1.6, 0x2a2030);
+    burst(p.clone().setY(0.1), new V3(0, 1, 0), 30, 7, 0.8, 2, 0.6);
+    scarArcFX(p, rand(0, 6), 1.1, 0, Math.PI * 2, 0.12, 3);
+    setTimeout(() => {
+      if (e.dead || raid.clear) return;
+      const k = makeLancer(false, p.x, p.z); if (k) { k.summoned = true; k.hp = k.maxHp = 60; }
+    }, 650);
+  }
 }
 // spear rain: marked circles land on and around the player one after another
 function spearRain(e) {
@@ -3671,7 +3692,8 @@ const MINIS = [
   { id: 'charger', name: '붉은 돌격대장', desc: '돌진 찌르기', desc2: '삼연 돌진', hp: 360, speed: 2.7, armor: 0x4a2224, k1: { thrust: 1, combo: 0.25 }, k2: { thrust: 1, combo: 0.65 } },
   { id: 'leaper', name: '도약 처형인', desc: '도약 내려찍기', desc2: '연속 도약', hp: 400, speed: 2.4, armor: 0x2a2f3a, k1: { thrust: 1, sweep: 1, leap: 8 }, k2: { thrust: 1, sweep: 1, leap: 5 } },
   { id: 'priest', name: '창비의 사제', desc: '창의 비', desc2: '쏟아지는 창의 비', hp: 330, speed: 2.2, armor: 0x2f2638, k1: { thrust: 1, sweep: 1, rain: 9, rainN: 4 }, k2: { thrust: 1, sweep: 1, rain: 6.5, rainN: 6 } },
-  { id: 'dancer', name: '회전 검무사', desc: '회전 베기', desc2: '회전 베기 · 연속 찌르기', hp: 350, speed: 2.8, armor: 0x2c3a33, k1: { sweep: 1, thrust: 0.5 }, k2: { sweep: 1, thrust: 0.4, combo: 0.4 } }
+  { id: 'dancer', name: '회전 검무사', desc: '회전 베기', desc2: '회전 베기 · 연속 찌르기', hp: 350, speed: 2.8, armor: 0x2c3a33, k1: { sweep: 1, thrust: 0.5 }, k2: { sweep: 1, thrust: 0.4, combo: 0.4 } },
+  { id: 'summoner', name: '검은 깃발 군주', desc: '창기사 소환', desc2: '창기사 둘 소환', hp: 340, speed: 2.3, armor: 0x332a40, k1: { thrust: 1, sweep: 1, summon: 11, summonN: 1, summonMax: 1 }, k2: { thrust: 1, sweep: 1, summon: 8, summonN: 2, summonMax: 2 } }
 ];
 const MINI_PHASE_AT = 0.5;
 const shuffled = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -3700,6 +3722,9 @@ function genDungeon() {
     Object.assign(list[0], { type: 'start', cleared: true });
     // rooms differ in size; the boss arena is the largest
     const pool = shuffled(MINIS); let i = 0;
+    // more room bosses than rooms: the summoner is always among the ones that show up
+    const nMini = list.filter(r => r.type === 'mini').length, si = pool.findIndex(m => m.id === 'summoner');
+    if (si >= nMini) { const j = Math.floor(Math.random() * nMini); [pool[si], pool[j]] = [pool[j], pool[si]]; }
     for (const r of list) {
       r.hw = r.type === 'boss' ? 15 : r.type === 'start' ? 9 : rand(10, 13.5);
       r.hd = r.type === 'boss' ? 11.5 : r.type === 'start' ? 7 : rand(7.5, 10);
@@ -3837,8 +3862,7 @@ function spawnRoom() {
   const m = r.mini, early = r.depth <= 1;
   makeLancer(false, far.x, far.z, { ...m, phases: early ? 1 : 2, kit: m.k1, kit2: m.k2, dmg: early ? 10 : 13,
     hp: Math.round(m.hp * (early ? 0.7 : 1 + 0.1 * (r.depth - 2))) });
-  const guards = early ? ['husk'] : r.depth >= 3 ? ['husk', 'lancer'] : ['husk', 'husk'];
-  guards.forEach((type, i) => { const a = rand(0, Math.PI * 2); spawnQueue.push({ t: 0.8 + i * 0.35, type, x: far.x + Math.sin(a) * 3.5, z: far.z + Math.cos(a) * 3.5 }); });
+  // no escorts: a room boss fights alone unless summoning is its own pattern (검은 깃발 군주)
   $('bannerT').textContent = m.name; $('bannerS').textContent = early ? `초반 보스 · ${m.desc}` : `중간 보스 · 2 페이즈 · ${m.desc}`;
   const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   Snd.servo(0, 0.45, 1.5);
@@ -3901,7 +3925,7 @@ function openCards() {
         <span class="cface"><span class="ctier"></span><span class="cart"><svg viewBox="0 0 64 64" aria-hidden="true"></svg></span><b class="cname"></b><span class="cdesc"></span><i class="cfoil"></i></span>
       </span></button>
       <span class="cburst"><i class="cflash"></i><i class="crays"></i><i class="cring"></i></span>
-      <button type="button" class="creroll" disabled>↻ 다시 뽑기 <small>1</small></button>`;
+      <button type="button" class="creroll" disabled>리롤</button>`;
     row.appendChild(el);
     const s = { i, el, card, rerolls: 1, revealed: false, busy: false, c3d: el.querySelector('.c3d'), btn: el.querySelector('.ccard') };
     s.btn.addEventListener('click', () => pickCard(s));
@@ -3932,7 +3956,8 @@ function fillFace(s) {
 function syncReroll(s) {
   const b = s.el.querySelector('.creroll');
   b.disabled = !s.revealed || s.busy || s.rerolls <= 0;
-  b.innerHTML = s.rerolls > 0 ? '↻ 다시 뽑기 <small>1</small>' : '다시 뽑기 완료';
+  b.classList.toggle('used', s.rerolls <= 0);
+  b.setAttribute('aria-label', s.rerolls > 0 ? '리롤' : '리롤 사용함');
 }
 async function revealCard(s, quick) {
   s.busy = true; s.revealed = false; s.btn.disabled = true; syncReroll(s);
@@ -4082,7 +4107,7 @@ function updateHurtTint(dt) {
   P.redT = Math.max(0, (P.redT || 0) - dt);
   // held near full for the first half, then fades: long enough to register mid-fight
   const v = Math.min(1, k * 1.8);
-  for (const m of PM.tintMats) m.emissive.setRGB(0.3 * v, 0.015 * v, 0.01 * v);
+  for (const m of PM.tintMats) m.emissive.setRGB(0.75 * v, 0.03 * v, 0.02 * v); // 0.3 was too faint to notice
   PM.tinted = k > 0;
 }
 function die() {
@@ -4809,7 +4834,7 @@ function frame(now) {
   if (!noRender) composer.render();
 }
 requestAnimationFrame(frame);
-if (location.hash === '#test') window.__arc = { Snd, openCards, fillFace, get CARDS() { return CARDS; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
+if (location.hash === '#test') window.__arc = { Snd, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
   // six bodies side by side in a relaxed stance: x positions are returned for framing
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);

@@ -30,6 +30,10 @@ body.lbox .lb{height:12vh}
 #hurt.on{opacity:1;transition:none}
 #impact{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(70% 60% at 50% 50%,rgba(255,245,230,.5),rgba(255,200,150,.12) 60%,transparent 100%);mix-blend-mode:screen;transition:opacity .16s ease-out}
 #impact.on{opacity:1;transition:none}
+#dmgLayer{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.dmg{position:absolute;left:0;top:0;font-family:var(--f-display);font-weight:700;font-size:24px;line-height:1;color:#f4ece0;font-variant-numeric:tabular-nums;white-space:nowrap;text-shadow:0 0 2px #000,0 2px 6px rgba(0,0,0,.85);will-change:transform,opacity}
+.dmg.small{font-size:16px;color:#c9c3b8}
+.dmg.crit{font-size:42px;font-weight:800;color:#ffcf6a;letter-spacing:.02em;text-shadow:0 0 2px #000,0 0 14px rgba(255,122,42,.85),0 2px 6px rgba(0,0,0,.9);z-index:1}
 
 .hud{position:fixed;pointer-events:none;font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 .tl{top:calc(16px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));display:grid;gap:6px;width:min(240px,46vw)}
@@ -201,8 +205,13 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 .mm-grid i.boss::after{content:'';position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:#e2482a}
 .mm-grid i.cur{border-color:var(--ember);background:rgba(255,122,42,.35);box-shadow:0 0 10px rgba(255,122,42,.45)}
 .mm-cap{font-family:var(--f-mono);font-size:10px;letter-spacing:.12em;color:var(--dim)}
-#bossbar.mini .bar s{display:none}
+#bossbar .bar s.t2,#bossbar.mini .bar s.t3,#bossbar.ph1 .bar s{display:none}
+#bossbar.mini:not(.ph1) .bar s.t2{display:block}
 #bossbar.mini .bb-phase{color:#e8b4a8}
+#bossbar.mini .bar{height:10px}
+#bossbar.mini.ph1{width:min(420px,calc(100vw - 32px))}
+#bossbar.mini.mp2 .bar i:not(.chip){background:#e2482a}
+#bossbar.mini.mp2 .bb-phase{color:#ff7a5a}
 #fade{position:fixed;inset:0;z-index:13;background:#000;opacity:0;pointer-events:none;transition:opacity .2s}
 #fade.on{opacity:1}
 @media (max-width:560px){#minimap{top:calc(124px + env(safe-area-inset-top,0px))}.mm-grid{transform:scale(.8);transform-origin:top right}}
@@ -237,7 +246,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 <div class="vignette"></div>
 <div id="dim"></div>
 <div class="lb lb-top"></div><div class="lb lb-bot"></div>
-<div id="hurt"></div><div id="impact"></div>
+<div id="hurt"></div><div id="impact"></div><div id="dmgLayer" aria-hidden="true"></div>
 
 <div class="hud tl">
   <div class="row"><span>체력</span><span id="hpTxt">100</span></div>
@@ -278,7 +287,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 <div id="combo"><b id="comboN">0</b><span>HIT</span></div>
 <div id="bossbar" class="hud" hidden>
   <div class="bb-head"><span class="bb-phase" id="bossPhase">PHASE 1</span><b id="bossName">흑창 기사단장</b><span class="bb-pct" id="bossPct">100%</span></div>
-  <div class="bar boss"><i class="chip" id="bossChip"></i><i id="bossHp"></i><s style="left:33.3%"></s><s style="left:66.6%"></s></div>
+  <div class="bar boss"><i class="chip" id="bossChip"></i><i id="bossHp"></i><s class="t3" style="left:33.3%"></s><s class="t3" style="left:66.6%"></s><s class="t2" style="left:50%"></s></div>
 </div>
 <div id="banner"><b id="bannerT">WAVE 1</b><span id="bannerS"></span></div>
 <div class="hud keys" id="keys">
@@ -2481,7 +2490,10 @@ function damageEnemy(e, dmg, dir, power) {
     const c = e.pos.clone().addScaledVector(dir, -e.radius).setY(1.2 * e.scale);
     burst(c, dir.clone().negate(), 6, 5, 0.8, 1, 0.3, 0.6); return;
   }
-  e.hp -= dmg; e.flash = 0.07; e.hitId = (e.hitId || 0) + 1; e.heat = Math.min(1.4, e.heat + 0.35 + power * 0.06);
+  const crit = Math.random() < CRIT_CHANCE;
+  if (crit) { dmg *= CRIT_MULT; impactFlash(); }
+  dmgNumber(e, dmg, crit);
+  e.hp -= dmg; e.flash = crit ? 0.11 : 0.07; e.hitId = (e.hitId || 0) + 1; e.heat = Math.min(1.4, e.heat + 0.35 + power * 0.06);
   // game feel: squash the body at the moment of impact (held through the hit-stop), then spring back with a stretch
   e.sq = Math.max(e.sq || 0, Math.min(0.3, (e.big ? 0.08 : 0.12) + power * 0.018)); e.sqV = 0;
   camKick.addScaledVector(dir, 0.05 + power * 0.014); if (camKick.length() > 0.42) camKick.setLength(0.42);
@@ -2499,6 +2511,7 @@ function damageEnemy(e, dmg, dir, power) {
     const th = PHASE_AT[e.phaseN] * e.maxHp;
     if (e.hp <= th) { e.hp = th; startPhase(e, e.phaseN + 1); return; }
   }
+  if (e.type === 'mini' && e.phaseN < e.phases && e.hp <= MINI_PHASE_AT * e.maxHp) { e.hp = MINI_PHASE_AT * e.maxHp; miniPhase(e); return; }
   if (e.hp <= 0) killEnemy(e, dir);
 }
 function killEnemy(e, dir) {
@@ -3111,10 +3124,11 @@ function makeLancer(boss, x, z, mini) {
   const e = {
     kind: 'lancer', boss: head, rig, root: rig.root, mats: [armor, under, trim], extra: [tipMat, lineMat],
     ring, ringMat, line, lineMat, tipMat,
-    type: boss ? 'boss' : mini ? 'mini' : 'lancer', big: head, scale: s, name: boss ? BOSSES[0].name : mini ? mini.name : '', kit: mini ? mini.kit : null,
+    type: boss ? 'boss' : mini ? 'mini' : 'lancer', big: head, scale: s, name: boss ? BOSSES[0].name : mini ? mini.name : '',
+    kit: mini ? mini.kit : null, kit2: mini ? mini.kit2 : null, phases: boss ? 3 : mini ? mini.phases : 1, desc2: mini ? mini.desc2 : '',
     hp: boss ? BOSS_HP : mini ? mini.hp : 75, maxHp: boss ? BOSS_HP : mini ? mini.hp : 75, phaseN: 1, invuln: 0, rainCd: mini ? 3 : 0, leapCd: 2.5, combo: 1, y: 0, pos: new V3(x, 0, z), prev: new V3(x, 0, z), mv: new V3(), kv: new V3(), facing: 0, state: 'rise', t: 0, cd: rand(1.2, 2),
     flash: 0, heat: 0, stagger: 0, hitId: 0, landT: 0, phase: Math.random() * 6, moving: 0, strafe: Math.random() < 0.5 ? -1 : 1,
-    speed: boss ? 2.4 : mini ? mini.speed : 2.7, radius: boss ? 0.6 : mini ? 0.55 : 0.5, dmg: boss ? 22 : mini ? 16 : 14, windDur: 0.6, reach: boss ? 6.5 : mini ? 6.0 : 5.5,
+    speed: boss ? 2.4 : mini ? mini.speed : 2.7, radius: boss ? 0.6 : mini ? 0.55 : 0.5, dmg: boss ? 22 : mini ? mini.dmg : 14, windDur: 0.6, reach: boss ? 6.5 : mini ? 6.0 : 5.5,
     attack: 'thrust'
   };
   temperament(e);
@@ -3240,7 +3254,8 @@ function lancerAI(e, dt, d, dist, tYaw) {
   } else if (e.state === 'recover') {
     e.vel.multiplyScalar(Math.exp(-6 * dt)); e.pos.addScaledVector(e.vel, dt);
     if (e.t >= e.recDur) {
-      e.state = 'walk'; e.cd = e.boss ? rand(0.7, 1.4) * [1, 1, 0.85, 0.62][e.phaseN] : rand(1.4, 2.4) * (e.style === 'cautious' ? 1.25 : 1);
+      e.state = 'walk';
+      e.cd = e.type === 'mini' ? rand(1.2, 2.0) * (e.phaseN >= 2 ? 0.8 : 1) : e.boss ? rand(0.7, 1.4) * [1, 1, 0.85, 0.62][e.phaseN] : rand(1.4, 2.4) * (e.style === 'cautious' ? 1.25 : 1);
       if (Math.random() < 0.5) e.orbit *= -1;
       if (Math.random() < (e.boss ? 0.3 : 0.45)) hopAway(e, nd, rand(-1, 1));
     }
@@ -3289,7 +3304,8 @@ function bossPick(e, dist) {
   }
   e.state = 'windup';
   if (atk === 'thrust' && K.combo && Math.random() < K.combo) e.combo = 3;
-  e.windDur = (atk === 'sweep' ? 0.6 : 0.55) * (n >= 3 ? 0.8 : 1) * rand(0.9, 1.1);
+  // room bosses telegraph a little longer (phase 1 most of all) so they read as a step up, not a wall
+  e.windDur = (atk === 'sweep' ? 0.6 : 0.55) * (e.type === 'mini' ? (n >= 2 ? 1.05 : 1.2) : n >= 3 ? 0.8 : 1) * rand(0.9, 1.1);
   if (atk === 'sweep') e.ring.visible = true; else e.line.visible = true;
   Snd.servo(0, 0.55, 0.8); Snd.crackle(0, 0.2, 0.03);
 }
@@ -3378,6 +3394,22 @@ function beamFX(c) {
   let t = 0;
   addFX({ update(dt) { t += dt; const k = t / 0.28; m.opacity = 1 - k; b.scale.set(1 + k * 2, 1, 1 + k * 2); return t < 0.28; }, dispose() { scene.remove(b); m.dispose(); } });
 }
+// a mid-boss at half health: a short roar, then its signature at full strength
+function miniPhase(e) {
+  e.phaseN = 2; e.kit = e.kit2; e.state = 'roar'; e.t = 0; e.invuln = 1.7; e.combo = 1; e.air = false; e.y = 0;
+  e.ring.visible = false; e.line.visible = false; e.speed *= 1.1;
+  P.hp = Math.min(100, P.hp + 10);
+  slowmo = 0.35; shake = 0.8; hitstop = Math.max(hitstop, 0.06);
+  Snd.duck(0.15); Snd.boom();
+  const c = e.pos.clone();
+  arcFX({ pos: c.clone().setY(1.0), yaw: 0, mode: 'flat', r0: 0.6, r1: 1.2, a0: 0, a1: Math.PI * 2, sweep: 0.03, dur: 0.6, grow: 4, col: RED, hot: RHOT, fringe: RFR });
+  burst(c.clone().setY(1.2), null, 60, 10, 0.6, 3, 0.9);
+  const d = new V3().subVectors(P.pos, c).setY(0), dist = d.length();
+  if (dist < 5 && dist > 0.01) P.kv.addScaledVector(d.divideScalar(dist), 8 * (1 - dist / 5));
+  $('bannerT').textContent = 'PHASE 2'; $('bannerS').textContent = `${e.name} · ${e.desc2}`;
+  const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  const bb = $('bossbar'); bb.classList.remove('flash'); void bb.offsetWidth; bb.classList.add('flash');
+}
 function startPhase(e, n) {
   e.phaseN = n; wave = n;
   e.state = 'roar'; e.t = 0; e.invuln = 1.7; e.combo = 1; e.air = false; e.y = 0;
@@ -3422,13 +3454,16 @@ function updateRaid(dt) {
 const DUN_ROOMS = 6, FIGHT_HEAL = 10, DOOR_W = 3.2, WALL_H = 0.75, WALL_T = 0.6;
 const BOSSES = [{ id: 'blacklance', name: '흑창 기사단장' }]; // more bosses plug in here
 const DIRS = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }, OPP = { N: 'S', S: 'N', E: 'W', W: 'E' };
-// mid-bosses: spear knights in a great helm, each with one signature kit (see bossPick)
+// room bosses: spear knights in a great helm, each with one signature (see bossPick for kit fields).
+// Rooms next to the entrance hold an early boss that fights one phase with k1 only; deeper rooms hold a mid-boss
+// that switches to k2 (the signature at full strength) at half health.
 const MINIS = [
-  { id: 'charger', name: '붉은 돌격대장', desc: '삼연 돌진', hp: 380, speed: 2.9, armor: 0x4a2224, kit: { thrust: 1, combo: 0.7 } },
-  { id: 'leaper', name: '도약 처형인', desc: '도약 내려찍기', hp: 420, speed: 2.5, armor: 0x2a2f3a, kit: { thrust: 1, sweep: 1, leap: 4.5 } },
-  { id: 'priest', name: '창비의 사제', desc: '창의 비', hp: 340, speed: 2.3, armor: 0x2f2638, kit: { thrust: 1, sweep: 1, rain: 6, rainN: 5 } },
-  { id: 'dancer', name: '회전 검무사', desc: '회전 베기', hp: 360, speed: 3.1, armor: 0x2c3a33, kit: { sweep: 1, thrust: 0.35, combo: 0.3 } }
+  { id: 'charger', name: '붉은 돌격대장', desc: '돌진 찌르기', desc2: '삼연 돌진', hp: 360, speed: 2.7, armor: 0x4a2224, k1: { thrust: 1, combo: 0.25 }, k2: { thrust: 1, combo: 0.65 } },
+  { id: 'leaper', name: '도약 처형인', desc: '도약 내려찍기', desc2: '연속 도약', hp: 400, speed: 2.4, armor: 0x2a2f3a, k1: { thrust: 1, sweep: 1, leap: 8 }, k2: { thrust: 1, sweep: 1, leap: 5 } },
+  { id: 'priest', name: '창비의 사제', desc: '창의 비', desc2: '쏟아지는 창의 비', hp: 330, speed: 2.2, armor: 0x2f2638, k1: { thrust: 1, sweep: 1, rain: 9, rainN: 4 }, k2: { thrust: 1, sweep: 1, rain: 6.5, rainN: 6 } },
+  { id: 'dancer', name: '회전 검무사', desc: '회전 베기', desc2: '회전 베기 · 연속 찌르기', hp: 350, speed: 2.8, armor: 0x2c3a33, k1: { sweep: 1, thrust: 0.5 }, k2: { sweep: 1, thrust: 0.4, combo: 0.4 } }
 ];
+const MINI_PHASE_AT = 0.5;
 const shuffled = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function genDungeon() {
   const K = (x, y) => x + ',' + y;
@@ -3565,6 +3600,7 @@ function clearArena() {
   if (wheel) catchWheel();
   stopCharge(); clearFX();
   hitCombo = 0; buffer = null; lastHud = ''; dimTarget = 0; $('combo').classList.remove('on');
+  clearDmgNumbers();
 }
 function enterRoom(key, from) {
   const r = RUN.rooms[key]; RUN.cur = key; RUN.room = r; r.visited = true;
@@ -3588,11 +3624,12 @@ function spawnRoom() {
   const r = RUN.room, far = new V3(-P.pos.x, 0, -P.pos.z).multiplyScalar(0.6);
   if (far.length() < 2) far.set(0, 0, -r.hd * 0.45);
   if (r.type === 'boss') { spawnEnemy('boss', far.x, far.z); return; }
-  const m = r.mini;
-  makeLancer(false, far.x, far.z, { ...m, hp: Math.round(m.hp * (1 + 0.12 * r.depth)) });
-  const guards = ['husk', ...(r.depth >= 2 ? ['lancer'] : []), ...(r.depth >= 3 ? ['brute'] : []), 'husk'].slice(0, Math.min(3, 1 + Math.floor(r.depth / 1.5)));
+  const m = r.mini, early = r.depth <= 1;
+  makeLancer(false, far.x, far.z, { ...m, phases: early ? 1 : 2, kit: m.k1, kit2: m.k2, dmg: early ? 10 : 13,
+    hp: Math.round(m.hp * (early ? 0.7 : 1 + 0.1 * (r.depth - 2))) });
+  const guards = early ? ['husk'] : r.depth >= 3 ? ['husk', 'lancer'] : ['husk', 'husk'];
   guards.forEach((type, i) => { const a = rand(0, Math.PI * 2); spawnQueue.push({ t: 0.8 + i * 0.35, type, x: far.x + Math.sin(a) * 3.5, z: far.z + Math.cos(a) * 3.5 }); });
-  $('bannerT').textContent = m.name; $('bannerS').textContent = `중간 보스 · ${m.desc}`;
+  $('bannerT').textContent = m.name; $('bannerS').textContent = early ? `초반 보스 · ${m.desc}` : `중간 보스 · 2 페이즈 · ${m.desc}`;
   const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   Snd.servo(0, 0.45, 1.5);
 }
@@ -3810,6 +3847,32 @@ function animatePlayer(dt) {
   }
 }
 const camOff = new V3(0, 13.5, 10.5), camTarget = new V3();
+/* damage numbers: pop out of the body, arc up and fade; crits are bigger, hotter and marked with "!" */
+const CRIT_CHANCE = 0.15, CRIT_MULT = 1.8;
+const DMG = [], _dp = new V3();
+function dmgNumber(e, dmg, crit) {
+  const n = Math.round(dmg); if (n <= 0) return;
+  if (DMG.length >= 40) DMG.shift().el.remove();
+  const el = document.createElement('span');
+  el.className = 'dmg' + (crit ? ' crit' : n < 8 ? ' small' : '');
+  el.textContent = crit ? n + '!' : n; $('dmgLayer').appendChild(el);
+  DMG.push({ el, p: new V3(e.pos.x + rand(-0.4, 0.4), 2.0 * e.scale + rand(0, 0.3), e.pos.z + rand(-0.2, 0.2)), vy: crit ? 2.4 : 1.7, vx: rand(-0.7, 0.7), t: 0, life: crit ? 1.0 : 0.7, crit });
+}
+function updateDmgNumbers(dt) {
+  const W = innerWidth, H = innerHeight;
+  for (let i = DMG.length - 1; i >= 0; i--) {
+    const d = DMG[i]; d.t += dt;
+    if (d.t >= d.life) { d.el.remove(); DMG.splice(i, 1); continue; }
+    d.p.y += d.vy * dt; d.vy -= 3.2 * dt; d.p.x += d.vx * dt;
+    _dp.copy(d.p).project(camera);
+    const k = d.t / d.life, pop = d.t < 0.1 ? 1 + (d.crit ? 0.9 : 0.4) * (1 - d.t / 0.1) : 1;
+    // never under the boss bar at the top of the screen
+    const sy = Math.max((1 - _dp.y) / 2 * H, 100);
+    d.el.style.transform = `translate(${((_dp.x + 1) / 2 * W).toFixed(1)}px,${sy.toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(2)})`;
+    d.el.style.opacity = k > 0.6 ? (1 - (k - 0.6) / 0.4).toFixed(2) : '1';
+  }
+}
+function clearDmgNumbers() { for (const d of DMG) d.el.remove(); DMG.length = 0; }
 const camKick = new V3(); let impactT = 0;
 function impactFlash() { // a one-frame white pop on heavy blows (respects the shake option / reduced motion)
   if (!OPT.shake || reduced || time - impactT < 0.12) return; impactT = time;
@@ -3851,7 +3914,7 @@ function updateHUD(dt) {
   $('chg').style.transform = `scaleX(${P.state === 'charge' ? P.charge : 0})`;
   // the bar follows the raid boss, or a room's mid-boss; it lingers at 0% for a moment after the kill
   const boss = enemies.find(e => (e.type === 'boss' || e.type === 'mini') && !e.dead && e.state !== 'drop');
-  if (boss) raid.barOf = { name: boss.name, mini: boss.type === 'mini', phaseN: boss.phaseN };
+  if (boss) raid.barOf = { name: boss.name, mini: boss.type === 'mini', phases: boss.phases, phaseN: boss.phaseN };
   const bb = $('bossbar'), show = !!boss || (!!raid.barOf && raid.clear && raid.clearT < (raid.mode === 'boss' ? 2.5 : 1.4));
   bb.hidden = !show;
   if (show) {
@@ -3861,9 +3924,11 @@ function updateHUD(dt) {
     $('bossHp').style.transform = `scaleX(${k})`; $('bossChip').style.transform = `scaleX(${raid.chip})`;
     $('bossPct').textContent = Math.ceil(k * 100) + '%';
     $('bossName').textContent = info.name;
+    // early boss: one phase, no ticks · mid-boss: tick at 50%, "PHASE 1/2" · raid boss: ticks at 33/66%
     const n = info.mini ? 1 : boss ? boss.phaseN : 3;
-    $('bossPhase').textContent = info.mini ? '중간 보스' : `PHASE ${n}`;
-    bb.classList.toggle('mini', info.mini);
+    $('bossPhase').textContent = !info.mini ? `PHASE ${n}` : info.phases === 1 ? '초반 보스' : `중간 보스 · PHASE ${info.phaseN}/2`;
+    bb.classList.toggle('mini', info.mini); bb.classList.toggle('ph1', info.mini && info.phases === 1);
+    bb.classList.toggle('mp2', info.mini && info.phaseN >= 2);
     bb.classList.toggle('p2', !info.mini && n === 2); bb.classList.toggle('p3', !info.mini && n >= 3);
   }
 }
@@ -4270,7 +4335,7 @@ function toTitle() {
   if (ED.open) closeEditor(false);
   endHub(); if (!LOOK && PM.armed) PM = buildPlayer(null, PM);
   paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
-  clearRoom(); RUN = null; $('minimap').hidden = true; $('fade').classList.remove('on');
+  clearRoom(); RUN = null; $('minimap').hidden = true; $('fade').classList.remove('on'); clearDmgNumbers();
   for (const e of enemies) disposeEnemy(e);
   enemies.length = 0; spawnQueue = [];
   if (wheel) catchWheel();
@@ -4342,6 +4407,7 @@ function frame(now) {
   updateHub(dt);
   animatePlayer(dt);
   updateCamera(rdt);
+  updateDmgNumbers(rdt);
   hitLight.intensity *= Math.exp(-14 * rdt);
   updateHUD(rdt);
   if (!noRender) composer.render();

@@ -275,7 +275,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
     <div class="plist" id="pOptPage" hidden>
       <div class="prow"><span>소리 전체</span><button type="button" class="tog" id="oSound">ON</button></div>
       <div class="prow"><label for="oSfx">효과음</label><input type="range" id="oSfx" min="0" max="100" step="5"></div>
-      <div class="prow"><label for="oBgm">배경음</label><input type="range" id="oBgm" min="0" max="100" step="5"></div>
+      <div class="prow" id="bgmRow" hidden><label for="oBgm">배경음</label><input type="range" id="oBgm" min="0" max="100" step="5"></div>
       <div class="prow"><span>화면 흔들림</span><button type="button" class="tog" id="oShake">ON</button></div>
       <button type="button" class="pitem" id="pBack">돌아가기 <kbd>ESC</kbd></button>
     </div>
@@ -503,6 +503,8 @@ const smokeTex = cnv(128, 128, (g) => {
 /* ---------------- audio (synthesized) ---------------- */
 // player options (volume, screen shake) remembered per browser
 const OPT = { sfx: 0.75, bgm: 0.5, shake: true };
+const MUSIC_ON = false; // flip on (and unhide #bgmRow in the options) when the soundtrack is in
+if (MUSIC_ON) document.getElementById('bgmRow').hidden = false;
 try {
   const o = JSON.parse(localStorage.getItem('arcLancerOpt') || 'null');
   if (o) for (const k of ['sfx', 'bgm']) if (typeof o[k] === 'number') OPT[k] = clamp(o[k], 0, 1);
@@ -523,7 +525,8 @@ const Snd = {
     this.ducker = this.ctx.createGain(); this.ducker.gain.value = 1;
     this.master.connect(this.ducker); this.mus.connect(this.ducker); this.ducker.connect(comp); comp.connect(this.ctx.destination);
     this.applyVol();
-    setInterval(() => this.musicTick(), 200);
+    // background music is off until the real soundtrack is ready (the synth sketch below stays for reference)
+    if (MUSIC_ON) setInterval(() => this.musicTick(), 200);
     const len = this.ctx.sampleRate * 2, b = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = b;

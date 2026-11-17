@@ -5,7 +5,7 @@ const [url, stepsFile] = process.argv.slice(2);
 const steps = JSON.parse(readFileSync(stepsFile, 'utf8').replace(/^﻿/, ''));
 const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const prof = process.env.TEMP + '/cdpprof' + Date.now();
-const ed = spawn(edge, ['--headless=new', '--use-angle=d3d11', '--enable-gpu', '--remote-debugging-port=9333', '--user-data-dir=' + prof, '--window-size=' + (process.env.WIN || '1280,760'), 'about:blank'], { stdio: 'ignore' });
+const ed = spawn(edge, ['--headless=new', '--use-angle=d3d11', '--enable-gpu', '--remote-debugging-port=9333', '--user-data-dir=' + prof, '--window-size=' + (process.env.WIN || '1280,760'), ...(process.env.EDGE_ARGS ? process.env.EDGE_ARGS.split(' ') : []), 'about:blank'], { stdio: 'ignore' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws;
 for (let i = 0; i < 50; i++) {

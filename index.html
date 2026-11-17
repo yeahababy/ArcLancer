@@ -594,7 +594,7 @@ const smokeTex = cnv(128, 128, (g) => {
 
 /* ---------------- audio (synthesized) ---------------- */
 // player options (volume, screen shake) remembered per browser
-const OPT = { sfx: 0.75, bgm: 0.3, shake: true, bgmV: 3 };
+const OPT = { sfx: 0.75, bgm: 0.2, shake: true, bgmV: 4 };
 const MUSIC_ON = true; // real soundtrack: title = The Last Note, dungeon/boss = Pulsing Shadows
 const SYNTH_MUSIC = false; // the old synthesized sketch (kept for reference)
 if (MUSIC_ON) document.getElementById('bgmRow').hidden = false;
@@ -602,7 +602,7 @@ try {
   const o = JSON.parse(localStorage.getItem('arcLancerOpt') || 'null');
   if (o) for (const k of ['sfx', 'bgm']) if (typeof o[k] === 'number') OPT[k] = clamp(o[k], 0, 1);
   if (o && typeof o.shake === 'boolean') OPT.shake = o.shake;
-  if (!o || o.bgmV !== 3) OPT.bgm = 0.3; // the soundtrack starts at 30% for everyone once (50% was too loud)
+  if (!o || o.bgmV !== 4) OPT.bgm = 0.2; // the soundtrack starts at 20% for everyone once (50%, then 30% were too loud)
 } catch (e) {}
 const saveOpt = () => { try { localStorage.setItem('arcLancerOpt', JSON.stringify(OPT)); } catch (e) {} };
 let paused = false;

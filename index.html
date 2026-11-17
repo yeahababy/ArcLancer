@@ -240,7 +240,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 #fade.on{opacity:1}
 
 /* augment cards: three face-down cards on a dark stage; tier colour = --tc (frame) / --tg (light) */
-#cards{position:fixed;inset:0;z-index:18;display:grid;place-content:center;justify-items:center;gap:clamp(18px,4vh,34px);padding:16px;background:radial-gradient(70% 60% at 50% 58%,rgba(34,26,14,.82),rgba(4,4,6,.95));animation:cardsIn .3s ease-out}
+#cards{position:fixed;inset:0;z-index:18;display:grid;place-content:center;justify-items:center;gap:clamp(18px,4vh,34px);padding:16px;background:radial-gradient(70% 60% at 50% 58%,rgba(34,26,14,.6),rgba(4,4,6,.9));animation:cardsIn .3s ease-out}
 #cards.closing{opacity:0;transition:opacity .2s}
 @keyframes cardsIn{from{opacity:0}}
 .cards-head{text-align:center}
@@ -258,17 +258,25 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 .ccard:focus-visible{outline:2px solid var(--cyan);outline-offset:6px;border-radius:10px}
 .c3d{position:absolute;inset:0;transform-style:preserve-3d}
 .cback,.cface{position:absolute;inset:0;border-radius:10px;backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:hidden}
-.cback{display:grid;place-items:center;border:2px solid #9a7630;background:repeating-linear-gradient(45deg,rgba(255,200,110,.05) 0 2px,transparent 2px 9px),radial-gradient(90% 70% at 50% 50%,#2a2114,#0f0c08)}
-.cback::before{content:'';position:absolute;inset:7px;border:1px solid rgba(242,181,68,.35);border-radius:6px}
-.cback svg{width:46%;fill:none;stroke:#e0a83c;stroke-width:2.2;filter:drop-shadow(0 0 6px rgba(242,181,68,.6))}
-.cface{transform:rotateY(180deg);display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;padding:12px 10px 14px;text-align:center;border:2px solid var(--tc);background:radial-gradient(100% 60% at 50% 30%,color-mix(in srgb,var(--tc) 22%,#14161d),#0c0d12 70%)}
+/* glassmorphism: every card is a frosted pane — the stage and the tier glow behind it show through, blurred;
+   a thin light rim, a soft shine across the top-left, and a faint tint of the tier colour */
+.cslot::before{content:'';position:absolute;z-index:0;left:50%;top:calc(var(--cw) * .7);width:calc(var(--cw) * 1.15);aspect-ratio:1;border-radius:50%;transform:translate(-50%,-50%);background:radial-gradient(closest-side,var(--tg),transparent);opacity:.75;filter:blur(18px);pointer-events:none}
+.tier-prism::before{background:conic-gradient(rgba(255,106,106,.55),rgba(255,211,106,.55),rgba(125,255,154,.55),rgba(106,216,255,.55),rgba(196,125,255,.55),rgba(255,106,208,.55),rgba(255,106,106,.55));-webkit-mask:radial-gradient(closest-side,#000 30%,transparent);mask:radial-gradient(closest-side,#000 30%,transparent);animation:prismFoil 6s linear infinite}
+.cback,.cface{-webkit-backdrop-filter:blur(14px) saturate(150%);backdrop-filter:blur(14px) saturate(150%);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 0 0 1px rgba(255,255,255,.05),0 14px 34px rgba(0,0,0,.45)}
+.cback{display:grid;place-items:center;border:1px solid rgba(255,236,200,.32);background:radial-gradient(120% 55% at 0% 0%,rgba(255,255,255,.2),transparent 55%),repeating-linear-gradient(45deg,rgba(255,220,160,.045) 0 2px,transparent 2px 9px),linear-gradient(160deg,rgba(255,214,150,.14),rgba(255,255,255,.03) 55%,rgba(20,14,6,.28))}
+.cback::before{content:'';position:absolute;inset:7px;border:1px solid rgba(255,230,180,.22);border-radius:6px}
+.cback svg{width:46%;fill:none;stroke:rgba(255,226,170,.9);stroke-width:2.2;filter:drop-shadow(0 0 5px rgba(242,181,68,.45))}
+.cface{transform:rotateY(180deg);display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;padding:12px 10px 14px;text-align:center;border:1px solid color-mix(in srgb,var(--tc) 65%,rgba(255,255,255,.3));background:radial-gradient(120% 55% at 0% 0%,rgba(255,255,255,.22),transparent 55%),linear-gradient(160deg,color-mix(in srgb,var(--tc) 22%,rgba(255,255,255,.1)),rgba(255,255,255,.03) 55%,rgba(8,9,14,.32))}
+.cface .cname,.cface .cdesc{text-shadow:0 1px 3px rgba(0,0,0,.6)}
 .ctier{font-family:var(--f-mono);font-size:10px;letter-spacing:.24em;color:var(--tc)}
 .cart{display:grid;place-items:center}
 .cart svg{width:58%;fill:none;stroke:var(--tc);stroke-width:2;stroke-linejoin:round;filter:drop-shadow(0 0 4px var(--tg))}
 .cname{font-family:var(--f-display);font-weight:700;font-size:clamp(13px,2.1vw,19px);line-height:1.1;color:var(--ink)}
 .cdesc{font-size:clamp(10px,1.5vw,12px);color:var(--dim)}
 .cfoil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.55) 48%,transparent 60%);background-size:250% 100%;background-position:160% 0;mix-blend-mode:overlay}
-.tier-prism .cface{border-color:transparent;background:radial-gradient(100% 60% at 50% 30%,#2a2030,#0c0d12 70%) padding-box,conic-gradient(#ff6a6a,#ffd36a,#7dff9a,#6ad8ff,#c47dff,#ff6ad0,#ff6a6a) border-box}
+.tier-prism .cface{border-color:rgba(255,255,255,.18);background:radial-gradient(120% 55% at 0% 0%,rgba(255,255,255,.24),transparent 55%),linear-gradient(160deg,rgba(255,170,230,.14),rgba(150,210,255,.08) 45%,rgba(8,9,14,.3))}
+/* prism: the rainbow lives in the glass rim (a masked ring) instead of a solid border */
+.tier-prism .cface::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:2px;background:conic-gradient(#ff6a6a,#ffd36a,#7dff9a,#6ad8ff,#c47dff,#ff6ad0,#ff6a6a);opacity:.85;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;z-index:2}
 .cface>:not(.cfoil){position:relative;z-index:1}
 .tier-prism .cfoil{background:linear-gradient(110deg,transparent 15%,rgba(255,110,110,.16) 28%,rgba(255,220,110,.16) 37%,rgba(120,255,160,.16) 46%,rgba(110,200,255,.16) 55%,rgba(200,130,255,.16) 64%,transparent 78%);background-size:300% 100%;mix-blend-mode:screen;animation:prismSweep 3.2s ease-in-out infinite alternate}
 @keyframes prismSweep{from{background-position:110% 0}to{background-position:-10% 0}}
@@ -586,7 +594,7 @@ const smokeTex = cnv(128, 128, (g) => {
 
 /* ---------------- audio (synthesized) ---------------- */
 // player options (volume, screen shake) remembered per browser
-const OPT = { sfx: 0.75, bgm: 0.5, shake: true, bgmV: 2 };
+const OPT = { sfx: 0.75, bgm: 0.3, shake: true, bgmV: 3 };
 const MUSIC_ON = true; // real soundtrack: title = The Last Note, dungeon/boss = Pulsing Shadows
 const SYNTH_MUSIC = false; // the old synthesized sketch (kept for reference)
 if (MUSIC_ON) document.getElementById('bgmRow').hidden = false;
@@ -594,7 +602,7 @@ try {
   const o = JSON.parse(localStorage.getItem('arcLancerOpt') || 'null');
   if (o) for (const k of ['sfx', 'bgm']) if (typeof o[k] === 'number') OPT[k] = clamp(o[k], 0, 1);
   if (o && typeof o.shake === 'boolean') OPT.shake = o.shake;
-  if (!o || o.bgmV !== 2) OPT.bgm = 0.5; // the soundtrack starts at 50% for everyone once
+  if (!o || o.bgmV !== 3) OPT.bgm = 0.3; // the soundtrack starts at 30% for everyone once (50% was too loud)
 } catch (e) {}
 const saveOpt = () => { try { localStorage.setItem('arcLancerOpt', JSON.stringify(OPT)); } catch (e) {} };
 let paused = false;
@@ -4801,7 +4809,7 @@ function frame(now) {
   if (!noRender) composer.render();
 }
 requestAnimationFrame(frame);
-if (location.hash === '#test') window.__arc = { Snd, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
+if (location.hash === '#test') window.__arc = { Snd, openCards, fillFace, get CARDS() { return CARDS; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
   // six bodies side by side in a relaxed stance: x positions are returned for framing
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);

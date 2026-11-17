@@ -54,14 +54,14 @@ body.lbox .lb{height:12vh}
 .tl.low #hpTxt{color:#ff7a5a}
 /* desktop: the vitals sit bottom-centre, large, on a dark plate — top-left was easy to lose while fighting */
 @media (min-width:900px) and (hover:hover){
-  .tl{top:auto;left:50%;transform:translateX(-50%);bottom:calc(48px + env(safe-area-inset-bottom,0px));width:min(480px,40vw);gap:5px;padding:10px 16px 12px;background:rgba(9,10,14,.62);border:1px solid var(--line);font-size:12px;color:#b9b3a8}
+  .tl{top:auto;left:50%;transform:translateX(-50%);bottom:calc(46px + env(safe-area-inset-bottom,0px));width:min(384px,32vw);gap:4px;padding:8px 13px 10px;background:rgba(9,10,14,.62);border:1px solid var(--line);font-size:11px;color:#b9b3a8}
   .tl .row{align-items:baseline}
-  .tl .row span:last-child{font-family:var(--f-display);font-size:22px;line-height:1;letter-spacing:.02em}
-  .tl .row.ultrow{margin-top:4px}
-  .tl .row.ultrow span:last-child{font-size:16px}
-  .tl .bar{height:14px}
+  .tl .row span:last-child{font-family:var(--f-display);font-size:18px;line-height:1;letter-spacing:.02em}
+  .tl .row.ultrow{margin-top:3px}
+  .tl .row.ultrow span:last-child{font-size:13px}
+  .tl .bar{height:11px}
   .tl .bar.thin{height:3px}
-  .tl .bar.ult{height:8px}
+  .tl .bar.ult{height:6px}
 }
 
 /* raid boss bar: top center, name + phase, three segments with a lagging damage chip */
@@ -135,6 +135,17 @@ body.lbox .lb{height:12vh}
 .hero-pick{display:flex;gap:8px;flex-wrap:wrap}
 .hero-pick button{font-family:var(--f-display);font-weight:700;font-size:15px;letter-spacing:.06em;color:var(--ink);background:rgba(255,255,255,.04);border:1px solid var(--line);padding:8px 16px;cursor:pointer}
 .hero-pick button[aria-pressed="true"]{border-color:var(--ember);color:var(--ember);background:rgba(255,122,42,.1)}
+/* class picker: five buttons, the chosen one's description and stat bars below */
+.class-pick{display:grid;gap:10px;max-width:560px}
+.cp-row{display:flex;gap:6px;flex-wrap:wrap}
+.cp-row button{font-family:var(--f-display);font-weight:700;font-size:16px;letter-spacing:.04em;color:var(--ink);background:rgba(255,255,255,.04);border:1px solid var(--line);padding:8px 14px;cursor:pointer}
+.cp-row button[aria-pressed="true"]{border-color:var(--ember);color:var(--ember);background:rgba(255,122,42,.1)}
+.cp-row button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.cp-desc{margin:0;font-size:14px;color:#c9c3b8}
+.cp-stats{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;font-size:12px;color:var(--dim);max-width:360px}
+.cp-stats i{display:block;height:5px;background:var(--line);position:relative}
+.cp-stats i::after{content:'';position:absolute;inset:0;width:var(--v);background:var(--ember)}
+.cp-stats b{font-family:var(--f-mono);font-weight:400;color:var(--ink);font-size:11px;text-align:right}
 
 /* prologue */
 #hubHint{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font-size:14px;color:#c9c3b8;background:rgba(11,13,18,.72);border:1px solid var(--line);padding:8px 14px;pointer-events:none;white-space:nowrap}
@@ -402,6 +413,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
       <div>점수<b id="rScore">0</b></div>
       <div>최고 기록<b id="rBest">0</b></div>
     </div>
+    <div class="class-pick" id="classPick" role="group" aria-label="직업 선택"></div>
     <div class="hero-pick" id="heroPick" role="group" aria-label="캐릭터 선택"></div>
     <div class="title-row">
       <button class="btn" id="startBtn" type="button" disabled>출격</button>
@@ -1324,7 +1336,7 @@ function dressKnight(rig, m, o = {}) {
     rig.cape = c;
   }
 }
-function addSpear(rig, tipMat, shaftMat = matShaft) {
+function addSpear(rig, tipMat, shaftMat = matShaft, kind = 'spear') {
   // VRM hand bones keep world-aligned axes (local Y is up, not along the hand), so no grip offset there
   const hold = new THREE.Group(); (rig.vb || rig.bones).hand_r.add(hold);
   if (rig.skin) {
@@ -1335,11 +1347,11 @@ function addSpear(rig, tipMat, shaftMat = matShaft) {
     else hold.position.set(0, 0.075 * rig.gripScale, 0);
   }
   else if (!rig.vb) hold.position.set(0, 0.085, 0);
-  const { spear, tip } = makeSpear(0, tipMat, shaftMat); hold.add(spear);
-  const tipAnchor = new THREE.Object3D(); tipAnchor.position.z = 2.5; spear.add(tipAnchor);
-  const midAnchor = new THREE.Object3D(); midAnchor.position.z = 1.15; spear.add(midAnchor);
+  const W = makeWeapon(kind, 0, tipMat, shaftMat), spear = W.mesh, tip = W.tip; hold.add(spear);
+  const tipAnchor = new THREE.Object3D(); tipAnchor.position.z = W.tipZ; spear.add(tipAnchor);
+  const midAnchor = new THREE.Object3D(); midAnchor.position.z = W.midZ; spear.add(midAnchor);
   rig.weapon = hold;
-  return { hold, spear, tip, tipAnchor, midAnchor };
+  return { hold, spear, tip, tipAnchor, midAnchor, tipZ: W.tipZ };
 }
 function addGreatsword(rig, m) {
   const g = new THREE.Group(); g.position.set(0, 0.085, 0); rig.bones.hand_r.add(g);
@@ -2370,13 +2382,73 @@ function makeSkinRig(name, look) {
 }
 let USE_SKIN = null;
 // look null = the mannequin (before the editor has been used). The spear only appears once the hero has a look.
+/* ---------------- classes ----------------
+   Five classes share the moveset (3-hit sweep, pierce, throw, flash strike, roll); they differ in the weapon in hand
+   (and the one thrown as the wheel) and in their numbers: spd scales attack animations and timings, dmg scales every
+   blow, hp is max health, def cuts incoming damage. Every weapon is built along +z from the grip, like the spear. */
+const CLASSES = {
+  lancer: { name: '창술사', weapon: 'spear', spd: 1.2, dmg: 0.8, hp: 100, def: 0, desc: '창을 적극 활용 · 빠른 공격 속도, 약한 데미지' },
+  mage: { name: '마법사', weapon: 'wand', spd: 1.0, dmg: 1.0, hp: 90, def: 0, desc: '완드로 때리는 물리 마법사 · 균형형' },
+  warrior: { name: '전사', weapon: 'hammer', spd: 0.72, dmg: 1.65, hp: 110, def: 0.1, desc: '무거운 망치 · 파괴적인 데미지, 느린 공격 속도' },
+  archer: { name: '궁수', weapon: 'bow', spd: 1.1, dmg: 0.95, hp: 90, def: 0, desc: '활로 때리는 물리 궁수 · 빠른 연타' },
+  tank: { name: '탱커', weapon: 'shield', spd: 1.0, dmg: 1.0, hp: 160, def: 0.3, desc: '방패로 때림 · 높은 체력과 방어력, 평균 공격' }
+};
+let classId = 'lancer'; try { const c = localStorage.getItem('arcLancerClass'); if (CLASSES[c]) classId = c; } catch (e) {}
+let CLS = CLASSES[classId];
+const ATK_STATES = new Set(['sweep1', 'sweep2', 'sweep3', 'thrust', 'pierce', 'throw']);
+const atkMul = () => ATK_STATES.has(P.state) ? CLS.spd : 1;
+const matWood = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.7, metalness: 0.05 });
+const matSteel = new THREE.MeshStandardMaterial({ color: 0x6d7078, roughness: 0.32, metalness: 0.9, envMapIntensity: 0.8 });
+const matBrass = new THREE.MeshStandardMaterial({ color: 0xa8843e, roughness: 0.35, metalness: 0.9, envMapIntensity: 0.8 });
+const matString = new THREE.MeshBasicMaterial({ color: 0xd8d0c0 });
+// returns { mesh, tip (the glowing accent), tipZ, midZ }; offset slides it back so it spins about its middle when thrown
+function makeWeapon(kind, offset = 0, tipMat = matTip, shaftMat = matShaft) {
+  if (kind === 'spear') { const { spear, tip } = makeSpear(offset, tipMat, shaftMat); return { mesh: spear, tip, tipZ: 2.5, midZ: 1.15 }; }
+  const g = new THREE.Group(), z = v => v - offset;
+  const cyl = (r0, r1, len, mat, cz) => { const m = mk(new THREE.CylinderGeometry(r0, r1, len, 10), mat, 0, 0, z(cz), g); m.rotation.x = Math.PI / 2; return m; };
+  if (kind === 'wand') {
+    cyl(0.02, 0.026, 1.0, matWood, 0.35);
+    cyl(0.034, 0.034, 0.05, matBrass, -0.12); cyl(0.032, 0.032, 0.04, matBrass, 0.78);
+    for (let i = 0; i < 3; i++) { const p = mk(new THREE.ConeGeometry(0.014, 0.16, 4), matBrass, Math.cos(i * 2.1) * 0.05, Math.sin(i * 2.1) * 0.05, z(0.86), g); p.rotation.x = Math.PI / 2; }
+    const tip = mk(new THREE.IcosahedronGeometry(0.075, 1), tipMat, 0, 0, z(0.93), g, false);
+    return { mesh: g, tip, tipZ: 0.95, midZ: 0.5 };
+  }
+  if (kind === 'hammer') {
+    cyl(0.032, 0.036, 1.35, matWood, 0.35);
+    cyl(0.045, 0.045, 0.08, matSteel, -0.3);
+    sm(Bx(0.5, 0.26, 0.26), matSteel, g, [0, 0, z(1.08)]);
+    sm(Bx(0.06, 0.3, 0.3), matBrass, g, [0.25, 0, z(1.08)], null, null, false); sm(Bx(0.06, 0.3, 0.3), matBrass, g, [-0.25, 0, z(1.08)], null, null, false);
+    const tip = sm(Bx(0.08, 0.1, 0.1), tipMat, g, [0, 0, z(1.22)], null, null, false);
+    return { mesh: g, tip, tipZ: 1.1, midZ: 0.6 };
+  }
+  if (kind === 'bow') {
+    const curve = new THREE.CatmullRomCurve3([[-0.05, 0, -0.82], [0.13, 0, -0.5], [0.02, 0, -0.12], [0.02, 0, 0.12], [0.13, 0, 0.5], [-0.05, 0, 0.82]].map(p => new V3(p[0], p[1], z(p[2]))));
+    mk(new THREE.TubeGeometry(curve, 32, 0.022, 6), matWood, 0, 0, 0, g);
+    cyl(0.032, 0.032, 0.22, matBrass, 0);
+    const s = cyl(0.004, 0.004, 1.64, matString, 0); s.position.x = -0.05;
+    const tip = mk(new THREE.OctahedronGeometry(0.05), tipMat, -0.05, 0, z(0.84), g, false);
+    return { mesh: g, tip, tipZ: 0.82, midZ: 0.4 };
+  }
+  // shield: a round shield on the forearm, face turned outward; the boss is the accent
+  const face = mk(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 28), matSteel, 0.1, 0, z(0.12), g); face.rotation.z = Math.PI / 2;
+  const rim = mk(new THREE.TorusGeometry(0.36, 0.028, 6, 28), matBrass, 0.1, 0, z(0.12), g); rim.rotation.y = Math.PI / 2;
+  mk(Bx(0.02, 0.06, 0.64), matBrass, 0.135, 0, z(0.12), g); mk(Bx(0.02, 0.64, 0.06), matBrass, 0.135, 0, z(0.12), g);
+  const tip = mk(new THREE.SphereGeometry(0.05, 12, 8), tipMat, 0.15, 0, z(0.12), g, false);
+  return { mesh: g, tip, tipZ: 0.5, midZ: 0.12 };
+}
+function pickClass(id) {
+  if (!CLASSES[id]) return;
+  classId = id; CLS = CLASSES[id]; try { localStorage.setItem('arcLancerClass', id); } catch (e) {}
+  PM = buildPlayer(PM.look, PM); renderClassPick();
+  const b = document.querySelector(`[data-cls="${id}"]`); if (b) b.focus();
+}
 function buildPlayer(look, old = null) {
   if (old) { scene.remove(old.root); if (old.rig.vrm) old.rig.root.remove(old.rig.vrm.vrm.scene); disposeRig(old.rig); }
   if (look && look.v === 2 && !SKIN_BODIES[look.char]) look = null; // heroine not loaded (yet): the mannequin
   const rig = USE_SKIN && look && look.v === 2 ? makeSkinRig(look.char, look) : USE_VRM && VRM_BODY ? makeVrmRig() : look ? makeHeroRig(look) : makeMannequinRig();
-  const w = addSpear(rig, matTip, matShaftP); w.hold.visible = !!look;
+  const w = addSpear(rig, matTip, matShaftP, CLS.weapon); w.hold.visible = !!look;
   const chest = new THREE.Object3D(); chest.position.set(0, 0.05, 0.25); rig.bones.spine_03.add(chest);
-  const tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); tipLight.position.z = 2.35; w.spear.add(tipLight);
+  const tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); tipLight.position.z = w.tipZ - 0.15; w.spear.add(tipLight);
   scene.add(rig.root);
   if (old) { rig.root.position.copy(old.root.position); rig.root.rotation.y = old.root.rotation.y; }
   return { look, armed: !!look, rig, root: rig.root, spear: w.hold, tip: w.tip, tipAnchor: w.tipAnchor, midAnchor: w.midAnchor, tipLight, chest, trail: old ? old.trail : new Trail() };
@@ -2480,7 +2552,7 @@ function makeEnemy(type, x, z) {
 const P = {
   pos: new V3(), vel: new V3(), kv: new V3(), facing: 0, attackYaw: 0,
   state: 'idle', t: 0, dur: 0, hitDone: false, hit2: false, tp: false, hitSet: new Set(),
-  chain: 0, chainTimer: 0, hp: 100, inv: 0, dashCd: 0, ultCd: 0, charge: 0, chargeReady: false,
+  chain: 0, chainTimer: 0, hp: 100, maxHp: 100, inv: 0, dashCd: 0, ultCd: 0, charge: 0, chargeReady: false,
   relDir: new V3(), walkPhase: 0, moveAmt: 0, swFrom: 0, swTo: 0, swT: 9, spearOut: false
 };
 let chargeSnd = null, chargeFlare = null, buffer = null, chargeHeld = false, wheel = null;
@@ -2579,6 +2651,7 @@ function damageEnemy(e, dmg, dir, power) {
     const c = e.pos.clone().addScaledVector(dir, -e.radius).setY(1.2 * e.scale);
     burst(c, dir.clone().negate(), 6, 5, 0.8, 1, 0.3, 0.6); return;
   }
+  dmg *= CLS.dmg; // class damage
   const crit = Math.random() < CRIT_CHANCE;
   if (crit) { dmg *= CRIT_MULT; impactFlash(); }
   dmgNumber(e, dmg, crit);
@@ -2687,7 +2760,9 @@ function throwWheel() {
   const dir = fwd(P.attackYaw);
   const root = new THREE.Group();
   const spin = new THREE.Group(); spin.position.y = 1.5; root.add(spin);
-  const { spear } = makeSpear(0.6); spin.add(spear);
+  // the class weapon flies as the wheel, spinning about its middle
+  const WK = makeWeapon(CLS.weapon, CLS.weapon === 'spear' ? 0.6 : 0); spin.add(WK.mesh);
+  if (CLS.weapon !== 'spear') WK.mesh.position.z = -WK.tipZ / 2;
   const arcs = [];
   for (let i = 0; i < 2; i++) {
     const m = arcMaterial(ORANGE, HOT, PINK); m.uniforms.uProg.value = 1;
@@ -2869,7 +2944,7 @@ function updateAim() {
   }
 }
 function updatePlayer(dt) {
-  P.t += dt; P.swT += dt; P.inv = Math.max(0, P.inv - dt); P.dashCd -= dt; P.chainTimer -= dt; P.ultCd = Math.max(0, P.ultCd - dt); P.hurtT = (P.hurtT || 0) - dt;
+  P.t += dt * atkMul(); P.swT += dt; P.inv = Math.max(0, P.inv - dt); P.dashCd -= dt; P.chainTimer -= dt; P.ultCd = Math.max(0, P.ultCd - dt); P.hurtT = (P.hurtT || 0) - dt;
   if (buffer) { buffer.t -= dt; if (buffer.t <= 0) buffer = null; }
   const mv = running && !(hub && hub.talking) ? getMove() : new V3();
   const st = P.state;
@@ -3487,7 +3562,7 @@ function beamFX(c) {
 function miniPhase(e) {
   e.phaseN = 2; e.kit = e.kit2; e.state = 'roar'; e.t = 0; e.invuln = 1.7; e.combo = 1; e.air = false; e.y = 0;
   e.ring.visible = false; e.line.visible = false; e.speed *= 1.1;
-  P.hp = Math.min(100, P.hp + 10);
+  P.hp = Math.min(P.maxHp, P.hp + 10);
   slowmo = 0.35; shake = 0.8; hitstop = Math.max(hitstop, 0.06);
   Snd.duck(0.15); Snd.boom();
   const c = e.pos.clone();
@@ -3505,7 +3580,7 @@ function startPhase(e, n) {
   e.ring.visible = false; e.line.visible = false;
   e.speed *= 1.15;
   if (n >= 3) { e.react = 1.5; e.tipMat.color.setRGB(3.6, 0.5, 0.2); }
-  P.hp = Math.min(100, P.hp + 20); // a breather between phases
+  P.hp = Math.min(P.maxHp, P.hp + 20); // a breather between phases
   slowmo = 0.5; letterbox = 1.8; shake = 1.0; hitstop = Math.max(hitstop, 0.08);
   Snd.duck(0.18); Snd.boom();
   const c = e.pos.clone();
@@ -3596,7 +3671,7 @@ const miniTotal = () => RUN.list.filter(r => r.type === 'mini').length;
 function newRun() {
   const d = genDungeon();
   RUN = { rooms: d.rooms, list: d.list, cur: null, room: null, boss: BOSSES[0] };
-  score = 0; P.hp = 100; P.ultCd = 0;
+  score = 0; P.maxHp = CLS.hp; P.hp = P.maxHp; P.ultCd = 0;
   raid = { mode: 'none', clear: true, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
 }
 
@@ -3726,7 +3801,7 @@ function spawnRoom() {
 }
 function roomCleared() {
   const r = RUN.room; r.cleared = true; raid.clear = true; raid.clearT = 0;
-  P.hp = Math.min(100, P.hp + FIGHT_HEAL);
+  P.hp = Math.min(P.maxHp, P.hp + FIGHT_HEAL);
   const left = minisLeft();
   wave = `${miniTotal() - left}/${miniTotal()}`;
   $('bannerT').textContent = '방 정리';
@@ -3941,6 +4016,7 @@ function animLancer(e) {
   applyHeat(e, e.state === 'roar' ? 0.8 : e.phaseN >= 3 ? 0.12 + 0.1 * Math.sin(time * 6) : 0);
 }
 function hurtPlayer(dmg, dir) {
+  dmg *= 1 - CLS.def; // class defense
   P.hp -= dmg; P.inv = 0.6; P.kv.addScaledVector(dir, 7); P.redT = HURT_TINT_T; P.hurtDir = dir.clone(); P.hurtT = 0.35; P.hurtId = (P.hurtId || 0) + 1;
   shake = Math.min(1.2, shake + 0.5); hitstop = Math.max(hitstop, 0.08);
   Snd.hurt();
@@ -3950,7 +4026,7 @@ function hurtPlayer(dmg, dir) {
   if (P.hp <= 0) die();
 }
 // taking a hit tints the heroine red for a moment (emissive on her body materials, fading out)
-const HURT_TINT_T = 0.35;
+const HURT_TINT_T = 0.8;
 function updateHurtTint(dt) {
   if (!PM || !PM.root) return;
   if (!PM.tintMats) {
@@ -3960,7 +4036,9 @@ function updateHurtTint(dt) {
   const k = Math.max(0, (P.redT || 0) / HURT_TINT_T);
   if (k <= 0 && !PM.tinted) return;
   P.redT = Math.max(0, (P.redT || 0) - dt);
-  for (const m of PM.tintMats) m.emissive.setRGB(0.3 * k * k, 0.015 * k, 0.01 * k);
+  // held near full for the first half, then fades: long enough to register mid-fight
+  const v = Math.min(1, k * 1.8);
+  for (const m of PM.tintMats) m.emissive.setRGB(0.3 * v, 0.015 * v, 0.01 * v);
   PM.tinted = k > 0;
 }
 function die() {
@@ -3973,7 +4051,7 @@ function updateWaves(dt) {
   if (enemies.length === 0 && spawnQueue.length === 0 && !introBusy) {
     waveTimer -= dt;
     if (waveTimer <= 0) {
-      if (wave > 0) P.hp = Math.min(100, P.hp + 15);
+      if (wave > 0) P.hp = Math.min(P.maxHp, P.hp + 15);
       wave++;
       const bossWave = wave % 3 === 0;
       const n = Math.min(3 + wave * 2, 18) - (bossWave ? 4 : 0);
@@ -4076,7 +4154,7 @@ function animatePlayer(dt) {
   }
   if (P.state !== 'idle' || P.hurtT > 0) r.legTarget = 0;
   if (r.skin) skinNative(r, fresh, hurtNew);
-  r.update(dt);
+  r.update(dt * atkMul()); // attack speed: the swing plays faster or slower with its timings
 
   // weapon glow + trail
   const col = SKILL_COL[P.state];
@@ -4162,8 +4240,8 @@ function updateHUD(dt) {
   const s = `${Math.ceil(P.hp)}|${wave}|${score}|${Math.ceil(P.ultCd)}|${Math.floor(raid.time)}`;
   if (s !== lastHud) {
     lastHud = s;
-    $('hp').style.transform = `scaleX(${P.hp / 100})`; $('hpTxt').textContent = Math.ceil(P.hp);
-    document.querySelector('.hud.tl').classList.toggle('low', P.hp > 0 && P.hp <= 30);
+    $('hp').style.transform = `scaleX(${P.hp / P.maxHp})`; $('hpTxt').textContent = Math.ceil(P.hp);
+    document.querySelector('.hud.tl').classList.toggle('low', P.hp > 0 && P.hp <= P.maxHp * 0.3);
     $('wave').textContent = wave; $('score').textContent = score.toLocaleString('ko-KR'); $('rtime').textContent = fmtTime(raid.time);
     $('ultTxt').textContent = P.ultCd > 0 ? `${Math.ceil(P.ultCd)}초` : '준비';
   }
@@ -4516,7 +4594,17 @@ function hubUI() {
   hub.npc.bones.Head.getWorldPosition(_hp); _hp.y += 0.45; _hp.project(camera);
   pr.style.left = ((_hp.x * 0.5 + 0.5) * innerWidth).toFixed(0) + 'px'; pr.style.top = ((-_hp.y * 0.5 + 0.5) * innerHeight).toFixed(0) + 'px';
 }
-function refreshTitle() { $('startBtn').textContent = LOOK ? '출격' : '시작'; renderHeroPick(); }
+function refreshTitle() { $('startBtn').textContent = LOOK ? '출격' : '시작'; renderHeroPick(); renderClassPick(); }
+// class picker: stat bars are relative to the best class in that stat
+function renderClassPick() {
+  const box = $('classPick'); if (!box) return;
+  const ids = Object.keys(CLASSES), max = k => Math.max(...ids.map(i => CLASSES[i][k]));
+  const stat = (label, v, mx, txt) => `<span>${label}</span><i style="--v:${Math.round(v / mx * 100)}%"></i><b>${txt}</b>`;
+  box.innerHTML = `<div class="cp-row">${ids.map(id => `<button type="button" data-cls="${id}" aria-pressed="${id === classId}">${CLASSES[id].name}</button>`).join('')}</div>
+    <p class="cp-desc">${CLS.desc}</p>
+    <div class="cp-stats">${stat('공격 속도', CLS.spd, max('spd'), '×' + CLS.spd.toFixed(2))}${stat('데미지', CLS.dmg, max('dmg'), '×' + CLS.dmg.toFixed(2))}${stat('체력', CLS.hp, max('hp'), CLS.hp)}${stat('방어력', CLS.def + 0.02, max('def') + 0.02, Math.round(CLS.def * 100) + '%')}</div>`;
+  box.querySelectorAll('[data-cls]').forEach(b => b.addEventListener('click', () => pickClass(b.dataset.cls)));
+}
 // title screen: one button per loaded heroine; picking one swaps the figure in the background
 function renderHeroPick() {
   const box = $('heroPick'), list = HEROINES.filter(h => SKIN_BODIES[h.id]);
@@ -4600,7 +4688,7 @@ function toTitle() {
   enemies.length = 0; spawnQueue = [];
   if (wheel) catchWheel();
   stopCharge(); clearFX();
-  P.pos.set(0, 0, 0); P.kv.set(0, 0, 0); P.hp = 100; setState('idle'); dimTarget = 0; hitCombo = 0; wave = 0; score = 0; lastHud = '';
+  P.pos.set(0, 0, 0); P.kv.set(0, 0, 0); P.maxHp = CLS.hp; P.hp = P.maxHp; setState('idle'); dimTarget = 0; hitCombo = 0; wave = 0; score = 0; lastHud = '';
   $('ovEyebrow').textContent = TITLE.eb; $('ovTitle').innerHTML = TITLE.t; $('ovText').textContent = TITLE.p;
   $('ovCtl').hidden = false; $('ovResult').hidden = true; refreshTitle();
   $('overlay').hidden = false; $('startBtn').focus();
@@ -4679,7 +4767,7 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);
     r.play('Idle', { from: 0.4 }); r.update(0.016); return x0 + i * gap;
-  }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterRoom, roomCleared, confine, rollTier, CARD_POOL, revealCard, get CARDS() { return CARDS; }, get cardOpen() { return cardOpen; },
+  }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterRoom, roomCleared, confine, rollTier, CARD_POOL, revealCard, pickClass, get CLS() { return CLS; }, get CARDS() { return CARDS; }, get cardOpen() { return cardOpen; },
   // headless runs get no animation frames: advance the game by n fixed 60 fps steps
   tick: n => { const was = noRender; noRender = true; for (let i = 0; i < n; i++) frame(last + 1000 / 60); noRender = was; },
   setRender: on => { noRender = !on; },

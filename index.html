@@ -28,6 +28,8 @@ body.lbox .lb{height:12vh}
 #dim{position:fixed;inset:0;pointer-events:none;background:#020205;opacity:0}
 #hurt{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(100% 80% at 50% 50%,transparent 45%,rgba(255,40,20,.45) 100%);transition:opacity .35s}
 #hurt.on{opacity:1;transition:none}
+#impact{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(70% 60% at 50% 50%,rgba(255,245,230,.5),rgba(255,200,150,.12) 60%,transparent 100%);mix-blend-mode:screen;transition:opacity .16s ease-out}
+#impact.on{opacity:1;transition:none}
 
 .hud{position:fixed;pointer-events:none;font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 .tl{top:calc(16px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));display:grid;gap:6px;width:min(240px,46vw)}
@@ -253,7 +255,7 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
 <div class="vignette"></div>
 <div id="dim"></div>
 <div class="lb lb-top"></div><div class="lb lb-bot"></div>
-<div id="hurt"></div>
+<div id="hurt"></div><div id="impact"></div>
 
 <div class="hud tl">
   <div class="row"><span>체력</span><span id="hpTxt">100</span></div>
@@ -2511,6 +2513,10 @@ function damageEnemy(e, dmg, dir, power) {
     burst(c, dir.clone().negate(), 6, 5, 0.8, 1, 0.3, 0.6); return;
   }
   e.hp -= dmg; e.flash = 0.07; e.hitId = (e.hitId || 0) + 1; e.heat = Math.min(1.4, e.heat + 0.35 + power * 0.06);
+  // game feel: squash the body at the moment of impact (held through the hit-stop), then spring back with a stretch
+  e.sq = Math.max(e.sq || 0, Math.min(0.3, (e.big ? 0.08 : 0.12) + power * 0.018)); e.sqV = 0;
+  camKick.addScaledVector(dir, 0.05 + power * 0.014); if (camKick.length() > 0.42) camKick.setLength(0.42);
+  if (power >= 8) impactFlash();
   e.kv.addScaledVector(dir, power * (e.big ? 0.45 : 1));
   if (!e.big || power >= 9) {
     if (e.state === 'windup') { e.state = 'walk'; e.cd = 0.8; e.ring.visible = false; if (e.line) e.line.visible = false; }
@@ -3060,6 +3066,11 @@ function updateEnemies(dt) {
     }
     const AR = 26, al = Math.hypot(e.pos.x, e.pos.z); if (al > AR) { e.pos.x *= AR / al; e.pos.z *= AR / al; }
     e.root.position.set(e.pos.x, e.y || 0, e.pos.z); e.root.rotation.y = e.facing;
+    if (e.sq || e.sqV) { // underdamped spring: squash → stretch overshoot → rest
+      e.sqV += (-300 * e.sq - 15 * e.sqV) * dt; e.sq += e.sqV * dt;
+      if (Math.abs(e.sq) < 0.002 && Math.abs(e.sqV) < 0.05) { e.sq = 0; e.sqV = 0; }
+      const q = clamp(e.sq, -0.2, 0.32); e.root.scale.set(1 + q * 0.55, 1 - q, 1 + q * 0.55);
+    }
     if (dt > 1e-4) { e.mv.subVectors(e.pos, e.prev).divideScalar(dt); e.mv.y = 0; }
     e.prev.copy(e.pos);
     animAny(e);
@@ -3755,6 +3766,11 @@ function animatePlayer(dt) {
   }
 }
 const camOff = new V3(0, 13.5, 10.5), camTarget = new V3();
+const camKick = new V3(); let impactT = 0;
+function impactFlash() { // a one-frame white pop on heavy blows (respects the shake option / reduced motion)
+  if (!OPT.shake || reduced || time - impactT < 0.12) return; impactT = time;
+  const el = $('impact'); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 45);
+}
 let camHold = null; // test hook: fixed close-up camera {pos:[x,y,z], look:[x,y,z]}
 function updateCamera(dt) {
   if (camHold) { camera.position.fromArray(camHold.pos); camera.lookAt(...camHold.look); sun.position.set(camHold.look[0] - 6, 14, camHold.look[2] + 5); sun.target.position.fromArray(camHold.look); return; }
@@ -3769,6 +3785,9 @@ function updateCamera(dt) {
   const s = OPT.shake ? shake * shake * 0.6 * motionScale : 0;
   camera.position.x += (Math.random() - 0.5) * s; camera.position.y += (Math.random() - 0.5) * s; camera.position.z += (Math.random() - 0.5) * s;
   camera.lookAt(camTarget.x, 0.8, camTarget.z);
+  // directional kick: the view is shoved along the blow, then settles (translation only, no rotation)
+  if (OPT.shake) camera.position.addScaledVector(camKick, -motionScale);
+  camKick.multiplyScalar(Math.exp(-13 * dt));
   sun.position.set(P.pos.x - 6, 14, P.pos.z + 5); sun.target.position.copy(P.pos);
   dimLevel = lerp(dimLevel, dimTarget, 1 - Math.exp(-(dimTarget > dimLevel ? 30 : 5) * dt));
   $('dim').style.opacity = dimLevel.toFixed(3);

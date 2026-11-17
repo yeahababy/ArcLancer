@@ -189,43 +189,25 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
   .thumbs{grid-template-columns:repeat(6,1fr)}
   .thumb span{font-size:10px}
 }
-/* expedition map: rows of nodes joined by dashed paths, read top to bottom toward the bosses */
-#mapview{position:fixed;inset:0;z-index:15;display:grid;grid-template-rows:auto 1fr auto;background:radial-gradient(120% 90% at 50% 40%,rgba(20,23,31,.94),rgba(8,9,13,.98));padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(14px + env(safe-area-inset-bottom,0px))}
-.map-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;width:min(760px,100%);margin:0 auto}
-.map-top h2{margin:4px 0 0;font-family:var(--f-display);font-weight:800;font-size:clamp(34px,6vw,52px);line-height:.9;color:var(--ink)}
-.map-stats{display:flex;gap:20px;font-family:var(--f-mono);font-size:11px;letter-spacing:.12em;color:var(--dim);text-transform:uppercase}
-.map-stats div{display:grid;gap:2px;text-align:right}
-.map-stats b{font-family:var(--f-display);font-size:26px;line-height:1;color:var(--ink);letter-spacing:0;font-variant-numeric:tabular-nums}
-.map-wrap{overflow-y:auto;overflow-x:hidden;margin:12px 0;scrollbar-width:thin}
-.map-board{position:relative;width:min(640px,100%);margin:0 auto}
-#mapLines{position:absolute;inset:0;overflow:visible;pointer-events:none}
-#mapLines path{fill:none;stroke:rgba(236,230,218,.22);stroke-width:2;stroke-dasharray:3 6;stroke-linecap:round}
-#mapLines path.taken{stroke:var(--ember);stroke-dasharray:none;opacity:.85}
-#mapLines path.open{stroke:rgba(255,122,42,.55)}
-.mnode{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:#11141b;color:#8b909b;padding:0;cursor:default;transition:transform .15s,border-color .15s,color .15s}
-.mnode svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.mnode .q{font-family:var(--f-display);font-weight:800;font-size:24px;line-height:1}
-.mnode.elite{color:#d98a6a}
-.mnode.boss{width:64px;height:64px;margin:-32px 0 0 -32px;color:#e8b4a8;border-color:#5a2a26}
-.mnode.boss svg{width:34px;height:34px}
-.mnode.locked{opacity:.38}
-.mnode.done{background:#1c1f27;color:#5d6270;opacity:.8}
-.mnode.cur{border-color:var(--ember);color:var(--ink);box-shadow:0 0 0 4px rgba(255,122,42,.18)}
-.mnode.avail{cursor:pointer;border-color:var(--ember);color:var(--ink);background:#1a140f;animation:avail 1.1s ease-in-out infinite alternate}
-.mnode.avail:hover,.mnode.avail:focus-visible{transform:scale(1.12);outline:none;box-shadow:0 0 0 3px var(--cyan)}
-@keyframes avail{from{box-shadow:0 0 0 0 rgba(255,122,42,.0)}to{box-shadow:0 0 18px 2px rgba(255,122,42,.45)}}
-.mlabel{position:absolute;transform:translate(-50%,0);margin-top:38px;font-family:var(--f-body);font-size:12px;color:#e8b4a8;white-space:nowrap;pointer-events:none}
-.map-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;width:min(760px,100%);margin:0 auto}
-.legend{display:flex;gap:14px;flex-wrap:wrap;margin:0;padding:0;list-style:none;font-size:12px;color:var(--dim)}
-.legend li{display:flex;align-items:center;gap:6px}
-.legend svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.legend .q{font-family:var(--f-display);font-weight:800;font-size:16px;width:16px;text-align:center}
-#mapQuit{padding:8px 14px;font-size:13px}
+/* dungeon minimap: rooms on their grid, current room lit; the boss room red once found */
+#minimap{right:calc(16px + env(safe-area-inset-right,0px));top:calc(132px + env(safe-area-inset-top,0px));display:grid;justify-items:end;gap:6px;text-transform:none}
+.mm-grid{position:relative;padding:8px;box-sizing:content-box;background:rgba(9,10,14,.55);border:1px solid var(--line)}
+.mm-grid i,.mm-grid s{position:absolute;margin:8px 0 0 8px}
+.mm-grid s{background:rgba(236,230,218,.25)}
+.mm-grid i{width:22px;height:15px;box-sizing:border-box;border:1px solid rgba(236,230,218,.22);background:rgba(255,255,255,.03)}
+.mm-grid i.v{background:#2a2e38;border-color:rgba(236,230,218,.4)}
+.mm-grid i.mini:not(.c)::after{content:'';position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;background:var(--ember);transform:rotate(45deg)}
+.mm-grid i.boss{border-color:#a8322a;background:rgba(160,40,30,.28)}
+.mm-grid i.boss::after{content:'';position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:#e2482a}
+.mm-grid i.cur{border-color:var(--ember);background:rgba(255,122,42,.35);box-shadow:0 0 10px rgba(255,122,42,.45)}
+.mm-cap{font-family:var(--f-mono);font-size:10px;letter-spacing:.12em;color:var(--dim)}
+#bossbar.mini .bar s{display:none}
+#bossbar.mini .bb-phase{color:#e8b4a8}
+#fade{position:fixed;inset:0;z-index:13;background:#000;opacity:0;pointer-events:none;transition:opacity .2s}
+#fade.on{opacity:1}
+@media (max-width:560px){#minimap{top:calc(124px + env(safe-area-inset-top,0px))}.mm-grid{transform:scale(.8);transform-origin:top right}}
 #mapToast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:16;background:#14171f;border:1px solid var(--line);border-left:2px solid var(--ember);padding:10px 16px;font-size:14px;color:var(--ink);pointer-events:none;opacity:0;transition:opacity .25s}
 #mapToast.on{opacity:1}
-body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:none!important}
-@media (prefers-reduced-motion:reduce){.mnode.avail{animation:none;box-shadow:0 0 12px 1px rgba(255,122,42,.4)}}
-
 /* pause menu */
 #pauseBtn{position:fixed;pointer-events:auto;top:calc(100px + env(safe-area-inset-top,0px));right:calc(16px + env(safe-area-inset-right,0px));background:none;border:1px solid var(--line);color:var(--dim);font-family:var(--f-mono);font-size:10px;letter-spacing:.1em;padding:4px 8px;cursor:pointer}
 #pauseBtn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
@@ -290,21 +272,8 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
     </div>
   </div>
 </div>
-<div id="mapview" hidden role="region" aria-label="원정 지도">
-  <div class="map-top">
-    <div><div class="eyebrow" id="mapEyebrow">원정 · 갈림길</div><h2 id="mapTitle">길을 고르세요</h2></div>
-    <div class="map-stats">
-      <div>체력<b id="mapHp">100</b></div>
-      <div>층<b id="mapFloor">0</b></div>
-      <div>점수<b id="mapScore">0</b></div>
-    </div>
-  </div>
-  <div class="map-wrap" id="mapWrap"><div class="map-board" id="mapBoard"><svg id="mapLines" aria-hidden="true"></svg></div></div>
-  <div class="map-foot">
-    <ul class="legend" id="mapLegend"></ul>
-    <button type="button" class="pitem" id="mapQuit" data-label="원정 포기">원정 포기</button>
-  </div>
-</div>
+<div id="minimap" class="hud" hidden aria-label="던전 지도"><div class="mm-grid"></div><span class="mm-cap"></span></div>
+<div id="fade"></div>
 <div id="mapToast" role="status"></div>
 <div id="combo"><b id="comboN">0</b><span>HIT</span></div>
 <div id="bossbar" class="hud" hidden>
@@ -337,9 +306,9 @@ body.onmap .hud,body.onmap #banner,body.onmap #combo,body.onmap #touch{display:n
 
 <div id="overlay">
   <div class="panel">
-    <div class="eyebrow" id="ovEyebrow">원정 · 갈림길 보스 레이드</div>
+    <div class="eyebrow" id="ovEyebrow">던전 · 보스 레이드</div>
     <h1 id="ovTitle">ARC<br><em>LANCER</em></h1>
-    <p id="ovText">갈림길 지도에서 길을 골라 내려가고, 맨 아래의 보스를 쓰러뜨리세요. 보스는 세 번의 페이즈로 싸웁니다. 쓰러지면 원정은 새 지도의 첫 층부터 다시 시작됩니다.</p>
+    <p id="ovText">문으로 이어진 던전의 방마다 중간 보스가 지키고 있습니다. 모두 쓰러뜨리면 가장 깊은 방의 봉인이 풀리고, 세 페이즈로 싸우는 보스가 기다립니다. 쓰러지면 새로 만들어진 던전에서 다시 시작합니다.</p>
     <dl class="ctl" id="ovCtl">
       <dt><kbd>좌클릭</kbd></dt><dd>가로 휩쓸기 3연격 · 바닥에 원호 흉터가 남음</dd>
       <dt><kbd>우클릭</kbd> 길게</dt><dd>플레어를 모았다가 일직선으로 길게 관통</dd>
@@ -2544,8 +2513,17 @@ function killEnemy(e, dir) {
   scorchFX(e.pos.clone().addScaledVector(dir, -0.5), e.pos.clone().addScaledVector(dir, 1.6), 0.8, 2.5);
   Snd.shatter();
   shake = Math.min(1.1, shake + 0.2);
-  score += e.type === 'boss' ? 2500 : e.type === 'lancer' ? 250 : e.big ? 400 : 150;
+  score += e.type === 'boss' ? 2500 : e.type === 'mini' ? 800 : e.type === 'lancer' ? 250 : e.big ? 400 : 150;
+  if (e.type === 'mini') {
+    // a mid-boss falls: its guards fall with it, and the room clears once the bodies are gone
+    hitstop = Math.max(hitstop, 0.18); slowmo = 0.6; Snd.boom();
+    flareFX(c, 2.2, 0.6, 0.05, new THREE.Color(5, 1.2, 0.5));
+    burst(c, null, 110, 12, 0.6, 3, 1.0);
+    spawnQueue = [];
+    for (const o of enemies) if (o !== e && !o.dead) killEnemy(o, new V3().subVectors(o.pos, e.pos).setY(0).normalize());
+  }
   if (e.type === 'boss') {
+    if (RUN && RUN.room) RUN.room.cleared = true;
     hitstop = Math.max(hitstop, 0.3); Snd.boom();
     flareFX(c, 3.2, 0.9, 0.05, new THREE.Color(5, 1.2, 0.5));
     burst(c, null, 160, 14, 0.6, 4, 1.2);
@@ -2909,7 +2887,8 @@ function updatePlayer(dt) {
   }
   P.kv.multiplyScalar(Math.exp(-8 * dt));
   P.pos.addScaledVector(P.vel, dt).addScaledVector(P.kv, dt);
-  const R = 30, l = Math.hypot(P.pos.x, P.pos.z); if (l > R) { P.pos.x *= R / l; P.pos.z *= R / l; }
+  const out = confine(P.pos, 0.45, running && !hub);
+  if (out && P.state !== 'dead') goThrough(out);
 
   if (P.dur > 0 && P.t >= P.dur && P.state === st && st !== 'dead') setState('idle');
   if (buffer && canAct(buffer.a)) doAction(buffer.a);
@@ -3064,7 +3043,7 @@ function updateEnemies(dt) {
       }
       if (P.state !== 'dead' && dist < e.radius + 0.45 && dist > 0.001) { const push = e.radius + 0.45 - dist; e.pos.addScaledVector(d, -push / dist); }
     }
-    const AR = 26, al = Math.hypot(e.pos.x, e.pos.z); if (al > AR) { e.pos.x *= AR / al; e.pos.z *= AR / al; }
+    if (!e.air) confine(e.pos, e.radius, false);
     e.root.position.set(e.pos.x, e.y || 0, e.pos.z); e.root.rotation.y = e.facing;
     if (e.sq || e.sqV) { // underdamped spring: squash → stretch overshoot → rest
       e.sqV += (-300 * e.sq - 15 * e.sqV) * dt; e.sq += e.sqV * dt;
@@ -3104,6 +3083,7 @@ function disposeEnemy(e) {
 }
 function animAny(e) { (e.kind === 'lancer' ? animLancer : animEnemy)(e); }
 function spawnEnemy(type, x, z) {
+  const p = new V3(x, 0, z); confine(p, 1.0, false); x = p.x; z = p.z;
   if (type === 'boss') return bossIntro(x, z);
   return type === 'lancer' ? makeLancer(false, x, z) : makeEnemy(type, x, z);
 }
@@ -3111,16 +3091,17 @@ function spawnEnemy(type, x, z) {
 /* rival spear knights: same rig as the player, red visor; boss adds cape + plume */
 const RED = new V3(2.6, 0.3, 0.12), RHOT = new V3(3.6, 1.4, 1.0), RFR = new V3(1.4, 0.15, 0.5);
 const lineGeo = new THREE.PlaneGeometry(0.55, 1); lineGeo.translate(0, 0.5, 0); lineGeo.rotateX(Math.PI / 2);
-function makeLancer(boss, x, z) {
-  const s = boss ? 1.22 : 1.05;
-  const armor = new THREE.MeshStandardMaterial({ color: boss ? 0x2c2527 : 0x373b43, emissive: new THREE.Color(0, 0, 0), roughness: 0.34, metalness: 0.8, envMapIntensity: 0.65 });
+// mini: a MINIS entry (with hp already scaled) — a mid-boss in a great helm that fights with its own kit
+function makeLancer(boss, x, z, mini) {
+  const head = boss || !!mini, s = boss ? 1.22 : mini ? 1.15 : 1.05;
+  const armor = new THREE.MeshStandardMaterial({ color: boss ? 0x2c2527 : mini ? mini.armor : 0x373b43, emissive: new THREE.Color(0, 0, 0), roughness: 0.34, metalness: 0.8, envMapIntensity: 0.65 });
   const under = new THREE.MeshStandardMaterial({ color: 0x131214, emissive: new THREE.Color(0, 0, 0), roughness: 0.6, metalness: 0.5, envMapIntensity: 0.4 });
   const tipMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.35, 0.15), toneMapped: false });
   // rival lancers wear the full knight harness (the design the hero used to wear), recolored crimson
-  const trim = new THREE.MeshStandardMaterial({ color: boss ? 0xa8843e : 0x8a7650, emissive: new THREE.Color(0, 0, 0), roughness: 0.35, metalness: 0.9, envMapIntensity: 0.8 });
-  const cloth = boss ? matClothB : matClothL;
+  const trim = new THREE.MeshStandardMaterial({ color: head ? 0xa8843e : 0x8a7650, emissive: new THREE.Color(0, 0, 0), roughness: 0.35, metalness: 0.9, envMapIntensity: 0.8 });
+  const cloth = head ? matClothB : matClothL;
   const rig = new Rig(under, s);
-  dressKnight(rig, { armor, under, trim, cloth }, boss ? { helm: 'great', plume: cloth, cape: cloth, tabard: 'panel', bulk: 1.05 } : { crest: true, tabard: 'panel' });
+  dressKnight(rig, { armor, under, trim, cloth }, boss ? { helm: 'great', plume: cloth, cape: cloth, tabard: 'panel', bulk: 1.05 } : mini ? { helm: 'great', plume: cloth, tabard: 'panel' } : { crest: true, tabard: 'panel' });
   addSpear(rig, tipMat);
   const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.35, 0.1), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const ring = new THREE.Mesh(ringGeo, ringMat); ring.position.y = 0.03; ring.visible = false; rig.root.add(ring);
@@ -3128,20 +3109,20 @@ function makeLancer(boss, x, z) {
   const line = new THREE.Mesh(lineGeo, lineMat); line.position.y = 0.03; line.visible = false; rig.root.add(line);
   rig.root.position.set(x, -2.4, z); scene.add(rig.root);
   const e = {
-    kind: 'lancer', boss, rig, root: rig.root, mats: [armor, under, trim], extra: [tipMat, lineMat],
+    kind: 'lancer', boss: head, rig, root: rig.root, mats: [armor, under, trim], extra: [tipMat, lineMat],
     ring, ringMat, line, lineMat, tipMat,
-    type: boss ? 'boss' : 'lancer', big: boss, scale: s,
-    hp: boss ? BOSS_HP : 75, maxHp: boss ? BOSS_HP : 75, phaseN: 1, invuln: 0, rainCd: 0, leapCd: 2.5, combo: 1, y: 0, pos: new V3(x, 0, z), prev: new V3(x, 0, z), mv: new V3(), kv: new V3(), facing: 0, state: 'rise', t: 0, cd: rand(1.2, 2),
+    type: boss ? 'boss' : mini ? 'mini' : 'lancer', big: head, scale: s, name: boss ? BOSSES[0].name : mini ? mini.name : '', kit: mini ? mini.kit : null,
+    hp: boss ? BOSS_HP : mini ? mini.hp : 75, maxHp: boss ? BOSS_HP : mini ? mini.hp : 75, phaseN: 1, invuln: 0, rainCd: mini ? 3 : 0, leapCd: 2.5, combo: 1, y: 0, pos: new V3(x, 0, z), prev: new V3(x, 0, z), mv: new V3(), kv: new V3(), facing: 0, state: 'rise', t: 0, cd: rand(1.2, 2),
     flash: 0, heat: 0, stagger: 0, hitId: 0, landT: 0, phase: Math.random() * 6, moving: 0, strafe: Math.random() < 0.5 ? -1 : 1,
-    speed: boss ? 2.4 : 2.7, radius: boss ? 0.6 : 0.5, dmg: boss ? 22 : 14, windDur: 0.6, reach: boss ? 6.5 : 5.5,
+    speed: boss ? 2.4 : mini ? mini.speed : 2.7, radius: boss ? 0.6 : mini ? 0.55 : 0.5, dmg: boss ? 22 : mini ? 16 : 14, windDur: 0.6, reach: boss ? 6.5 : mini ? 6.0 : 5.5,
     attack: 'thrust'
   };
   temperament(e);
   e.facing = Math.atan2(P.pos.x - x, P.pos.z - z);
   enemies.push(e);
   Snd.rise();
-  burst(new V3(x, 0.1, z), null, boss ? 60 : 30, 6, 0.6, 3, 0.8, 0.9);
-  smokeFX(new V3(x, 0.2, z), boss ? 8 : 4, 0.6, 1.6);
+  burst(new V3(x, 0.1, z), null, head ? 60 : 30, 6, 0.6, 3, 0.8, 0.9);
+  smokeFX(new V3(x, 0.2, z), head ? 8 : 4, 0.6, 1.6);
   return e;
 }
 
@@ -3284,23 +3265,30 @@ const BOSS_HP = 1400;
 const PHASE_AT = [0, 0.66, 0.33];
 const PHASE_TXT = [, '찌르기 돌진과 회전 베기', '삼연 돌진 · 도약 내려찍기', '분노 · 창의 비가 쏟아집니다'];
 let raid = { clear: false, clearT: 0, time: 0, spawnT: 0, spawned: false, chip: 1 };
+// what each phase of the raid boss may use; a mid-boss carries one fixed kit of its own (MINIS)
+// thrust/sweep = weights, combo = chance of a triple lunge, leap/rain = cooldowns, rainN = spears per rain
+const BOSS_KIT = [, { thrust: 1, sweep: 1 }, { thrust: 1, sweep: 1, combo: 0.55, leap: 6.5 }, { thrust: 1, sweep: 1, combo: 0.55, leap: 4.5, rain: 8 }];
 function bossPick(e, dist) {
-  const n = e.phaseN; e.combo = 1; e.feint = false;
+  const n = e.phaseN, K = e.kit || BOSS_KIT[n]; e.combo = 1; e.feint = false;
   let atk;
-  if (n >= 3 && e.rainCd <= 0 && Math.random() < 0.45) atk = 'rain';
-  else if (n >= 2 && e.leapCd <= 0 && Math.random() < (dist > 4.5 ? 0.75 : 0.2)) atk = 'leap';
+  if (K.rain && e.rainCd <= 0 && Math.random() < 0.45) atk = 'rain';
+  else if (K.leap && e.leapCd <= 0 && Math.random() < (dist > 4.5 ? 0.75 : 0.2)) atk = 'leap';
   else if (dist > e.reach + 0.5) return; // out of spear reach: keep closing in
-  else if (dist < 3.0 && Math.random() < 0.5) atk = 'sweep';
-  else atk = 'thrust';
+  else {
+    const sw = K.sweep && dist < 3.0 ? K.sweep / (K.sweep + (K.thrust || 0)) : 0;
+    if (Math.random() < sw) atk = 'sweep';
+    else if (dist >= 3.0 && Math.random() > (K.thrust ?? 1)) return; // a sweeper would rather close in
+    else atk = 'thrust';
+  }
   e.attack = atk; e.t = 0; attackers++;
-  if (atk === 'rain') { e.state = 'cast'; e.cast = false; e.rainCd = 8; Snd.servo(0, 0.4, 1.4); Snd.crackle(0, 0.5, 0.05); return; }
+  if (atk === 'rain') { e.state = 'cast'; e.cast = false; e.rainCd = K.rain; Snd.servo(0, 0.4, 1.4); Snd.crackle(0, 0.5, 0.05); return; }
   if (atk === 'leap') {
-    e.state = 'leap'; e.leapCd = n >= 3 ? 4.5 : 6.5; e.leapTo = P.pos.clone(); e.dropping = false;
+    e.state = 'leap'; e.leapCd = K.leap; e.leapTo = P.pos.clone(); e.dropping = false;
     telegraph({ getPos: () => e.leapTo, r: LEAP_R, dur: LEAP.up + LEAP.air + LEAP.drop });
     Snd.servo(0, 0.35, 1.5); return;
   }
   e.state = 'windup';
-  if (atk === 'thrust' && n >= 2 && Math.random() < 0.55) e.combo = 3;
+  if (atk === 'thrust' && K.combo && Math.random() < K.combo) e.combo = 3;
   e.windDur = (atk === 'sweep' ? 0.6 : 0.55) * (n >= 3 ? 0.8 : 1) * rand(0.9, 1.1);
   if (atk === 'sweep') e.ring.visible = true; else e.line.visible = true;
   Snd.servo(0, 0.55, 0.8); Snd.crackle(0, 0.2, 0.03);
@@ -3341,9 +3329,10 @@ function slam(c, r, dmg) {
 // spear rain: marked circles land on and around the player one after another
 function spearRain(e) {
   Snd.boom(); flareFX(e.pos.clone().setY(2.2), 1.6, 0.5, 0.05, new THREE.Color(5, 0.8, 0.4));
-  for (let i = 0; i < 8; i++) {
+  const N = (e.kit && e.kit.rainN) || 8;
+  for (let i = 0; i < N; i++) {
     telegraph({
-      pos: () => i === 0 ? P.pos.clone() : P.pos.clone().add(fwd(rand(0, Math.PI * 2)).multiplyScalar(rand(1.6, 5.2))),
+      pos: () => { const p = i === 0 ? P.pos.clone() : P.pos.clone().add(fwd(rand(0, Math.PI * 2)).multiplyScalar(rand(1.6, 5.2))); confine(p, 0.6, false); return p; },
       r: 1.35, dur: 0.95, delay: i * 0.16,
       onFire: c => {
         beamFX(c);
@@ -3409,135 +3398,166 @@ function startPhase(e, n) {
   const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   const bb = $('bossbar'); bb.classList.remove('flash'); void bb.offsetWidth; bb.classList.add('flash');
 }
-// one battle at a time: a map fight / elite clears when every knight is down, the boss node runs the raid
+// one room at a time: a mid-boss room clears when every knight is down; the boss room ends the run on the boss's death
 function updateRaid(dt) {
   for (let i = spawnQueue.length - 1; i >= 0; i--) { const q = spawnQueue[i]; q.t -= dt; if (q.t <= 0) { spawnEnemy(q.type, q.x, q.z); spawnQueue.splice(i, 1); } }
+  if (!running || hub || !RUN || !RUN.room) return;
+  raid.time += dt;
   if (raid.clear) {
-    raid.clearT += dt;
-    if (raid.clearT > (raid.mode === 'boss' ? 2.2 : 1.6) && running) { running = false; raid.mode === 'boss' ? showVictory() : battleWon(); }
+    if (raid.clearT < 50) {
+      raid.clearT += dt;
+      if (raid.mode === 'boss' && raid.clearT > 2.2) { raid.clearT = 99; running = false; showVictory(); }
+    }
     return;
   }
-  if (!running || hub) return;
-  raid.time += dt;
-  if (!raid.spawned) {
-    raid.spawnT -= dt;
-    if (raid.spawnT <= 0) { raid.spawned = true; raid.mode === 'boss' ? spawnEnemy('boss', 0, 7) : queueFight(raid.mode, raid.depth); }
-  } else if (raid.mode !== 'boss' && enemies.length === 0 && spawnQueue.length === 0 && P.state !== 'dead') {
-    raid.clear = true; raid.clearT = 0;
-    $('bannerT').textContent = '전투 승리'; $('bannerS').textContent = `체력 +${FIGHT_HEAL}`;
-    const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
-    Snd.ready();
-  }
+  if (!raid.spawned) { raid.spawnT -= dt; if (raid.spawnT <= 0) { raid.spawned = true; spawnRoom(); } return; }
+  if (raid.mode === 'mini' && !introBusy && enemies.length === 0 && spawnQueue.length === 0 && P.state !== 'dead') roomCleared();
 }
 
-/* ---------------- expedition: branching map ----------------
-   Read top to bottom. Each row is a floor; paths only go to the row below (straight or one column over)
-   and never cross. The last row holds the boss nodes — which boss you face depends on the path taken.
-   Dying ends the run: the next one starts on a freshly drawn map. */
-const MAP_ROWS = 7, MAP_COLS = 6, MAP_PATHS = 5, ROW_H = 92, FIGHT_HEAL = 10;
+/* ---------------- dungeon: rooms on a grid ----------------
+   A run is one dungeon, grown like a room generator: rooms of different sizes branch out from the entrance and are
+   joined by doors. Every room but the entrance holds a mid-boss with a few guards; the deepest dead end holds the raid
+   boss, sealed until every mid-boss is down. Doors lock while a fight is on. Dying ends the run — the next one is a new
+   dungeon. One room is built at a time; walking through an open door loads the room behind it. */
+const DUN_ROOMS = 6, FIGHT_HEAL = 10, DOOR_W = 3.2, WALL_H = 0.75, WALL_T = 0.6;
 const BOSSES = [{ id: 'blacklance', name: '흑창 기사단장' }]; // more bosses plug in here
-const NODE = {
-  fight: { name: '전투', icon: '<svg viewBox="0 0 24 24"><path d="M5 19 19 5M14.5 5H19v4.5M19 19 5 5M9.5 5H5v4.5M3.5 15.5l5 5M15.5 20.5l5-5"/></svg>' },
-  elite: { name: '정예', icon: '<svg viewBox="0 0 24 24"><path d="M4 5l3.5 5h9L20 5M7 10v5.5a5 5 0 0 0 10 0V10M9.5 14.5h5M12 10v8"/></svg>' },
-  event: { name: '미지', icon: '<span class="q">?</span>' },
-  boss: { name: '보스', icon: '<svg viewBox="0 0 24 24"><path d="M5 9 7 3.5l3 3 2-4 2 4 3-3L19 9zM6 11h12v4.5a6 4.5 0 0 1-12 0zM10 20.5v-2M14 20.5v-2"/><circle cx="9.5" cy="14" r="1.2"/><circle cx="14.5" cy="14" r="1.2"/></svg>' }
-};
-let RUN = null;
-function genMap() {
-  const nodes = {}, key = (r, c) => r + '_' + c;
-  const get = (r, c) => nodes[key(r, c)] || (nodes[key(r, c)] = { id: key(r, c), r, c, next: new Set(), type: null, jx: rand(-0.18, 0.18), jy: rand(-10, 10) });
-  for (let p = 0; p < MAP_PATHS; p++) {
-    // the first two paths start at opposite sides so the map always spreads out
-    let c = p === 0 ? 0 + Math.floor(rand(0, 2)) : p === 1 ? MAP_COLS - 1 - Math.floor(rand(0, 2)) : Math.floor(rand(0, MAP_COLS));
-    get(0, c);
-    for (let r = 0; r < MAP_ROWS - 1; r++) {
-      const cand = [c - 1, c, c + 1].filter(x => x >= 0 && x < MAP_COLS);
-      let nc = cand[Math.floor(Math.random() * cand.length)];
-      // no crossing: a diagonal is refused if the mirror diagonal already exists
-      if (nc !== c && nodes[key(r, nc)] && nodes[key(r, nc)].next.has(key(r + 1, c))) nc = c;
-      get(r, c).next.add(key(r + 1, nc)); get(r + 1, nc);
-      c = nc;
+const DIRS = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }, OPP = { N: 'S', S: 'N', E: 'W', W: 'E' };
+// mid-bosses: spear knights in a great helm, each with one signature kit (see bossPick)
+const MINIS = [
+  { id: 'charger', name: '붉은 돌격대장', desc: '삼연 돌진', hp: 380, speed: 2.9, armor: 0x4a2224, kit: { thrust: 1, combo: 0.7 } },
+  { id: 'leaper', name: '도약 처형인', desc: '도약 내려찍기', hp: 420, speed: 2.5, armor: 0x2a2f3a, kit: { thrust: 1, sweep: 1, leap: 4.5 } },
+  { id: 'priest', name: '창비의 사제', desc: '창의 비', hp: 340, speed: 2.3, armor: 0x2f2638, kit: { thrust: 1, sweep: 1, rain: 6, rainN: 5 } },
+  { id: 'dancer', name: '회전 검무사', desc: '회전 베기', hp: 360, speed: 3.1, armor: 0x2c3a33, kit: { sweep: 1, thrust: 0.35, combo: 0.3 } }
+];
+const shuffled = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function genDungeon() {
+  const K = (x, y) => x + ',' + y;
+  for (let tries = 0; tries < 200; tries++) {
+    const rooms = {}, list = [];
+    const add = (x, y, p, dir) => {
+      const r = { key: K(x, y), x, y, doors: {}, depth: p ? p.depth + 1 : 0, type: 'mini', cleared: false, visited: false, seen: false };
+      rooms[r.key] = r; list.push(r);
+      if (p) { p.doors[dir] = r.key; r.doors[OPP[dir]] = p.key; }
+    };
+    add(0, 0, null);
+    for (let guard = 0; list.length < DUN_ROOMS && guard < 400; guard++) {
+      const p = list[Math.floor(Math.random() * list.length)];
+      const dir = 'NSEW'[Math.floor(Math.random() * 4)], nx = p.x + DIRS[dir][0], ny = p.y + DIRS[dir][1];
+      if (rooms[K(nx, ny)] || Object.keys(p.doors).length >= 3) continue;
+      // stay branchy: a new room may only touch the room it grows from
+      if (Object.values(DIRS).filter(([a, b]) => rooms[K(nx + a, ny + b)]).length > 1) continue;
+      add(nx, ny, p, dir);
     }
+    if (list.length < DUN_ROOMS) continue;
+    const ends = list.filter(r => r.depth > 0 && Object.keys(r.doors).length === 1).sort((a, b) => b.depth - a.depth);
+    if (!ends.length || ends[0].depth < 3) continue;
+    ends[0].type = 'boss';
+    Object.assign(list[0], { type: 'start', cleared: true });
+    // rooms differ in size; the boss arena is the largest
+    const pool = shuffled(MINIS); let i = 0;
+    for (const r of list) {
+      r.hw = r.type === 'boss' ? 15 : r.type === 'start' ? 9 : rand(10, 13.5);
+      r.hd = r.type === 'boss' ? 11.5 : r.type === 'start' ? 7 : rand(7.5, 10);
+      if (r.type === 'mini') r.mini = pool[i++ % pool.length];
+    }
+    return { rooms, list };
   }
-  // bosses: the last row's columns fan into up to three boss gates
-  const bossOf = c => Math.min(2, Math.floor(c / 2));
-  const bossNodes = {};
-  for (const n of Object.values(nodes)) if (n.r === MAP_ROWS - 1) {
-    const b = bossOf(n.c), id = 'B' + b;
-    bossNodes[id] = bossNodes[id] || { id, r: MAP_ROWS, c: b * 2 + 0.5, next: new Set(), type: 'boss', jx: 0, jy: 0, boss: BOSSES[b % BOSSES.length] };
-    n.next.add(id);
-  }
-  Object.assign(nodes, bossNodes);
-  // node types: first floor is always a fight; elites from floor 3; about a quarter are unknown (?) rooms
-  for (const n of Object.values(nodes)) {
-    if (n.type) continue;
-    if (n.r === 0) n.type = 'fight';
-    else { const x = Math.random(); n.type = n.r >= 2 && x < 0.2 ? 'elite' : x < 0.47 && n.r < MAP_ROWS - 1 ? 'event' : 'fight'; }
-  }
-  return nodes;
+  throw new Error('dungeon generation failed');
 }
+let RUN = null;
+const minisLeft = () => RUN.list.filter(r => r.type === 'mini' && !r.cleared).length;
+const miniTotal = () => RUN.list.filter(r => r.type === 'mini').length;
 function newRun() {
-  RUN = { map: genMap(), cur: null, path: [], hp: 100 };
-  score = 0; raid = { mode: 'none', clear: false, clearT: 0, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
+  const d = genDungeon();
+  RUN = { rooms: d.rooms, list: d.list, cur: null, room: null, boss: BOSSES[0] };
+  score = 0; P.hp = 100; P.ultCd = 0;
+  raid = { mode: 'none', clear: true, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
 }
-function availNodes() {
-  const m = RUN.map;
-  if (!RUN.cur) return Object.values(m).filter(n => n.r === 0);
-  return [...m[RUN.cur].next].map(id => m[id]);
+
+/* room geometry: floor outside the walls is blacked out; each door is a gap with bars (locked/sealed) or a glow (open) */
+const roomGroup = new THREE.Group(); scene.add(roomGroup);
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x252932, roughness: 0.72, metalness: 0.3, envMapIntensity: 0.4 });
+const capMat = new THREE.MeshStandardMaterial({ color: 0x4a4f5c, roughness: 0.45, metalness: 0.6, envMapIntensity: 0.5 });
+const voidMat = new THREE.MeshBasicMaterial({ color: 0x06070a });
+const lockMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.32, 0.1), transparent: true, opacity: 0.85, toneMapped: false });
+const sealMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.08, 0.12), transparent: true, opacity: 0.9, toneMapped: false });
+// an open doorway spills light into the room: bright at the threshold, fading inward
+const doorGlowTex = cnv(64, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+const openMat = new THREE.MeshBasicMaterial({ map: doorGlowTex, color: new THREE.Color(1.6, 0.6, 0.18), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+let doorMesh = {};
+function clearRoom() {
+  for (const c of [...roomGroup.children]) { roomGroup.remove(c); c.traverse(o => o.geometry && o.geometry.dispose()); }
+  doorMesh = {};
 }
-function nodeXY(n, W) { return { x: ((n.c + 0.5 + n.jx) / MAP_COLS) * W, y: 44 + n.r * ROW_H + (n.type === 'boss' ? 26 : 0) + n.jy }; }
-function renderMap() {
-  const board = $('mapBoard'), svg = $('mapLines'), W = board.clientWidth || 600, H = 44 + MAP_ROWS * ROW_H + 80;
-  board.style.height = H + 'px';
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H);
-  board.querySelectorAll('.mnode,.mlabel').forEach(x => x.remove());
-  const avail = new Set(availNodes().map(n => n.id)), visited = new Set(RUN.path);
-  let lines = '';
-  for (const n of Object.values(RUN.map)) for (const id of n.next) {
-    const a = nodeXY(n, W), b = nodeXY(RUN.map[id], W);
-    const taken = visited.has(n.id) && visited.has(id) && RUN.path.indexOf(id) === RUN.path.indexOf(n.id) + 1;
-    const open = n.id === RUN.cur && avail.has(id);
-    // stop the dash short of each circle
-    const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy), ra = 26, rb = RUN.map[id].type === 'boss' ? 36 : 26;
-    lines += `<path class="${taken ? 'taken' : open ? 'open' : ''}" d="M${(a.x + dx / L * ra).toFixed(1)} ${(a.y + dy / L * ra).toFixed(1)}L${(b.x - dx / L * rb).toFixed(1)} ${(b.y - dy / L * rb).toFixed(1)}"/>`;
+function buildRoom(r) {
+  clearRoom();
+  const { hw, hd } = r, BIG = 90;
+  const flat = (w, d, x, z, m, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m); o.position.set(x, y, z); roomGroup.add(o); return o; };
+  flat(BIG * 2 + hw * 2, BIG, 0, -hd - BIG / 2, voidMat, 0.012); flat(BIG * 2 + hw * 2, BIG, 0, hd + BIG / 2, voidMat, 0.012);
+  flat(BIG, hd * 2, -hw - BIG / 2, 0, voidMat, 0.012); flat(BIG, hd * 2, hw + BIG / 2, 0, voidMat, 0.012);
+  const box = (w, d, x, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, WALL_H, d), wallMat); m.position.set(x, WALL_H / 2, z); m.castShadow = m.receiveShadow = true; roomGroup.add(m);
+    const c = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.07, d + 0.04), capMat); c.position.set(x, WALL_H, z); roomGroup.add(c);
+  };
+  for (const s of ['N', 'S', 'E', 'W']) {
+    const horiz = s === 'N' || s === 'S', L = (horiz ? hw : hd) + WALL_T;
+    const off = horiz ? (s === 'N' ? -hd - WALL_T / 2 : hd + WALL_T / 2) : (s === 'W' ? -hw - WALL_T / 2 : hw + WALL_T / 2);
+    const parts = r.doors[s] ? [[-L, -DOOR_W / 2], [DOOR_W / 2, L]] : [[-L, L]];
+    for (const [a, b] of parts) horiz ? box(b - a, WALL_T, (a + b) / 2, off) : box(WALL_T, b - a, off, (a + b) / 2);
+    if (!r.doors[s]) continue;
+    const g = new THREE.Group(); g.position.set(horiz ? 0 : off, 0, horiz ? off : 0); g.rotation.y = horiz ? 0 : Math.PI / 2; roomGroup.add(g);
+    const bars = new THREE.Group(); g.add(bars);
+    for (let i = 0; i < 6; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.25, 0.07), lockMat); b.position.set(-DOOR_W / 2 + 0.27 + i * (DOOR_W - 0.54) / 5, 0.62, 0); bars.add(b); }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(DOOR_W, 0.08, 0.1), lockMat); top.position.y = 1.25; bars.add(top);
+    // local +z points into the room for N/W doors, -z for S/E; the glow's bright edge sits on the threshold
+    const inward = s === 'N' || s === 'W' ? 1 : -1;
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_W - 0.2, 3.2).rotateX(-Math.PI / 2), openMat);
+    glow.position.set(0, 0.03, inward * 1.4); glow.rotation.y = inward > 0 ? 0 : Math.PI; g.add(glow);
+    doorMesh[s] = { bars, glow };
   }
-  svg.innerHTML = lines;
-  for (const n of Object.values(RUN.map)) {
-    const { x, y } = nodeXY(n, W), t = NODE[n.type];
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = `mnode ${n.type}`; b.innerHTML = t.icon;
-    b.style.left = x + 'px'; b.style.top = y + 'px';
-    const label = n.type === 'boss' ? `보스 · ${n.boss.name}` : `${n.r + 1}층 · ${t.name}`;
-    b.setAttribute('aria-label', label); b.title = label;
-    if (avail.has(n.id)) { b.classList.add('avail'); b.addEventListener('click', () => enterNode(n)); }
-    else { b.disabled = true; b.classList.add(visited.has(n.id) ? 'done' : 'locked'); }
-    if (n.id === RUN.cur) b.classList.add('cur');
-    board.appendChild(b);
-    if (n.type === 'boss') { const l = document.createElement('div'); l.className = 'mlabel'; l.textContent = n.boss.name; l.style.left = x + 'px'; l.style.top = y + 'px'; board.appendChild(l); }
-  }
-  const floor = RUN.cur ? RUN.map[RUN.cur].r + 1 : 0;
-  $('mapHp').textContent = Math.ceil(RUN.hp); $('mapFloor').textContent = `${floor}/${MAP_ROWS + 1}`; $('mapScore').textContent = score.toLocaleString('ko-KR');
-  $('mapTitle').textContent = floor === 0 ? '길을 고르세요' : floor >= MAP_ROWS ? '보스가 기다립니다' : '다음 길을 고르세요';
-  // keep the choices in view
-  const first = board.querySelector('.mnode.avail');
-  if (first) { const wrap = $('mapWrap'); wrap.scrollTop = Math.max(0, parseFloat(first.style.top) - wrap.clientHeight * 0.4); }
 }
-function showMap(toast) {
-  running = false; paused = false;
-  $('overlay').hidden = true; $('pause').hidden = true; $('pauseBtn').hidden = true; $('bossbar').hidden = true;
-  clearArena();
-  $('mapview').hidden = false; document.body.classList.add('onmap');
-  renderMap();
-  if (toast) mapToast(toast);
-  const a = $('mapBoard').querySelector('.mnode.avail'); if (a) a.focus({ preventScroll: true });
+// 'open' once the room is clear; the boss door stays 'seal'ed while any mid-boss lives
+function doorState(s) {
+  const r = RUN.room, to = RUN.rooms[r.doors[s]];
+  if (!r.cleared) return 'lock';
+  return to.type === 'boss' && minisLeft() > 0 ? 'seal' : 'open';
+}
+function updateDoors() {
+  if (!RUN || !RUN.room) return;
+  for (const s in doorMesh) {
+    const st = doorState(s), m = doorMesh[s];
+    m.bars.visible = st !== 'open'; m.glow.visible = st === 'open';
+    m.bars.children.forEach(b => { b.material = st === 'seal' ? sealMat : lockMat; });
+    if (st === 'open') openMat.opacity = 0.42 + 0.18 * Math.sin(time * 4);
+  }
+}
+// keep a body inside the room's walls; the player may step out through an open door, which returns that side
+let sealHintT = 0;
+function confine(p, rad, isPlayer) {
+  const r = RUN && RUN.room;
+  if (!r) { const R = 30, l = Math.hypot(p.x, p.z); if (l > R) { p.x *= R / l; p.z *= R / l; } return null; }
+  let out = null;
+  for (const s of ['N', 'S', 'E', 'W']) {
+    const horiz = s === 'N' || s === 'S', sign = s === 'N' || s === 'W' ? -1 : 1, lim = (horiz ? r.hd : r.hw) - rad;
+    const along = horiz ? p.x : p.z, v = horiz ? p.z : p.x;
+    if (v * sign <= lim) continue;
+    const inGap = r.doors[s] && Math.abs(along) < DOOR_W / 2 - rad * 0.6;
+    if (isPlayer && inGap) {
+      const st = doorState(s);
+      if (st === 'open') { if (v * sign > lim + rad + 0.5) out = s; continue; }
+      if (st === 'seal' && time - sealHintT > 2.5) { sealHintT = time; toast(`봉인된 문 · 중간 보스 ${minisLeft()}명이 남아 있어요`); }
+    }
+    if (horiz) p.z = sign * lim; else p.x = sign * lim;
+  }
+  return out;
 }
 let toastT = 0;
-function mapToast(msg) { const t = $('mapToast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2200); }
-function enterNode(n) {
-  RUN.cur = n.id; RUN.path.push(n.id);
-  if (n.type === 'event') { renderMap(); mapToast('조용한 방입니다. 아직 아무 일도 일어나지 않았어요.'); Snd.ready(); return; }
-  $('mapview').hidden = true; document.body.classList.remove('onmap');
-  startBattle(n);
+function toast(msg) { const t = $('mapToast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2200); }
+let moving = false;
+function goThrough(s) {
+  if (moving) return; moving = true;
+  $('fade').classList.add('on');
+  setTimeout(() => { enterRoom(RUN.room.doors[s], OPP[s]); $('fade').classList.remove('on'); moving = false; }, 200);
 }
 function clearArena() {
   for (const e of enemies) disposeEnemy(e);
@@ -3546,45 +3566,69 @@ function clearArena() {
   stopCharge(); clearFX();
   hitCombo = 0; buffer = null; lastHud = ''; dimTarget = 0; $('combo').classList.remove('on');
 }
-function startBattle(n) {
-  clearArena();
-  P.pos.set(0, 0, n.type === 'boss' ? -4 : 0); P.kv.set(0, 0, 0); P.hp = RUN.hp; P.inv = 0; P.charge = 0; P.ultCd = 0; P.facing = 0; setState('idle');
-  Object.assign(raid, { mode: n.type, clear: false, clearT: 0, spawnT: n.type === 'boss' ? 0.9 : 0.5, spawned: false, chip: 1, depth: n.r, boss: n.boss });
-  wave = n.type === 'boss' ? 1 : n.r + 1;
-  $('stageL').textContent = n.type === 'boss' ? 'Phase' : 'Floor';
-  $('pauseBtn').hidden = false;
+function enterRoom(key, from) {
+  const r = RUN.rooms[key]; RUN.cur = key; RUN.room = r; r.visited = true;
+  for (const s in r.doors) RUN.rooms[r.doors[s]].seen = true;
+  clearArena(); buildRoom(r);
+  // arrive just inside the door we came through, facing into the room
+  if (from) { const [dx, dz] = DIRS[from]; P.pos.set(dx * (r.hw - 1.4), 0, dz * (r.hd - 1.4)); P.facing = Math.atan2(-dx, -dz); }
+  else { P.pos.set(0, 0, 0); P.facing = Math.PI; }
+  P.kv.set(0, 0, 0); P.vel.set(0, 0, 0); P.inv = 0; P.charge = 0; setState('idle'); camTarget.copy(P.pos);
+  const fight = !r.cleared;
+  Object.assign(raid, { mode: r.type, clear: !fight, clearT: 99, spawnT: r.type === 'boss' ? 1.0 : 0.7, spawned: !fight, chip: 1, barOf: null, depth: r.depth, boss: r.type === 'boss' ? RUN.boss : null });
+  wave = r.type === 'boss' ? 1 : `${miniTotal() - minisLeft()}/${miniTotal()}`;
+  $('stageL').textContent = r.type === 'boss' ? 'Phase' : '중간 보스';
+  $('overlay').hidden = true; $('pause').hidden = true; paused = false; $('pauseBtn').hidden = false;
   running = true; canvas.focus();
+  renderMinimap();
+  if (r.type === 'start' && !from) { $('bannerT').textContent = '던전 입구'; $('bannerS').textContent = `중간 보스 ${miniTotal()}명을 쓰러뜨리면 보스의 봉인이 풀립니다`; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 }
-// a map fight: a pack of knights scaled by floor depth; elites bring lancers and heavies
-function queueFight(kind, d) {
-  const elite = kind === 'elite';
-  const husks = elite ? 2 : 3 + d, brutes = elite ? 2 : d >= 3 ? 1 + (d >= 5 ? 1 : 0) : 0, lancers = elite ? 2 + (d >= 5 ? 1 : 0) : d >= 2 ? 1 : 0;
-  const list = [...Array(brutes).fill('brute'), ...Array(lancers).fill('lancer'), ...Array(husks).fill('husk')];
-  list.forEach((type, i) => {
-    const a = rand(0, Math.PI * 2), r = rand(7, 10);
-    spawnQueue.push({ t: 0.2 + i * 0.3, type, x: Math.sin(a) * r, z: Math.cos(a) * r });
-  });
-  $('bannerT').textContent = `${d + 1}층 · ${elite ? '정예' : '전투'}`;
-  const parts = [`대검 기사 ${husks}`];
-  if (brutes) parts.push(`중장형 ${brutes}`);
-  if (lancers) parts.push(`흑창 기사 ${lancers}`);
-  $('bannerS').textContent = parts.join(' · ');
+// the mid-boss takes the far side of the room from the door the player came in by; guards fan out around it
+function spawnRoom() {
+  const r = RUN.room, far = new V3(-P.pos.x, 0, -P.pos.z).multiplyScalar(0.6);
+  if (far.length() < 2) far.set(0, 0, -r.hd * 0.45);
+  if (r.type === 'boss') { spawnEnemy('boss', far.x, far.z); return; }
+  const m = r.mini;
+  makeLancer(false, far.x, far.z, { ...m, hp: Math.round(m.hp * (1 + 0.12 * r.depth)) });
+  const guards = ['husk', ...(r.depth >= 2 ? ['lancer'] : []), ...(r.depth >= 3 ? ['brute'] : []), 'husk'].slice(0, Math.min(3, 1 + Math.floor(r.depth / 1.5)));
+  guards.forEach((type, i) => { const a = rand(0, Math.PI * 2); spawnQueue.push({ t: 0.8 + i * 0.35, type, x: far.x + Math.sin(a) * 3.5, z: far.z + Math.cos(a) * 3.5 }); });
+  $('bannerT').textContent = m.name; $('bannerS').textContent = `중간 보스 · ${m.desc}`;
   const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   Snd.servo(0, 0.45, 1.5);
 }
-function battleWon() {
-  RUN.hp = Math.min(100, P.hp + FIGHT_HEAL);
-  showMap(`${RUN.map[RUN.cur].r + 1}층 돌파 · 체력 ${Math.ceil(RUN.hp)}`);
+function roomCleared() {
+  const r = RUN.room; r.cleared = true; raid.clear = true; raid.clearT = 0;
+  P.hp = Math.min(100, P.hp + FIGHT_HEAL);
+  const left = minisLeft();
+  wave = `${miniTotal() - left}/${miniTotal()}`;
+  $('bannerT').textContent = '방 정리';
+  $('bannerS').textContent = left ? `체력 +${FIGHT_HEAL} · 남은 중간 보스 ${left}` : `체력 +${FIGHT_HEAL} · 보스의 봉인이 풀렸습니다`;
+  const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  Snd.ready(); renderMinimap();
 }
-function startRun() { newRun(); showMap(); }
-$('mapQuit').addEventListener('click', e => {
-  const b = e.currentTarget;
-  if (b.classList.contains('armed')) { b.classList.remove('armed'); b.textContent = b.dataset.label; $('mapview').hidden = true; toTitle(); return; }
-  b.classList.add('armed'); b.innerHTML = `${b.dataset.label} <small>한 번 더</small>`;
-  setTimeout(() => { b.classList.remove('armed'); b.textContent = b.dataset.label; }, 2500);
-});
-addEventListener('resize', () => { if (!$('mapview').hidden) renderMap(); });
-$('mapLegend').innerHTML = ['fight', 'elite', 'event', 'boss'].map(k => `<li>${NODE[k].icon}${NODE[k].name}</li>`).join('');
+function startRun() { clearRoom(); newRun(); enterRoom(RUN.list[0].key, null); }
+// minimap: rooms seen so far on their grid, the current room lit, the boss marked once found
+function renderMinimap() {
+  const el = $('minimap'); if (!RUN) { el.hidden = true; return; }
+  const known = RUN.list.filter(r => r.visited || r.seen), CW = 22, CH = 15, GX = 28, GY = 21;
+  const xs = known.map(r => r.x), ys = known.map(r => r.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
+  let html = '';
+  for (const r of known) for (const s of ['E', 'S']) {
+    const o = r.doors[s] && RUN.rooms[r.doors[s]]; if (!o || !(o.visited || o.seen)) continue;
+    const x = (r.x - x0) * GX, y = (r.y - y0) * GY;
+    html += s === 'E' ? `<s style="left:${x + CW}px;top:${y + CH / 2 - 1}px;width:${GX - CW}px;height:2px"></s>` : `<s style="left:${x + CW / 2 - 1}px;top:${y + CH}px;width:2px;height:${GY - CH}px"></s>`;
+  }
+  for (const r of known) {
+    const cls = ['mm', r.type, r.visited ? 'v' : '', r.cleared ? 'c' : '', r.key === RUN.cur ? 'cur' : ''].join(' ');
+    const label = r.type === 'boss' ? '보스' : r.type === 'start' ? '입구' : r.visited ? (r.cleared ? '정리됨' : r.mini.name) : '미탐색';
+    html += `<i class="${cls}" style="left:${(r.x - x0) * GX}px;top:${(r.y - y0) * GY}px" title="${label}"></i>`;
+  }
+  el.querySelector('.mm-grid').innerHTML = html;
+  el.querySelector('.mm-grid').style.width = (Math.max(...xs) - x0) * GX + CW + 'px';
+  el.querySelector('.mm-grid').style.height = (Math.max(...ys) - y0) * GY + CH + 'px';
+  el.querySelector('.mm-cap').textContent = `중간 보스 ${miniTotal() - minisLeft()}/${miniTotal()}`;
+  el.hidden = false;
+}
 // rival lancer: crouch-coil (Dash) before the thrust, held SlashA before the spin, LeapLand for the boss drop
 function animLancer(e) {
   const r = e.rig, fresh = r.lastState !== e.state; r.lastState = e.state;
@@ -3805,18 +3849,22 @@ function updateHUD(dt) {
   }
   $('ult').style.transform = `scaleX(${1 - P.ultCd / ULT_CD})`;
   $('chg').style.transform = `scaleX(${P.state === 'charge' ? P.charge : 0})`;
-  const boss = enemies.find(e => e.type === 'boss' && !e.dead && e.state !== 'drop');
-  const bb = $('bossbar'), show = !!boss || (raid.mode === 'boss' && raid.clear && raid.clearT < 2.5);
+  // the bar follows the raid boss, or a room's mid-boss; it lingers at 0% for a moment after the kill
+  const boss = enemies.find(e => (e.type === 'boss' || e.type === 'mini') && !e.dead && e.state !== 'drop');
+  if (boss) raid.barOf = { name: boss.name, mini: boss.type === 'mini', phaseN: boss.phaseN };
+  const bb = $('bossbar'), show = !!boss || (!!raid.barOf && raid.clear && raid.clearT < (raid.mode === 'boss' ? 2.5 : 1.4));
   bb.hidden = !show;
   if (show) {
-    const k = boss ? Math.max(0, boss.hp / boss.maxHp) : 0;
+    const k = boss ? Math.max(0, boss.hp / boss.maxHp) : 0, info = raid.barOf;
     // the pale chip trails the red bar so a big hit reads as a chunk falling away
     raid.chip = k > raid.chip ? k : lerp(raid.chip, k, 1 - Math.exp(-2.2 * dt));
     $('bossHp').style.transform = `scaleX(${k})`; $('bossChip').style.transform = `scaleX(${raid.chip})`;
     $('bossPct').textContent = Math.ceil(k * 100) + '%';
-    const n = boss ? boss.phaseN : 3;
-    $('bossPhase').textContent = `PHASE ${n}`;
-    bb.classList.toggle('p2', n === 2); bb.classList.toggle('p3', n >= 3);
+    $('bossName').textContent = info.name;
+    const n = info.mini ? 1 : boss ? boss.phaseN : 3;
+    $('bossPhase').textContent = info.mini ? '중간 보스' : `PHASE ${n}`;
+    bb.classList.toggle('mini', info.mini);
+    bb.classList.toggle('p2', !info.mini && n === 2); bb.classList.toggle('p3', !info.mini && n >= 3);
   }
 }
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -4193,7 +4241,7 @@ function showPausePage(p) {
   disarm();
   const opt = p === 'opt';
   $('pMain').hidden = opt; $('pOptPage').hidden = !opt;
-  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : raid.mode === 'boss' ? `일시 정지 · 보스 PHASE ${wave}` : `일시 정지 · ${wave}층`;
+  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : raid.mode === 'boss' ? `일시 정지 · 보스 PHASE ${wave}` : `일시 정지 · 중간 보스 ${wave}`;
   $('pTitle').textContent = opt ? 'OPTIONS' : 'PAUSED';
   (opt ? $('oSound') : $('pResume')).focus();
 }
@@ -4221,7 +4269,8 @@ function confirmTwice(btn, fn) {
 function toTitle() {
   if (ED.open) closeEditor(false);
   endHub(); if (!LOOK && PM.armed) PM = buildPlayer(null, PM);
-  paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true; $('mapview').hidden = true; document.body.classList.remove('onmap');
+  paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
+  clearRoom(); RUN = null; $('minimap').hidden = true; $('fade').classList.remove('on');
   for (const e of enemies) disposeEnemy(e);
   enemies.length = 0; spawnQueue = [];
   if (wheel) catchWheel();
@@ -4247,9 +4296,10 @@ syncOptUI();
 function showVictory() {
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('pauseBtn').hidden = true;
-  $('ovEyebrow').textContent = `원정 완료 · ${raid.boss ? raid.boss.name : '보스'} 격파`;
+  $('ovEyebrow').textContent = `던전 공략 · ${raid.boss ? raid.boss.name : '보스'} 격파`;
   $('ovTitle').innerHTML = 'RAID<br><em>CLEAR</em>';
-  $('ovText').textContent = '갈림길을 지나 보스의 세 페이즈를 모두 넘겼습니다. 다음 원정은 새 지도에서 시작합니다.';
+  $('ovText').textContent = '중간 보스를 모두 쓰러뜨리고 보스의 세 페이즈를 넘겼습니다. 다음 원정은 새로 만들어진 던전에서 시작합니다.';
+  $('minimap').hidden = true;
   $('ovCtl').hidden = true; $('ovResult').hidden = false;
   $('rWaveL').textContent = '클리어 시간'; $('rWave').textContent = fmtTime(raid.time);
   $('rScore').textContent = score.toLocaleString('ko-KR'); $('rBest').textContent = best.toLocaleString('ko-KR');
@@ -4257,11 +4307,11 @@ function showVictory() {
   $('overlay').hidden = false;
 }
 function showGameOver() {
-  $('rWaveL').textContent = raid.mode === 'boss' ? '보스 페이즈' : '도달 층'; $('pauseBtn').hidden = true;
+  $('rWaveL').textContent = raid.mode === 'boss' ? '보스 페이즈' : '중간 보스'; $('pauseBtn').hidden = true; $('minimap').hidden = true;
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('ovEyebrow').textContent = '쓰러짐 · 전투 기록';
   $('ovTitle').innerHTML = 'SYSTEM<br><em>DOWN</em>';
-  $('ovText').textContent = '원정이 끝났습니다. 다음 원정은 새 지도의 첫 층부터 시작합니다. 포위되면 섬광 일섬으로, 붉은 원은 회피(구르기)로 피하세요.';
+  $('ovText').textContent = '원정이 끝났습니다. 다음 원정은 새로 만들어진 던전의 입구부터 시작합니다. 포위되면 섬광 일섬으로, 붉은 원은 회피(구르기)로 피하세요.';
   $('ovCtl').hidden = true; $('ovResult').hidden = false;
   $('rWave').textContent = wave; $('rScore').textContent = score.toLocaleString('ko-KR'); $('rBest').textContent = best.toLocaleString('ko-KR');
   $('startBtn').textContent = '새 원정';
@@ -4285,6 +4335,7 @@ function frame(now) {
   updateWheel(dt);
   updateEnemies(dt);
   updateRaid(dt);
+  updateDoors();
   if (P.state === 'dead' && deadTimer > 0) { deadTimer -= rdt; if (deadTimer <= 0) showGameOver(); }
   updateFX(dt);
   updateSparks(hitstop > 0 ? rdt * 0.15 : dt);
@@ -4301,7 +4352,7 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);
     r.play('Idle', { from: 0.4 }); r.update(0.016); return x0 + i * gap;
-  }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterNode, availNodes,
+  }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterRoom, roomCleared, confine,
   // headless runs get no animation frames: advance the game by n fixed 60 fps steps
   tick: n => { const was = noRender; noRender = true; for (let i = 0; i < n; i++) frame(last + 1000 / 60); noRender = was; },
   setRender: on => { noRender = !on; },

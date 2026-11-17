@@ -214,6 +214,57 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 #bossbar.mini.mp2 .bb-phase{color:#ff7a5a}
 #fade{position:fixed;inset:0;z-index:13;background:#000;opacity:0;pointer-events:none;transition:opacity .2s}
 #fade.on{opacity:1}
+
+/* augment cards: three face-down cards on a dark stage; tier colour = --tc (frame) / --tg (light) */
+#cards{position:fixed;inset:0;z-index:18;display:grid;place-content:center;justify-items:center;gap:clamp(18px,4vh,34px);padding:16px;background:radial-gradient(70% 60% at 50% 58%,rgba(34,26,14,.82),rgba(4,4,6,.95));animation:cardsIn .3s ease-out}
+#cards.closing{opacity:0;transition:opacity .2s}
+@keyframes cardsIn{from{opacity:0}}
+.cards-head{text-align:center}
+.cards-head h2{margin:4px 0 6px;font-family:var(--f-display);font-weight:800;font-size:clamp(36px,6vw,56px);line-height:.9;color:var(--ink)}
+.cards-head p,.cards-keys{margin:0;color:var(--dim);font-size:14px}
+.cards-keys kbd{font-family:var(--f-mono);font-size:10px;color:var(--ink);border:1px solid var(--line);padding:1px 5px;margin-right:3px}
+.cards-row{--cw:clamp(96px,27vw,186px);display:flex;gap:clamp(10px,3vw,40px);justify-content:center;perspective:1100px}
+.cslot{position:relative;display:grid;justify-items:center;gap:16px;width:var(--cw);--tc:#8a6a2a;--tg:rgba(255,190,90,.5);--fx:50%}
+.tier-silver{--tc:#d3dbe6;--tg:rgba(200,218,240,.6)}
+.tier-gold{--tc:#f2b544;--tg:rgba(255,168,48,.7)}
+.tier-diamond{--tc:#86e8ff;--tg:rgba(80,205,255,.75)}
+.tier-prism{--tc:#ffe2f6;--tg:rgba(255,120,220,.7)}
+.ccard{position:relative;z-index:1;width:var(--cw);aspect-ratio:5/7;padding:0;border:0;background:none;cursor:pointer;transform-style:preserve-3d;transition:transform .12s ease-out}
+.ccard:disabled{cursor:default}
+.ccard:focus-visible{outline:2px solid var(--cyan);outline-offset:6px;border-radius:10px}
+.c3d{position:absolute;inset:0;transform-style:preserve-3d}
+.cback,.cface{position:absolute;inset:0;border-radius:10px;backface-visibility:hidden;-webkit-backface-visibility:hidden;overflow:hidden}
+.cback{display:grid;place-items:center;border:2px solid #9a7630;background:repeating-linear-gradient(45deg,rgba(255,200,110,.05) 0 2px,transparent 2px 9px),radial-gradient(90% 70% at 50% 50%,#2a2114,#0f0c08)}
+.cback::before{content:'';position:absolute;inset:7px;border:1px solid rgba(242,181,68,.35);border-radius:6px}
+.cback svg{width:46%;fill:none;stroke:#e0a83c;stroke-width:2.2;filter:drop-shadow(0 0 6px rgba(242,181,68,.6))}
+.cface{transform:rotateY(180deg);display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;padding:12px 10px 14px;text-align:center;border:2px solid var(--tc);background:radial-gradient(100% 60% at 50% 30%,color-mix(in srgb,var(--tc) 22%,#14161d),#0c0d12 70%)}
+.ctier{font-family:var(--f-mono);font-size:10px;letter-spacing:.24em;color:var(--tc)}
+.cart{display:grid;place-items:center}
+.cart svg{width:58%;fill:none;stroke:var(--tc);stroke-width:2;stroke-linejoin:round;filter:drop-shadow(0 0 8px var(--tg))}
+.cname{font-family:var(--f-display);font-weight:700;font-size:clamp(13px,2.1vw,19px);line-height:1.1;color:var(--ink)}
+.cdesc{font-size:clamp(10px,1.5vw,12px);color:var(--dim)}
+.cfoil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.55) 48%,transparent 60%);background-size:250% 100%;background-position:160% 0;mix-blend-mode:overlay}
+.tier-prism .cface{border-color:transparent;background:radial-gradient(100% 60% at 50% 30%,#2a2030,#0c0d12 70%) padding-box,conic-gradient(#ff6a6a,#ffd36a,#7dff9a,#6ad8ff,#c47dff,#ff6ad0,#ff6a6a) border-box}
+.cface>:not(.cfoil){position:relative;z-index:1}
+.tier-prism .cfoil{background:linear-gradient(110deg,transparent 15%,rgba(255,110,110,.16) 28%,rgba(255,220,110,.16) 37%,rgba(120,255,160,.16) 46%,rgba(110,200,255,.16) 55%,rgba(200,130,255,.16) 64%,transparent 78%);background-size:300% 100%;mix-blend-mode:screen;animation:prismSweep 3.2s ease-in-out infinite alternate}
+@keyframes prismSweep{from{background-position:110% 0}to{background-position:-10% 0}}
+@keyframes prismFoil{from{filter:hue-rotate(0deg)}to{filter:hue-rotate(360deg)}}
+.cglow{position:absolute;left:0;top:0;width:var(--cw);aspect-ratio:5/7;border-radius:12px;opacity:0;pointer-events:none;box-shadow:0 0 18px 4px var(--tg),0 0 60px 18px var(--tg),inset 0 0 20px var(--tg)}
+.tier-prism .cglow{animation:prismFoil 2s linear infinite}
+.cedge{position:absolute;left:calc(var(--cw) / 2 - 2px);top:-4%;width:4px;height:calc(var(--cw) * 1.4 * 1.08);border-radius:2px;opacity:0;pointer-events:none;background:#fff;box-shadow:0 0 10px 3px var(--tg),0 0 40px 10px var(--tg)}
+.cburst{position:absolute;left:0;top:0;width:var(--cw);aspect-ratio:5/7;pointer-events:none;z-index:2}
+.cburst i{position:absolute;opacity:0}
+.cflash{inset:-30%;border-radius:50%;background:radial-gradient(closest-side,rgba(255,255,255,.95),var(--tg) 45%,transparent)}
+.crays{inset:-70%;background:repeating-conic-gradient(var(--tg) 0 4deg,transparent 4deg 18deg);-webkit-mask:radial-gradient(closest-side,#000 25%,transparent);mask:radial-gradient(closest-side,#000 25%,transparent)}
+.cring{left:50%;bottom:-16px;width:150%;height:34px;border-radius:50%;border:2px solid var(--tc);box-shadow:0 0 14px var(--tg),inset 0 0 10px var(--tg);transform:translateX(-50%)}
+.creroll{font-family:var(--f-body);font-size:13px;color:var(--ink);background:rgba(255,255,255,.04);border:1px solid var(--line);padding:7px 12px;cursor:pointer;white-space:nowrap}
+.creroll small{font-family:var(--f-mono);font-size:10px;color:var(--ember);margin-left:4px}
+.creroll:hover:not(:disabled),.creroll:focus-visible{border-color:var(--ember);outline:none}
+.creroll:disabled{opacity:.4;cursor:default}
+@media (max-width:560px){.creroll{font-size:11px;padding:6px 8px}.cards-keys{display:none}}
+.pcards{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--dim)}
+.pcards span{font-family:var(--f-mono);letter-spacing:.1em;margin-right:4px}
+.pcards i{font-style:normal;color:var(--ink);border:1px solid var(--tc,var(--line));padding:3px 8px}
 @media (max-width:560px){#minimap{top:calc(124px + env(safe-area-inset-top,0px))}.mm-grid{transform:scale(.8);transform-origin:top right}}
 #mapToast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:16;background:#14171f;border:1px solid var(--line);border-left:2px solid var(--ember);padding:10px 16px;font-size:14px;color:var(--ink);pointer-events:none;opacity:0;transition:opacity .25s}
 #mapToast.on{opacity:1}
@@ -266,6 +317,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
   <div class="pbox">
     <div class="eyebrow" id="pEyebrow">일시 정지</div>
     <h2 id="pTitle">PAUSED</h2>
+    <div class="pcards" id="pCards" hidden></div>
     <div class="plist" id="pMain">
       <button type="button" class="pitem" id="pResume">계속하기 <kbd>ESC</kbd></button>
       <button type="button" class="pitem" id="pRestart" data-label="새 원정 시작">새 원정 시작</button>
@@ -283,6 +335,11 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 </div>
 <div id="minimap" class="hud" hidden aria-label="던전 지도"><div class="mm-grid"></div><span class="mm-cap"></span></div>
 <div id="fade"></div>
+<div id="cards" hidden role="dialog" aria-modal="true" aria-labelledby="cardsTitle">
+  <div class="cards-head"><div class="eyebrow">방 정리 보상</div><h2 id="cardsTitle">증강 선택</h2><p>카드 하나를 고르세요 · 카드마다 다시 뽑기 1번</p></div>
+  <div class="cards-row" id="cardsRow"></div>
+  <p class="cards-keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 고르기 · <kbd>R</kbd> 선택한 카드 다시 뽑기</p>
+</div>
 <div id="mapToast" role="status"></div>
 <div id="combo"><b id="comboN">0</b><span>HIT</span></div>
 <div id="bossbar" class="hud" hidden>
@@ -684,6 +741,20 @@ const Snd = {
     if (!this.ok()) return; const t = this.t();
     this.osc('sine', 1760, t, 0.3).connect(this.env(t, 0.003, 0.07, 0.25));
     this.osc('sine', 2637, t + 0.05, 0.3).connect(this.env(t + 0.05, 0.003, 0.05, 0.25));
+  },
+  // card build-up: a low rumble that swells until the flip
+  rumble(dur, v = 0.5) {
+    if (!this.ok()) return; const t = this.t();
+    const lp = this.filt('lowpass', 90, 2); lp.frequency.setValueAtTime(90, t); lp.frequency.exponentialRampToValueAtTime(420, t + dur);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + dur); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.08);
+    this.nz(t, dur + 0.1).connect(lp).connect(g).connect(this.master);
+    const o = this.osc('sine', 42, t, dur + 0.1); o.frequency.exponentialRampToValueAtTime(70, t + dur); o.connect(this.env(t, dur * 0.8, 0.35 * v, 0.1));
+  },
+  // card reveal sparkle: a rising arpeggio, longer and brighter for rarer cards (rank 0..3)
+  chime(rank) {
+    if (!this.ok()) return; const t = this.t();
+    const notes = [1318, 1568, 1976, 2637, 3136, 3951].slice(0, 2 + rank);
+    notes.forEach((f, i) => this.osc('sine', f, t + i * 0.055, 0.6).connect(this.env(t + i * 0.055, 0.003, 0.06 + rank * 0.015, 0.45 + rank * 0.1)));
   },
   // the pre-impact silence: everything drops out for a beat
   duck(dur) {
@@ -3442,6 +3513,8 @@ function updateRaid(dt) {
     if (raid.clearT < 50) {
       raid.clearT += dt;
       if (raid.mode === 'boss' && raid.clearT > 2.2) { raid.clearT = 99; running = false; showVictory(); }
+      // a room boss down: the augment cards rise once the banner has had its moment
+      else if (raid.mode === 'mini' && raid.clearT > 1.4 && P.state !== 'dead') { raid.clearT = 99; openCards(); }
     }
     return;
   }
@@ -3647,6 +3720,156 @@ function roomCleared() {
   Snd.ready(); renderMinimap();
 }
 function startRun() { clearRoom(); newRun(); enterRoom(RUN.list[0].key, null); }
+
+/* ---------------- augment cards ----------------
+   After a room boss falls, three face-down cards rise. Each rolls its own tier (silver 40 · gold 40 · diamond 15 ·
+   prism 5 %), may be rerolled once, and one is kept for the rest of the run. The reveal follows five beats:
+   build-up (tier-coloured light leaks out, a rumble swells — longer for rarer tiers), a slow flip that hangs edge-on
+   and then snaps, a light burst with a ring across the floor, a foil sweep, and the sound (rumble → whoosh → boom).
+   Effects are not designed yet: each card is a placeholder slot in CARD_POOL waiting for its effect. */
+const TIERS = {
+  silver: { name: '실버', rank: 0, build: 0.45, hang: 0.12 },
+  gold: { name: '골드', rank: 1, build: 0.75, hang: 0.22 },
+  diamond: { name: '다이아', rank: 2, build: 1.0, hang: 0.32 },
+  prism: { name: '프리즘', rank: 3, build: 1.35, hang: 0.45 }
+};
+const TIER_ODDS = [['silver', 0.40], ['gold', 0.40], ['diamond', 0.15], ['prism', 0.05]];
+// fill in name/desc (and an apply function) per card when the effects are designed
+const CARD_POOL = {};
+for (const k in TIERS) CARD_POOL[k] = Array.from({ length: 8 }, (_, i) => ({ id: `${k}${i + 1}`, tier: k, name: `${TIERS[k].name} 증강 ${String(i + 1).padStart(2, '0')}`, desc: '효과 준비 중' }));
+function rollTier() { let x = Math.random(); for (const [k, p] of TIER_ODDS) { if (x < p) return k; x -= p; } return 'silver'; }
+function rollCard(exclude) {
+  const tier = rollTier(), pool = CARD_POOL[tier].filter(c => !exclude.includes(c.id));
+  return pool[Math.floor(Math.random() * pool.length)] || CARD_POOL[tier][0];
+}
+const CARD_EMBLEM = {
+  silver: '<path d="M32 8 52 32 32 56 12 32Z"/><path d="M32 18 42 32 32 46 22 32Z"/>',
+  gold: '<path d="M32 6l7 17 18 1-14 11 5 18-16-10-16 10 5-18L7 24l18-1Z"/>',
+  diamond: '<path d="M14 24 22 12h20l8 12-18 28Z"/><path d="M14 24h36M26 12l-4 12 10 28 10-28-4-12"/>',
+  prism: '<path d="M32 6 56 50H8Z"/><path d="M32 6 32 50M20 28h24"/><circle cx="32" cy="36" r="5"/>'
+};
+let cardOpen = false, CARDS = null;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function openCards() {
+  cardOpen = true; running = false;
+  for (const k in keys) keys[k] = false; chargeHeld = false; buffer = null;
+  if (P.state === 'charge') { stopCharge(); setState('idle'); }
+  if (wheel && wheel.snd) { wheel.snd.stop(); wheel.snd = null; }
+  const row = $('cardsRow'); row.innerHTML = '';
+  CARDS = [];
+  const taken = (RUN.cards || []).map(c => c.id);
+  for (let i = 0; i < 3; i++) {
+    const card = rollCard([...taken, ...CARDS.map(s => s.card.id)]);
+    const el = document.createElement('div'); el.className = 'cslot';
+    el.innerHTML = `<i class="cglow"></i><i class="cedge"></i>
+      <button type="button" class="ccard" aria-label="카드 ${i + 1}" disabled><span class="c3d">
+        <span class="cback"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 6 54 32 32 58 10 32Z"/><path d="M32 18 44 32 32 46 20 32Z"/><circle cx="32" cy="32" r="3"/></svg></span>
+        <span class="cface"><span class="ctier"></span><span class="cart"><svg viewBox="0 0 64 64" aria-hidden="true"></svg></span><b class="cname"></b><span class="cdesc"></span><i class="cfoil"></i></span>
+      </span></button>
+      <span class="cburst"><i class="cflash"></i><i class="crays"></i><i class="cring"></i></span>
+      <button type="button" class="creroll" disabled>↻ 다시 뽑기 <small>1</small></button>`;
+    row.appendChild(el);
+    const s = { i, el, card, rerolls: 1, revealed: false, busy: false, c3d: el.querySelector('.c3d'), btn: el.querySelector('.ccard') };
+    s.btn.addEventListener('click', () => pickCard(s));
+    el.querySelector('.creroll').addEventListener('click', () => rerollCard(s));
+    // tilt toward the pointer; the foil follows
+    s.btn.addEventListener('pointermove', e => {
+      if (!s.revealed) return; const r = s.btn.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+      s.btn.style.transform = `rotateX(${(-y * 14).toFixed(1)}deg) rotateY(${(x * 16).toFixed(1)}deg)`; s.el.style.setProperty('--fx', `${(50 + x * 120).toFixed(0)}%`);
+    });
+    s.btn.addEventListener('pointerleave', () => { s.btn.style.transform = ''; });
+    CARDS.push(s);
+  }
+  $('cards').hidden = false; $('cards').classList.remove('closing');
+  CARDS.forEach((s, i) => {
+    s.el.animate([{ opacity: 0, transform: 'translateY(70px) scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 460, delay: i * 120, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+    setTimeout(() => revealCard(s, false), 520 + i * 260);
+  });
+}
+function fillFace(s) {
+  const c = s.card, T = TIERS[c.tier];
+  s.el.className = `cslot tier-${c.tier}`;
+  s.el.querySelector('.ctier').textContent = T.name;
+  s.el.querySelector('.cart svg').innerHTML = CARD_EMBLEM[c.tier];
+  s.el.querySelector('.cname').textContent = c.name;
+  s.el.querySelector('.cdesc').textContent = c.desc;
+  s.btn.setAttribute('aria-label', `카드 ${s.i + 1} · ${T.name} · ${c.name}`);
+}
+function syncReroll(s) {
+  const b = s.el.querySelector('.creroll');
+  b.disabled = !s.revealed || s.busy || s.rerolls <= 0;
+  b.innerHTML = s.rerolls > 0 ? '↻ 다시 뽑기 <small>1</small>' : '다시 뽑기 완료';
+}
+async function revealCard(s, quick) {
+  s.busy = true; s.revealed = false; s.btn.disabled = true; syncReroll(s);
+  fillFace(s);
+  const T = TIERS[s.card.tier], k = quick ? 0.7 : 1, B = T.build * k * (reduced ? 0.4 : 1);
+  const glow = s.el.querySelector('.cglow'), edge = s.el.querySelector('.cedge');
+  // 1 · build-up: the tier's light leaks from the edges while a rumble swells; rare cards tremble
+  Snd.rumble(B, 0.25 + T.rank * 0.12);
+  glow.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 0.55 + T.rank * 0.15, transform: 'scale(1.03)' }], { duration: B * 1000, easing: 'ease-in', fill: 'forwards' });
+  if (T.rank >= 2 && !reduced) s.c3d.animate([{ translate: '0 0' }, { translate: '-1.5px 1px' }, { translate: '1.5px -1px' }, { translate: '0 0' }], { duration: 70, iterations: Math.ceil(B * 1000 / 70) });
+  await wait(B * 1000);
+  // 2 · slow flip: turn edge-on and hang there as a line of light, then snap over (the glow narrows with the card)
+  glow.animate([{ opacity: 0.55 + T.rank * 0.15, transform: 'scaleX(1)' }, { opacity: 0.35, transform: 'scaleX(.06)' }], { duration: 420 * k, easing: 'cubic-bezier(.5,0,.85,.55)', fill: 'forwards' });
+  await s.c3d.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(88deg)' }], { duration: 420 * k, easing: 'cubic-bezier(.5,0,.85,.55)', fill: 'forwards' }).finished;
+  edge.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 90, fill: 'forwards' });
+  await wait(T.hang * 1000 * k);
+  Snd.whoosh(0, 0.2, 500, 3600, 0.3);
+  await s.c3d.animate([{ transform: 'rotateY(88deg)' }, { transform: 'rotateY(180deg)' }], { duration: 110, easing: 'ease-out', fill: 'forwards' }).finished;
+  edge.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
+  // 3 · light burst: flash, rays (gold and up) and a ring rolling across the floor
+  const fl = s.el.querySelector('.cflash'), ry = s.el.querySelector('.crays'), rg = s.el.querySelector('.cring');
+  fl.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.1)', offset: 0.25 }, { opacity: 0, transform: 'scale(1.5)' }], { duration: 480, easing: 'ease-out' });
+  if (T.rank >= 1) ry.animate([{ opacity: 0, transform: 'scale(.7) rotate(0deg)' }, { opacity: 0.9, offset: 0.2 }, { opacity: 0, transform: `scale(${1.2 + T.rank * 0.15}) rotate(28deg)` }], { duration: 900 + T.rank * 200, easing: 'ease-out' });
+  rg.animate([{ opacity: 1, transform: 'translateX(-50%) scale(.3)' }, { opacity: 0, transform: 'translateX(-50%) scale(1.7)' }], { duration: 750, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  glow.animate([{ opacity: 1, transform: 'scale(1.12)' }, { opacity: 0.35 + T.rank * 0.12, transform: 'scale(1)' }], { duration: 600, easing: 'ease-out', fill: 'forwards' });
+  // 5 · sound: the boom only for gold and up, the sparkle for all
+  if (T.rank >= 1) Snd.boom(); else Snd.metal(0.6);
+  Snd.chime(T.rank);
+  // 4 · foil: one sweep of light across the face (prism keeps its rainbow moving in CSS)
+  s.el.querySelector('.cfoil').animate([{ backgroundPosition: '160% 0' }, { backgroundPosition: '-60% 0' }], { duration: 900, easing: 'ease-in-out' });
+  s.revealed = true; s.busy = false; s.btn.disabled = false; syncReroll(s);
+  if (CARDS && CARDS.every(c => c.revealed) && !CARDS.some(c => c.btn === document.activeElement)) CARDS[0].btn.focus({ preventScroll: true });
+}
+async function rerollCard(s) {
+  if (!s.revealed || s.busy || s.rerolls <= 0) return;
+  s.rerolls--; s.busy = true; s.revealed = false; s.btn.style.transform = ''; syncReroll(s);
+  Snd.whoosh(0, 0.18, 2400, 500, 0.22);
+  s.el.querySelector('.cglow').animate([{ opacity: 0.4 }, { opacity: 0 }], { duration: 220, fill: 'forwards' });
+  await s.c3d.animate([{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(360deg)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' }).finished;
+  s.c3d.animate([{ transform: 'rotateY(0deg)' }], { fill: 'forwards' });
+  const taken = [...(RUN.cards || []).map(c => c.id), ...CARDS.filter(o => o !== s).map(o => o.card.id), s.card.id];
+  s.card = rollCard(taken);
+  revealCard(s, true);
+}
+async function pickCard(s) {
+  if (!s.revealed || s.busy || !CARDS || CARDS.some(c => c.picked)) return;
+  s.picked = true;
+  (RUN.cards = RUN.cards || []).push(s.card);
+  Snd.ready(); Snd.chime(TIERS[s.card.tier].rank);
+  for (const o of CARDS) {
+    o.btn.disabled = true; o.el.querySelector('.creroll').disabled = true;
+    if (o === s) o.el.animate([{ transform: 'none' }, { transform: 'translateY(-14px) scale(1.08)' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+    else o.el.animate([{ opacity: 1 }, { opacity: 0.15, transform: 'scale(.94)' }], { duration: 260, fill: 'forwards' });
+  }
+  await wait(650);
+  $('cards').classList.add('closing'); await wait(220);
+  closeCards();
+}
+function closeCards() {
+  $('cards').hidden = true; cardOpen = false; CARDS = null;
+  if (!RUN) return;
+  running = true; last = performance.now(); canvas.focus();
+  $('bannerT').textContent = '증강 획득'; $('bannerS').textContent = `${RUN.cards.length}번째 카드 · ${RUN.cards[RUN.cards.length - 1].name}`;
+  const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+}
+addEventListener('keydown', e => {
+  if (!cardOpen || !CARDS) return;
+  const n = ['1', '2', '3'].indexOf(e.key);
+  if (n >= 0) { pickCard(CARDS[n]); e.preventDefault(); }
+  else if (e.key === 'r' || e.key === 'R') { const f = CARDS.find(c => c.btn === document.activeElement); if (f) rerollCard(f); }
+});
 // minimap: rooms seen so far on their grid, the current room lit, the boss marked once found
 function renderMinimap() {
   const el = $('minimap'); if (!RUN) { el.hidden = true; return; }
@@ -4311,6 +4534,9 @@ function showPausePage(p) {
   $('pMain').hidden = opt; $('pOptPage').hidden = !opt;
   $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : raid.mode === 'boss' ? `일시 정지 · 보스 PHASE ${wave}` : `일시 정지 · 중간 보스 ${wave}`;
   $('pTitle').textContent = opt ? 'OPTIONS' : 'PAUSED';
+  const owned = (RUN && RUN.cards) || [];
+  $('pCards').hidden = opt || !owned.length;
+  $('pCards').innerHTML = `<span>보유 증강 ${owned.length}</span>` + owned.map(c => `<i class="tier-${c.tier}">${c.name}</i>`).join('');
   (opt ? $('oSound') : $('pResume')).focus();
 }
 function pauseGame() {
@@ -4391,7 +4617,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   // clamp both ways: a rAF timestamp can predate `last`, and time must never run backwards
   const rdt = clamp((now - last) / 1000, 0, 0.05); last = Math.max(last, now);
-  if (paused) { composer.render(); return; }
+  if (paused || cardOpen) { composer.render(); return; }
   time += rdt;
   let dt = rdt;
   if (hitstop > 0) { hitstop -= rdt; dt = rdt * 0.04; }
@@ -4421,7 +4647,7 @@ if (location.hash === '#test') window.__arc = { makeEnemy, makeLancer, bossLand,
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);
     r.play('Idle', { from: 0.4 }); r.update(0.016); return x0 + i * gap;
-  }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterRoom, roomCleared, confine,
+  }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterRoom, roomCleared, confine, rollTier, CARD_POOL, revealCard, get CARDS() { return CARDS; }, get cardOpen() { return cardOpen; },
   // headless runs get no animation frames: advance the game by n fixed 60 fps steps
   tick: n => { const was = noRender; noRender = true; for (let i = 0; i < n; i++) frame(last + 1000 / 60); noRender = was; },
   setRender: on => { noRender = !on; },

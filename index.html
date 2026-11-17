@@ -28,12 +28,12 @@ body.lbox .lb{height:12vh}
 #dim{position:fixed;inset:0;pointer-events:none;background:#020205;opacity:0}
 #hurt{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(100% 80% at 50% 50%,transparent 45%,rgba(255,40,20,.45) 100%);transition:opacity .35s}
 #hurt.on{opacity:1;transition:none}
-#impact{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(70% 60% at 50% 50%,rgba(255,245,230,.5),rgba(255,200,150,.12) 60%,transparent 100%);mix-blend-mode:screen;transition:opacity .16s ease-out}
+#impact{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(70% 60% at 50% 50%,rgba(255,245,230,.22),rgba(255,200,150,.06) 60%,transparent 100%);mix-blend-mode:screen;transition:opacity .16s ease-out}
 #impact.on{opacity:1;transition:none}
 #dmgLayer{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 .dmg{position:absolute;left:0;top:0;font-family:var(--f-display);font-weight:700;font-size:24px;line-height:1;color:#f4ece0;font-variant-numeric:tabular-nums;white-space:nowrap;text-shadow:0 0 2px #000,0 2px 6px rgba(0,0,0,.85);will-change:transform,opacity}
 .dmg.small{font-size:16px;color:#c9c3b8}
-.dmg.crit{font-size:42px;font-weight:800;color:#ffcf6a;letter-spacing:.02em;text-shadow:0 0 2px #000,0 0 14px rgba(255,122,42,.85),0 2px 6px rgba(0,0,0,.9);z-index:1}
+.dmg.crit{font-size:42px;font-weight:800;color:#ffcf6a;letter-spacing:.02em;text-shadow:0 0 2px #000,0 0 8px rgba(255,122,42,.45),0 2px 6px rgba(0,0,0,.9);z-index:1}
 
 .hud{position:fixed;pointer-events:none;font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 .tl{top:calc(16px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));display:grid;gap:6px;width:min(240px,46vw)}
@@ -50,6 +50,19 @@ body.lbox .lb{height:12vh}
 .tl .row{display:flex;justify-content:space-between}
 .tl .row span:last-child{color:var(--ink)}
 .tl .row.ultrow span:last-child{color:var(--violet)}
+.tl.low #hp{background:#e2482a;animation:enrage .5s ease-in-out infinite alternate}
+.tl.low #hpTxt{color:#ff7a5a}
+/* desktop: the vitals sit bottom-centre, large, on a dark plate — top-left was easy to lose while fighting */
+@media (min-width:900px) and (hover:hover){
+  .tl{top:auto;left:50%;transform:translateX(-50%);bottom:calc(48px + env(safe-area-inset-bottom,0px));width:min(480px,40vw);gap:5px;padding:10px 16px 12px;background:rgba(9,10,14,.62);border:1px solid var(--line);font-size:12px;color:#b9b3a8}
+  .tl .row{align-items:baseline}
+  .tl .row span:last-child{font-family:var(--f-display);font-size:22px;line-height:1;letter-spacing:.02em}
+  .tl .row.ultrow{margin-top:4px}
+  .tl .row.ultrow span:last-child{font-size:16px}
+  .tl .bar{height:14px}
+  .tl .bar.thin{height:3px}
+  .tl .bar.ult{height:8px}
+}
 
 /* raid boss bar: top center, name + phase, three segments with a lagging damage chip */
 #bossbar{left:50%;transform:translateX(-50%);top:calc(18px + env(safe-area-inset-top,0px));width:min(560px,calc(100vw - 32px));display:grid;gap:6px;text-transform:none;letter-spacing:.04em}
@@ -240,7 +253,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 .cface{transform:rotateY(180deg);display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;padding:12px 10px 14px;text-align:center;border:2px solid var(--tc);background:radial-gradient(100% 60% at 50% 30%,color-mix(in srgb,var(--tc) 22%,#14161d),#0c0d12 70%)}
 .ctier{font-family:var(--f-mono);font-size:10px;letter-spacing:.24em;color:var(--tc)}
 .cart{display:grid;place-items:center}
-.cart svg{width:58%;fill:none;stroke:var(--tc);stroke-width:2;stroke-linejoin:round;filter:drop-shadow(0 0 8px var(--tg))}
+.cart svg{width:58%;fill:none;stroke:var(--tc);stroke-width:2;stroke-linejoin:round;filter:drop-shadow(0 0 4px var(--tg))}
 .cname{font-family:var(--f-display);font-weight:700;font-size:clamp(13px,2.1vw,19px);line-height:1.1;color:var(--ink)}
 .cdesc{font-size:clamp(10px,1.5vw,12px);color:var(--dim)}
 .cfoil{position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.55) 48%,transparent 60%);background-size:250% 100%;background-position:160% 0;mix-blend-mode:overlay}
@@ -249,14 +262,14 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 .tier-prism .cfoil{background:linear-gradient(110deg,transparent 15%,rgba(255,110,110,.16) 28%,rgba(255,220,110,.16) 37%,rgba(120,255,160,.16) 46%,rgba(110,200,255,.16) 55%,rgba(200,130,255,.16) 64%,transparent 78%);background-size:300% 100%;mix-blend-mode:screen;animation:prismSweep 3.2s ease-in-out infinite alternate}
 @keyframes prismSweep{from{background-position:110% 0}to{background-position:-10% 0}}
 @keyframes prismFoil{from{filter:hue-rotate(0deg)}to{filter:hue-rotate(360deg)}}
-.cglow{position:absolute;left:0;top:0;width:var(--cw);aspect-ratio:5/7;border-radius:12px;opacity:0;pointer-events:none;box-shadow:0 0 18px 4px var(--tg),0 0 60px 18px var(--tg),inset 0 0 20px var(--tg)}
+.cglow{position:absolute;left:0;top:0;width:var(--cw);aspect-ratio:5/7;border-radius:12px;opacity:0;pointer-events:none;box-shadow:0 0 12px 2px var(--tg),0 0 34px 8px var(--tg)}
 .tier-prism .cglow{animation:prismFoil 2s linear infinite}
-.cedge{position:absolute;left:calc(var(--cw) / 2 - 2px);top:-4%;width:4px;height:calc(var(--cw) * 1.4 * 1.08);border-radius:2px;opacity:0;pointer-events:none;background:#fff;box-shadow:0 0 10px 3px var(--tg),0 0 40px 10px var(--tg)}
+.cedge{position:absolute;left:calc(var(--cw) / 2 - 2px);top:-4%;width:4px;height:calc(var(--cw) * 1.4 * 1.08);border-radius:2px;opacity:0;pointer-events:none;background:var(--tc);box-shadow:0 0 8px 2px var(--tg)}
 .cburst{position:absolute;left:0;top:0;width:var(--cw);aspect-ratio:5/7;pointer-events:none;z-index:2}
 .cburst i{position:absolute;opacity:0}
-.cflash{inset:-30%;border-radius:50%;background:radial-gradient(closest-side,rgba(255,255,255,.95),var(--tg) 45%,transparent)}
+.cflash{inset:-20%;border-radius:50%;background:radial-gradient(closest-side,rgba(255,255,255,.6),var(--tg) 45%,transparent)}
 .crays{inset:-70%;background:repeating-conic-gradient(var(--tg) 0 4deg,transparent 4deg 18deg);-webkit-mask:radial-gradient(closest-side,#000 25%,transparent);mask:radial-gradient(closest-side,#000 25%,transparent)}
-.cring{left:50%;bottom:-16px;width:150%;height:34px;border-radius:50%;border:2px solid var(--tc);box-shadow:0 0 14px var(--tg),inset 0 0 10px var(--tg);transform:translateX(-50%)}
+.cring{left:50%;bottom:-16px;width:150%;height:34px;border-radius:50%;border:1px solid var(--tc);box-shadow:0 0 8px var(--tg);transform:translateX(-50%)}
 .creroll{font-family:var(--f-body);font-size:13px;color:var(--ink);background:rgba(255,255,255,.04);border:1px solid var(--line);padding:7px 12px;cursor:pointer;white-space:nowrap}
 .creroll small{font-family:var(--f-mono);font-size:10px;color:var(--ember);margin-left:4px}
 .creroll:hover:not(:disabled),.creroll:focus-visible{border-color:var(--ember);outline:none}
@@ -478,7 +491,9 @@ const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
 // the composer renders into its own target, where the canvas' antialias doesn't apply: multisample it explicitly
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: isTouch ? 2 : 4 }));
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.0, 0.6, 0.8);
+// glow kept moderate: at 1.0 the effects were too bright to watch for long
+const BLOOM_GAME = { strength: 0.6, threshold: 0.88 };
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), BLOOM_GAME.strength, 0.5, BLOOM_GAME.threshold);
 composer.addPass(bloom);
 // a single NaN / infinite pixel (an effect at a degenerate size for one frame) is blurred by the bloom into a black
 // blotch over most of the screen: the bloom input drops such pixels and caps very bright ones
@@ -3590,11 +3605,11 @@ const roomGroup = new THREE.Group(); scene.add(roomGroup);
 const wallMat = new THREE.MeshStandardMaterial({ color: 0x252932, roughness: 0.72, metalness: 0.3, envMapIntensity: 0.4 });
 const capMat = new THREE.MeshStandardMaterial({ color: 0x4a4f5c, roughness: 0.45, metalness: 0.6, envMapIntensity: 0.5 });
 const voidMat = new THREE.MeshBasicMaterial({ color: 0x06070a });
-const lockMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.32, 0.1), transparent: true, opacity: 0.85, toneMapped: false });
-const sealMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.08, 0.12), transparent: true, opacity: 0.9, toneMapped: false });
+const lockMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.15, 0.16, 0.06), transparent: true, opacity: 0.8, toneMapped: false });
+const sealMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 0.05, 0.08), transparent: true, opacity: 0.85, toneMapped: false });
 // an open doorway spills light into the room: bright at the threshold, fading inward
 const doorGlowTex = cnv(64, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
-const openMat = new THREE.MeshBasicMaterial({ map: doorGlowTex, color: new THREE.Color(1.6, 0.6, 0.18), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+const openMat = new THREE.MeshBasicMaterial({ map: doorGlowTex, color: new THREE.Color(0.9, 0.36, 0.1), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
 let doorMesh = {};
 function clearRoom() {
   for (const c of [...roomGroup.children]) { roomGroup.remove(c); c.traverse(o => o.geometry && o.geometry.dispose()); }
@@ -3639,7 +3654,7 @@ function updateDoors() {
     const st = doorState(s), m = doorMesh[s];
     m.bars.visible = st !== 'open'; m.glow.visible = st === 'open';
     m.bars.children.forEach(b => { b.material = st === 'seal' ? sealMat : lockMat; });
-    if (st === 'open') openMat.opacity = 0.42 + 0.18 * Math.sin(time * 4);
+    if (st === 'open') openMat.opacity = 0.28 + 0.08 * Math.sin(time * 3);
   }
 }
 // keep a body inside the room's walls; the player may step out through an open door, which returns that side
@@ -3728,10 +3743,10 @@ function startRun() { clearRoom(); newRun(); enterRoom(RUN.list[0].key, null); }
    and then snaps, a light burst with a ring across the floor, a foil sweep, and the sound (rumble → whoosh → boom).
    Effects are not designed yet: each card is a placeholder slot in CARD_POOL waiting for its effect. */
 const TIERS = {
-  silver: { name: '실버', rank: 0, build: 0.45, hang: 0.12 },
-  gold: { name: '골드', rank: 1, build: 0.75, hang: 0.22 },
-  diamond: { name: '다이아', rank: 2, build: 1.0, hang: 0.32 },
-  prism: { name: '프리즘', rank: 3, build: 1.35, hang: 0.45 }
+  silver: { name: '실버', rank: 0, build: 0.45, hang: 0.03 },
+  gold: { name: '골드', rank: 1, build: 0.75, hang: 0.05 },
+  diamond: { name: '다이아', rank: 2, build: 1.0, hang: 0.08 },
+  prism: { name: '프리즘', rank: 3, build: 1.35, hang: 0.11 }
 };
 const TIER_ODDS = [['silver', 0.40], ['gold', 0.40], ['diamond', 0.15], ['prism', 0.05]];
 // fill in name/desc (and an apply function) per card when the effects are designed
@@ -3807,23 +3822,24 @@ async function revealCard(s, quick) {
   const glow = s.el.querySelector('.cglow'), edge = s.el.querySelector('.cedge');
   // 1 · build-up: the tier's light leaks from the edges while a rumble swells; rare cards tremble
   Snd.rumble(B, 0.25 + T.rank * 0.12);
-  glow.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 0.55 + T.rank * 0.15, transform: 'scale(1.03)' }], { duration: B * 1000, easing: 'ease-in', fill: 'forwards' });
+  glow.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 0.32 + T.rank * 0.08, transform: 'scale(1.03)' }], { duration: B * 1000, easing: 'ease-in', fill: 'forwards' });
   if (T.rank >= 2 && !reduced) s.c3d.animate([{ translate: '0 0' }, { translate: '-1.5px 1px' }, { translate: '1.5px -1px' }, { translate: '0 0' }], { duration: 70, iterations: Math.ceil(B * 1000 / 70) });
   await wait(B * 1000);
   // 2 · slow flip: turn edge-on and hang there as a line of light, then snap over (the glow narrows with the card)
-  glow.animate([{ opacity: 0.55 + T.rank * 0.15, transform: 'scaleX(1)' }, { opacity: 0.35, transform: 'scaleX(.06)' }], { duration: 420 * k, easing: 'cubic-bezier(.5,0,.85,.55)', fill: 'forwards' });
-  await s.c3d.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(88deg)' }], { duration: 420 * k, easing: 'cubic-bezier(.5,0,.85,.55)', fill: 'forwards' }).finished;
-  edge.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 90, fill: 'forwards' });
+  glow.animate([{ opacity: 0.32 + T.rank * 0.08, transform: 'scaleX(1)' }, { opacity: 0.2, transform: 'scaleX(.06)' }], { duration: 260 * k, easing: 'cubic-bezier(.5,0,.85,.55)', fill: 'forwards' });
+  await s.c3d.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(88deg)' }], { duration: 260 * k, easing: 'cubic-bezier(.5,0,.85,.55)', fill: 'forwards' }).finished;
+  edge.animate([{ opacity: 0 }, { opacity: 0.6 }], { duration: 90, fill: 'forwards' });
   await wait(T.hang * 1000 * k);
   Snd.whoosh(0, 0.2, 500, 3600, 0.3);
   await s.c3d.animate([{ transform: 'rotateY(88deg)' }, { transform: 'rotateY(180deg)' }], { duration: 110, easing: 'ease-out', fill: 'forwards' }).finished;
-  edge.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
+  edge.animate([{ opacity: 0.6 }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
   // 3 · light burst: flash, rays (gold and up) and a ring rolling across the floor
   const fl = s.el.querySelector('.cflash'), ry = s.el.querySelector('.crays'), rg = s.el.querySelector('.cring');
-  fl.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1.1)', offset: 0.25 }, { opacity: 0, transform: 'scale(1.5)' }], { duration: 480, easing: 'ease-out' });
-  if (T.rank >= 1) ry.animate([{ opacity: 0, transform: 'scale(.7) rotate(0deg)' }, { opacity: 0.9, offset: 0.2 }, { opacity: 0, transform: `scale(${1.2 + T.rank * 0.15}) rotate(28deg)` }], { duration: 900 + T.rank * 200, easing: 'ease-out' });
-  rg.animate([{ opacity: 1, transform: 'translateX(-50%) scale(.3)' }, { opacity: 0, transform: 'translateX(-50%) scale(1.7)' }], { duration: 750, easing: 'cubic-bezier(.2,.8,.2,1)' });
-  glow.animate([{ opacity: 1, transform: 'scale(1.12)' }, { opacity: 0.35 + T.rank * 0.12, transform: 'scale(1)' }], { duration: 600, easing: 'ease-out', fill: 'forwards' });
+  // kept soft on purpose: bright full-screen glow was tiring to look at
+  fl.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 0.45, transform: 'scale(1.1)', offset: 0.25 }, { opacity: 0, transform: 'scale(1.5)' }], { duration: 480, easing: 'ease-out' });
+  if (T.rank >= 1) ry.animate([{ opacity: 0, transform: 'scale(.7) rotate(0deg)' }, { opacity: 0.35, offset: 0.2 }, { opacity: 0, transform: `scale(${1.2 + T.rank * 0.15}) rotate(28deg)` }], { duration: 900 + T.rank * 200, easing: 'ease-out' });
+  rg.animate([{ opacity: 0.7, transform: 'translateX(-50%) scale(.3)' }, { opacity: 0, transform: 'translateX(-50%) scale(1.7)' }], { duration: 750, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  glow.animate([{ opacity: 0.55, transform: 'scale(1.08)' }, { opacity: 0.16 + T.rank * 0.06, transform: 'scale(1)' }], { duration: 600, easing: 'ease-out', fill: 'forwards' });
   // 5 · sound: the boom only for gold and up, the sparkle for all
   if (T.rank >= 1) Snd.boom(); else Snd.metal(0.6);
   Snd.chime(T.rank);
@@ -3925,13 +3941,27 @@ function animLancer(e) {
   applyHeat(e, e.state === 'roar' ? 0.8 : e.phaseN >= 3 ? 0.12 + 0.1 * Math.sin(time * 6) : 0);
 }
 function hurtPlayer(dmg, dir) {
-  P.hp -= dmg; P.inv = 0.6; P.kv.addScaledVector(dir, 7); P.hurtDir = dir.clone(); P.hurtT = 0.35; P.hurtId = (P.hurtId || 0) + 1;
+  P.hp -= dmg; P.inv = 0.6; P.kv.addScaledVector(dir, 7); P.redT = HURT_TINT_T; P.hurtDir = dir.clone(); P.hurtT = 0.35; P.hurtId = (P.hurtId || 0) + 1;
   shake = Math.min(1.2, shake + 0.5); hitstop = Math.max(hitstop, 0.08);
   Snd.hurt();
-  const c = P.pos.clone().setY(1.3); burst(c, dir, 30, 7, 0.8, 2, 0.5, 0.9); flashFX(c, 2, new THREE.Color(4, 1, 0.5), 0.15);
+  const c = P.pos.clone().setY(1.3); burst(c, dir, 30, 7, 0.8, 2, 0.5, 0.9); flashFX(c, 1.2, new THREE.Color(1.8, 0.45, 0.22), 0.12);
   const h = $('hurt'); h.classList.add('on'); setTimeout(() => h.classList.remove('on'), 60);
   if (P.state === 'charge') { stopCharge(); setState('idle'); }
   if (P.hp <= 0) die();
+}
+// taking a hit tints the heroine red for a moment (emissive on her body materials, fading out)
+const HURT_TINT_T = 0.35;
+function updateHurtTint(dt) {
+  if (!PM || !PM.root) return;
+  if (!PM.tintMats) {
+    PM.tintMats = [];
+    PM.root.traverse(o => { if (o.isMesh && o.name !== 'outline' && o.visible && o.material && o.material.emissive && (o.isSkinnedMesh || o === PM.rig?.skinMesh)) PM.tintMats.push(o.material); });
+  }
+  const k = Math.max(0, (P.redT || 0) / HURT_TINT_T);
+  if (k <= 0 && !PM.tinted) return;
+  P.redT = Math.max(0, (P.redT || 0) - dt);
+  for (const m of PM.tintMats) m.emissive.setRGB(0.3 * k * k, 0.015 * k, 0.01 * k);
+  PM.tinted = k > 0;
 }
 function die() {
   P.hp = 0; stopCharge(); setState('dead'); running = false; deadTimer = 1.6; dimTarget = 0;
@@ -4081,7 +4111,7 @@ function dmgNumber(e, dmg, crit) {
   if (DMG.length >= 40) DMG.shift().el.remove();
   const el = document.createElement('span');
   el.className = 'dmg' + (crit ? ' crit' : n < 8 ? ' small' : '');
-  el.textContent = crit ? n + '!' : n; $('dmgLayer').appendChild(el);
+  el.textContent = n; $('dmgLayer').appendChild(el);
   DMG.push({ el, p: new V3(e.pos.x + rand(-0.4, 0.4), 2.0 * e.scale + rand(0, 0.3), e.pos.z + rand(-0.2, 0.2)), vy: crit ? 2.4 : 1.7, vx: rand(-0.7, 0.7), t: 0, life: crit ? 1.0 : 0.7, crit });
 }
 function updateDmgNumbers(dt) {
@@ -4133,6 +4163,7 @@ function updateHUD(dt) {
   if (s !== lastHud) {
     lastHud = s;
     $('hp').style.transform = `scaleX(${P.hp / 100})`; $('hpTxt').textContent = Math.ceil(P.hp);
+    document.querySelector('.hud.tl').classList.toggle('low', P.hp > 0 && P.hp <= 30);
     $('wave').textContent = wave; $('score').textContent = score.toLocaleString('ko-KR'); $('rtime').textContent = fmtTime(raid.time);
     $('ultTxt').textContent = P.ultCd > 0 ? `${Math.ceil(P.ultCd)}초` : '준비';
   }
@@ -4365,7 +4396,7 @@ function closeEditor(ok) {
   else if (ED.start) applyLook(ED.start); else PM = buildPlayer(null, PM);
   ED.open = false; ED.drag = null;
   $('cz').hidden = true; document.body.classList.remove('editing');
-  camera.clearViewOffset(); scene.remove(edLights); bloom.strength = 1.0; bloom.threshold = 0.8; TOON.olW.value = 1.5; PM.rig.lookUp = 0;
+  camera.clearViewOffset(); scene.remove(edLights); bloom.strength = BLOOM_GAME.strength; bloom.threshold = BLOOM_GAME.threshold; TOON.olW.value = 1.5; PM.rig.lookUp = 0;
   running = ED.wasRunning;
   refreshTitle();
   if (ED.from === 'prologue') { hub.npc.root.visible = true; hubAfterEditor(); }
@@ -4637,6 +4668,7 @@ function frame(now) {
   animatePlayer(dt);
   updateCamera(rdt);
   updateDmgNumbers(rdt);
+  updateHurtTint(rdt);
   hitLight.intensity *= Math.exp(-14 * rdt);
   updateHUD(rdt);
   if (!noRender) composer.render();

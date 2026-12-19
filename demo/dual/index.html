@@ -41,8 +41,8 @@ const N = 44, trails = D.swords.map(() => { const g = new THREE.BufferGeometry()
 const combo = ['Cut1', 'Cut2', 'Cut3', 'Cut4']; let step = 0, act = 0, clock = 9, mvName = 'Cut1', queue = false, dashT = 0, yaw = .6, fought = false;
 function attack() { if (act > .1) { queue = true; return } fought = true; mvName = combo[step]; step = (step + 1) % 4; play(mvName, { loop: false, fade: .05 }); act = MOVES[mvName].len; clock = 0; vel.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(mvName === 'Cut4' ? 5 : 3) }
 // 돌진 속도선: 지나온 자리에 가는 줄이 남았다가 사라짐
-const lines = [[-.2, .3, .9], [.16, .55, 1], [-.08, .85, .8], [.22, 1.1, .6], [-.24, .75, .6]].map(([s, y, l]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(.022, .022, 1), new THREE.MeshBasicMaterial({ color: y > .8 ? 0xe04048 : 0xf4e4e0, transparent: true, depthWrite: false })); m.visible = false; scene.add(m); return { m, s, y, l } }); let dashAge = 9, dashYaw = 0; const from = V(0, 0, 0);
-function dash() { if (dashT > 0 || (mvName === 'Dash2' && act > 0)) return; dashAge = 0; dashYaw = yaw; from.copy(P.position); mvName = 'Dash2'; clock = 0; play('Dash2', { loop: false, fade: .04 }); dashT = .12; act = .17 }
+const lines = [[-.2, .3, .9], [.16, .55, 1], [-.08, .85, .8], [.22, 1.1, .6], [-.24, .75, .6]].map(([s, y, l]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(.022, .022, 1), new THREE.MeshBasicMaterial({ color: y > .8 ? 0xe04048 : 0xf4e4e0, transparent: true, depthWrite: false })); m.visible = false; scene.add(m); return { m, s, y, l } }); let dashCd = 0, dashAge = 9, dashYaw = 0; const from = V(0, 0, 0);
+function dash() { if (dashCd > 0) return; dashCd = .5; queue = false; dashAge = 0; dashYaw = yaw; from.copy(P.position); mvName = 'Dash2'; clock = 0; play('Dash2', { loop: false, fade: .04 }); dashT = .12; act = .17 }
 const K = {}, ARW = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD' };
 addEventListener('keydown', e => { const k = ARW[e.code] || e.code; if (/^(Key[WASDJ]|Space)$/.test(k) && !(k === 'Space' && e.target.tagName === 'BUTTON')) e.preventDefault(); else return; if (!e.repeat) { if (k === 'KeyJ') attack(); if (k === 'Space') dash() } K[k] = 1 }); addEventListener('keyup', e => K[ARW[e.code] || e.code] = 0); addEventListener('blur', () => { for (const k in K) K[k] = 0 });
 let goal = null; const ray = new THREE.Raycaster(), pl = new THREE.Plane(V(0, 1, 0), 0), to = e => { ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }, cam); goal = ray.ray.intersectPlane(pl, V(0, 0, 0)) };
@@ -52,7 +52,7 @@ const vel = V(0, 0, 0), mv = V(0, 0, 0), tmp = V(0, 0, 0);
 function tick(dt) {
   const x = (K.KeyD || 0) - (K.KeyA || 0), y = (K.KeyS || 0) - (K.KeyW || 0); mv.set(x + y, 0, y - x);
   if (x || y) goal = null; else if (goal) { mv.copy(goal).sub(P.position); mv.y = 0; if (mv.length() < .12) { mv.set(0, 0, 0); goal = null } } if (mv.lengthSq()) mv.normalize();
-  act -= dt; dashT -= dt; if (queue && act <= .1) { queue = false; act = 0; attack() }
+  act -= dt; dashT -= dt; dashCd -= dt; $('dash').style.opacity = dashCd > 0 ? .45 : 1; if (queue && act <= .1) { queue = false; act = 0; attack() }
   if (mv.lengthSq() && act <= 0) { const a = Math.atan2(mv.x, mv.z); yaw += Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)) * Math.min(1, dt * 14) }
   if (dashT > 0) vel.set(Math.sin(yaw) * 11.5, 0, Math.cos(yaw) * 11.5); else if (mvName === 'Dash2' && act > 0 && vel.length() > 3) vel.setLength(3); else vel.lerp(tmp.copy(mv).multiplyScalar(act > 0 ? .6 : 4.2), Math.min(1, dt * 12));
   P.position.addScaledVector(vel, dt); P.position.x = THREE.MathUtils.clamp(P.position.x, -6.5, 6.5); P.position.z = THREE.MathUtils.clamp(P.position.z, -6.5, 6.5); P.rotation.y = yaw;

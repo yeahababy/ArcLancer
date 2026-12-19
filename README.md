@@ -51,13 +51,23 @@ npx serve .
 
 | 동작 | PC | 모바일 |
 |---|---|---|
-| 이동 | WASD | 왼쪽 조이스틱 |
-| 휩쓸기 3연격 | 좌클릭 | 베기 |
-| 관통 찌르기 (모았다 놓기) | 우클릭 길게 | 관통 길게 |
-| 회전 투척 | F | 투척 |
-| 섬광 일섬 (7초 대기) | Q | 섬광 |
+| 이동 | WASD 또는 방향키 | 왼쪽 조이스틱 |
+| 기본 3연격 | 좌클릭 또는 F | 베기 |
+| 직업 스킬 3개 | Q / E / R | 버튼 3개 |
 | 회피 (이동 방향으로 구르기, 무적) | Space | 회피 |
-| 달리기 | Shift 누르고 있기 (Ctrl은 Ctrl+W가 탭을 닫아서 안 씀) | 달리기 (켜기/끄기) |
+| 달리기 | Shift 누르고 있기 | 달리기 (켜기/끄기) |
+
+WASD로 움직이면 마우스 커서 쪽을, 방향키로 움직이면 가까운 적을 자동 조준한다(누르고 있는 방향의 적이 먼저).
+
+### 직업 스킬
+
+창술사 (`SKILLS.lancer`):
+
+- **Q 스핀스피어**: 창을 던져 총 10번 회전(`SPINS`), 한 바퀴에 한 번 타격. 타격마다 5% 확률로 밀쳐낸다(`SPIN_KB`). 창이 돌아올 때까지 받는 피해 110%(`VULN`).
+- **E 스트레이트**: 조준 방향으로 찌른다. 그 선 위에 적이 있으면 꿰뚫고 등 뒤로 이동한다.
+- **R 풀차지**: 최대 3초(`FULL_T`) 모은다. 피해는 모은 시간에 비례하고, 머리 위 막대가 다 차면 100%가 뜬다. 맞아도 풀리지 않지만 모으는 동안 받는 피해 110%. 구르면 취소된다.
+
+나머지 네 직업은 전용 스킬이 나올 때까지 `SKILLS_BASE`(회전 투척 / 관통 찌르기 / 섬광 일섬)를 쓴다.
 
 ## 연출 기준
 
@@ -72,7 +82,7 @@ npx serve .
 
 - 보스 페이즈 전환 방어막: **Arcane Shield — Painterly 3D / gonutyun-sketch** <https://github.com/gonutyun-sketch/Stylized-Game-VFX/tree/main/01-ArcaneShield>. 상업용 게임에 무료로 쓸 수 있고 출처 표기가 필수라 옵션 화면 아래에 적어 뒀다(지우지 말 것). 조건 전문은 `assets/vfx/ArcaneShield_LICENSE.md`. 바꾼 점: Unity HLSL → GLSL, 파랑 → 보라·진홍, 육각 무늬와 마법진 선을 굵게, 이미지 축소(`assets/shield_tex.js`).
 
-- 섬광 일섬(Q)의 효과음: **World Severance — Dotmoss** <https://github.com/gonutyun-sketch/Stylized-Cinematics/tree/main/01-WorldSeverance>, CC0 1.0(표기 의무 없음). 필요한 구간만 잘라 `assets/blade_snd.js`에 묶었다.
+- 섬광 일섬의 효과음: **World Severance — Dotmoss** <https://github.com/gonutyun-sketch/Stylized-Cinematics/tree/main/01-WorldSeverance>, CC0 1.0(표기 의무 없음). 필요한 구간만 잘라 `assets/blade_snd.js`에 묶었다.
 
 ## 테스트 훅
 

@@ -1125,29 +1125,6 @@ function streakFX(start, dir, len, width, dur, col = ORANGE, hot = HOT) {
   addFX({ update(dt) { t += dt; const k = t / dur; mat.uniforms.uFade.value = 1 - k * k; root.scale.set(1, 1 - k * 0.7, 1); return t < dur; },
     dispose() { scene.remove(root); geo.dispose(); mat.dispose(); } });
 }
-/* ink stroke: a brush mark that is drawn from one end to the other, holds, then dries out bristle by bristle.
-   Ivory with a black edge so it reads on the dark floor. With `roll` it faces the camera, otherwise it lies on the ground */
-const inkFS = `uniform sampler2D tI; uniform float uDraw,uDry,uRad; uniform vec3 uCol; varying vec2 vUv;
-void main(){
-  float m=texture2D(tI,vUv).a, soft=texture2D(tI,vUv,3.).a;
-  float bristle=fract(sin(floor(vUv.y*60.)*12.9898)*43758.5453);
-  // a stroke is laid down with a ragged front and dries bristle by bristle; a splash (uRad) shrinks back to its centre
-  if(uRad>.5){ if(length(vUv-.5)>.55*(1.-uDry)) discard; }
-  else if(vUv.x>uDraw*1.2-bristle*.2||bristle*.7+(1.-vUv.x)*.3<uDry) discard;
-  if(m>.5) gl_FragColor=vec4(uCol,1.); else if(soft>.1) gl_FragColor=vec4(.01,.006,.016,.9); else discard;
-}`;
-function inkFX(tex, pos, { yaw = 0, roll = null, len, width, draw = 0.06, hold = 0.2, dry = 0.35, col = new V3(1.05, 0.98, 0.9), center = true }) {
-  if (!tex) return false;
-  const geo = new THREE.PlaneGeometry(len, width); if (!center) geo.translate(len / 2, 0, 0);
-  const mat = new THREE.ShaderMaterial({ uniforms: { tI: { value: tex }, uDraw: { value: 0 }, uDry: { value: 0 }, uRad: { value: tex === INK.burst ? 1 : 0 }, uCol: { value: col } }, vertexShader: passVS, fragmentShader: inkFS, transparent: true, depthWrite: false, depthTest: roll === null, side: THREE.DoubleSide });
-  const m = new THREE.Mesh(geo, mat), root = new THREE.Group(); root.add(m); root.position.copy(pos); m.frustumCulled = false;
-  if (roll === null) { m.quaternion.copy(BASIS.flat); root.rotation.y = yaw; } else { m.rotation.z = roll; m.renderOrder = 20; root.quaternion.copy(camera.quaternion); }
-  scene.add(root);
-  let t = 0;
-  addFX({ update(dt) { t += dt; mat.uniforms.uDraw.value = t / draw; mat.uniforms.uDry.value = clamp((t - draw - hold) / dry, 0, 1); return t < draw + hold + dry; },
-    dispose() { scene.remove(root); geo.dispose(); mat.dispose(); } });
-  return true;
-}
 /* molten scars on the floor (straight lines and arcs) */
 const scorchFS = `uniform float uAge,uFade,uLen,uSeed,uArc,uTaper; varying vec2 vUv;
 float h(float n){ return fract(sin(n*12.9898+uSeed)*43758.5453); }
@@ -1391,13 +1368,8 @@ try {
   const { default: pack } = await import('./assets/shield_tex.js');
   await Promise.all(Object.entries(pack).map(async ([n, src]) => { const t = SHT[n] = await new THREE.TextureLoader().loadAsync(src); if (n !== 'seal') t.wrapS = t.wrapT = THREE.RepeatWrapping; }));
 } catch (e) { console.warn('Shield textures not loaded', e); delete SHT.seal; }
-// ink strokes and blade sounds for the ultimate (assets/ink.js, World Severance, CC0); without the file it looks and sounds as before
-const INK = {};
-try {
-  const pack = await import('./assets/ink.js');
-  await Promise.all(Object.entries(pack.tex).map(async ([n, src]) => { INK[n] = await new THREE.TextureLoader().loadAsync(src); }));
-  Snd.pack = pack.snd; Snd.decode();
-} catch (e) { console.warn('Ink strokes not loaded', e); }
+// blade sounds for the ultimate (assets/blade_snd.js, World Severance, CC0); without the file it sounds as before
+try { Snd.pack = (await import('./assets/blade_snd.js')).snd; Snd.decode(); } catch (e) { console.warn('Blade sounds not loaded', e); }
 $('startBtn').disabled = false;
 
 const _yq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _yax = new V3();
@@ -3309,7 +3281,6 @@ function updatePlayer(dt) {
         const dd = new V3().subVectors(P.pos, from).setY(0);
         if (dd.length() > 0.5) {
           streakFX(from.clone().setY(1.0), dd.clone().normalize(), dd.length(), 0.9, 0.35, VIOLET, new V3(3, 2.2, 4));
-          inkFX(INK.fly, from.clone().setY(0.06), { yaw: Math.atan2(dd.x, dd.z), len: dd.length() + 1, width: 0.85, draw: 0.08, hold: 0.3, dry: 0.5, center: false, col: new V3(0.62, 0.5, 0.95) });
         }
         camTarget.lerp(P.pos, 0.6);
         startSweep(-2.6, 2.6);
@@ -3320,17 +3291,14 @@ function updatePlayer(dt) {
         const c = P.pos.clone().setY(1.0);
         flareFX(c.clone().addScaledVector(fwd(P.attackYaw), 1.2), 2.2, 0.4, 0.03);
         Snd.boom(Snd.play('strike', 0.8) ? 0 : 1); shake = Math.min(1.2, shake + 0.5); hitstop = Math.max(hitstop, 0.1);
-        if (attackCone(4.1, Math.PI, 32, 10)) impactCut(c.clone().addScaledVector(fwd(P.attackYaw), 1.4), true);
+        if (attackCone(4.1, Math.PI, 32, 10)) impactCut(c.clone().addScaledVector(fwd(P.attackYaw), 1.4));
       }
       if (!P.hit2 && P.t >= 0.75) startSweep(2.4, -2.4);
       if (!P.hit2 && P.t >= 0.85) {
         P.hit2 = true;
         sweepFX(P.attackYaw, 2.5, -2.5, 1.0, 3.6, 1.15, -0.32, true);
         Snd.whoosh(0, 0.2, 600, 3200, 0.3);
-        // the last cut: one long brush stroke across the screen and a splash on the floor, with the heavier of the two sounds
-        const q = P.pos.clone().addScaledVector(fwd(P.attackYaw), 1.4);
-        inkFX(INK.great, q.clone().setY(1.1), { roll: rand(0.5, 0.75), len: 13, width: 0.7, draw: 0.05, hold: 0.14, dry: 0.4 });
-        inkFX(INK.burst, q.setY(0.05), { yaw: rand(0, 6), len: 5, width: 5, draw: 0.02, hold: 0.45, dry: 0.5, col: new V3(0.16, 0.05, 0.36) });
+        // the heavier of the two sounds
         const landed = attackCone(3.9, Math.PI, 22, 9); Snd.play('open', landed ? 0.9 : 0.45);
       }
       break;
@@ -4728,7 +4696,7 @@ function impactFlash() { // a one-frame white pop on heavy blows (respects the s
 /* the cut: on the biggest blows the picture is replaced for a moment by two drawn frames, white cracks on black and
    then white shards on grey. Rare on purpose (at least 2.5 s apart) and off with the shake option / reduced motion */
 let cutT = -9; const _cp = new V3();
-function impactCut(pos, ink = false) {
+function impactCut(pos) {
   if (!OPT.shake || reduced || time - cutT < 2.5) return false; cutT = time;
   const el = $('cut'), g = el.getContext('2d'), W = el.width = Math.ceil(innerWidth / 3), H = el.height = Math.ceil(innerHeight / 3);
   _cp.copy(pos).project(camera);
@@ -4738,20 +4706,11 @@ function impactCut(pos, ink = false) {
     const c = Math.cos(a), n = Math.sin(a), d = d0 + (d1 - d0) * m;
     g.beginPath(); g.moveTo(cx + c * d0, cy + n * d0); g.lineTo(cx + c * d - n * w, cy + n * d + c * w); g.lineTo(cx + c * d1, cy + n * d1); g.lineTo(cx + c * d + n * w, cy + n * d - c * w); g.fill();
   };
-  // the ultimate's cut is brushed: an ivory stroke on black, then the same stroke and a splash in black on paper
-  ink = ink && INK.great && INK.burst;
-  const brush = (tex, color, w, h, a) => {
-    const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h); const q = c.getContext('2d');
-    q.drawImage(tex.image, 0, 0, c.width, c.height); q.globalCompositeOperation = 'source-in'; q.fillStyle = color; q.fillRect(0, 0, c.width, c.height);
-    g.save(); g.translate(cx, cy); g.rotate(a); g.drawImage(c, -w / 2, -h / 2); g.restore();
-  };
   g.fillStyle = '#141316'; g.fillRect(0, 0, W, H); g.fillStyle = '#f4f1ea';
-  if (ink) brush(INK.great, '#f4f1ea', L * 1.05, H * 0.2, a0); else
   sliver(a0, -L * 0.6, L * 0.8, 2.2, 0.8); sliver(a0 + 1.75, -L * 0.4, L * 0.4, 1);
   for (let i = 0; i < 22; i++) { const a = rand(0, 6.28), d = rand(12, 42); sliver(a, d, d + rand(4, 16), rand(0.6, 1.8)); }
   el.hidden = false;
   setTimeout(() => {
-    if (ink) { g.fillStyle = '#b5b1aa'; g.fillRect(0, 0, W, H); brush(INK.burst, '#100e12', H * 1.15, H * 1.15, rand(0, 6)); brush(INK.great, '#100e12', L * 1.15, H * 0.34, a0); brush(INK.great, '#f4f1ea', L * 1.1, H * 0.07, a0); return; }
     g.fillStyle = '#9d9b9a'; g.fillRect(0, 0, W, H); g.fillStyle = '#f7f5f0';
     for (const o of [-0.07, 0.02, 0.1]) { sliver(a0 + o, 6, L, 7, 0.75); sliver(a0 + o + Math.PI, 6, L, 7, 0.75); }
     sliver(a0 + 1.75, -L * 0.4, L * 0.4, 1.4);

@@ -72,7 +72,7 @@ npx serve .
 
 - 보스 페이즈 전환 방어막: **Arcane Shield — Painterly 3D / gonutyun-sketch** <https://github.com/gonutyun-sketch/Stylized-Game-VFX/tree/main/01-ArcaneShield>. 상업용 게임에 무료로 쓸 수 있고 출처 표기가 필수라 옵션 화면 아래에 적어 뒀다(지우지 말 것). 조건 전문은 `assets/vfx/ArcaneShield_LICENSE.md`. 바꾼 점: Unity HLSL → GLSL, 파랑 → 보라·진홍, 육각 무늬와 마법진 선을 굵게, 이미지 축소(`assets/shield_tex.js`).
 
-- 섬광 일섬(Q)의 붓자국·효과음: **World Severance — Dotmoss** <https://github.com/gonutyun-sketch/Stylized-Cinematics/tree/main/01-WorldSeverance>, CC0 1.0(표기 의무 없음). 필요한 구간만 잘라 `assets/ink.js`에 묶었다.
+- 섬광 일섬(Q)의 효과음: **World Severance — Dotmoss** <https://github.com/gonutyun-sketch/Stylized-Cinematics/tree/main/01-WorldSeverance>, CC0 1.0(표기 의무 없음). 필요한 구간만 잘라 `assets/blade_snd.js`에 묶었다.
 
 ## 테스트 훅
 

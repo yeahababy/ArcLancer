@@ -1382,11 +1382,12 @@ function aimLimb(rig, bone, child, x, y, z, k) {
   _bq.setFromUnitVectors(_bb, _ba); _bb.set(0, 0, 0); bone.parent.getWorldQuaternion(_pq); bone.getWorldQuaternion(_bw);
   _bw.premultiply(_bq); _pq.invert().multiply(_bw); bone.quaternion.slerp(_pq, k); bone.updateMatrixWorld(true);
 }
+const POSE_BONES = ['spine_01', 'spine_02', 'neck_01', 'upperarm_r', 'lowerarm_r', 'upperarm_l', 'lowerarm_l'];
 // shot-putter's wind-up: chest turned to the right, spear hand drawn back behind the shoulder, left arm out in front
 function putPose(rig, k, c) {
-  const B = rig.bones, s = k * (0.75 + 0.25 * c), tr = Math.sin(time * 55) * 0.02 * c; // trembles more the fuller it gets
-  yawBone(B.spine_01, -0.3 * s); yawBone(B.spine_02, -0.3 * s + tr); yawBone(B.neck_01, 0.5 * s);
-  aimLimb(rig, B.upperarm_r, B.lowerarm_r, -0.55, 0.05, -0.8, k); aimLimb(rig, B.lowerarm_r, B.hand_r, -0.15, 0.75 + tr * 3, -0.1 - 0.35 * c, k);
+  const B = rig.bones, s = k * (0.75 + 0.25 * c);
+  yawBone(B.spine_01, -0.3 * s); yawBone(B.spine_02, -0.3 * s); yawBone(B.neck_01, 0.5 * s);
+  aimLimb(rig, B.upperarm_r, B.lowerarm_r, -0.55, 0.05, -0.8, k); aimLimb(rig, B.lowerarm_r, B.hand_r, -0.15, 0.75, -0.1 - 0.35 * c, k);
   aimLimb(rig, B.upperarm_l, B.lowerarm_l, 0.2, 0.12, 1, k); aimLimb(rig, B.lowerarm_l, B.hand_l, 0.02, 0.3, 1, k);
 }
 
@@ -1442,6 +1443,8 @@ class Rig {
     this.play(n, { fade: 0.2, from: at(n), speed: dir * this.rate * clamp(speed / (run ? runRate : walkRate), 0.6, this.back ? 2.4 : 1.7) });
   }
   update(dt) {
+    // take last frame's hand-made pose off first: the mixer skips bones whose clip value didn't change, so it would pile up
+    if (this.posed) { for (const [b, q] of this.posed) b.quaternion.copy(q); this.posed = null; }
     this.mixer.update(dt);
     if (this.headScale && this.headScale !== 1) this.bones.Head.scale.setScalar(this.headScale); // editor: head size
     this.legYaw = lerp(this.legYaw, this.legTarget, 1 - Math.exp(-12 * dt));
@@ -1451,6 +1454,7 @@ class Rig {
       yawBone(this.bones.spine_01, -this.legYaw * 0.55);
       yawBone(this.bones.spine_02, -this.legYaw * 0.45);
     }
+    if (this.putK > 0.001 || this.stabK > 0.001) this.posed = POSE_BONES.map(n => [this.bones[n], this.bones[n].quaternion.clone()]);
     if (this.putK > 0.001) putPose(this, this.putK, this.putC);
     if (this.stabK > 0.001 && !(this.putK > 0.5)) { const B = this.bones, k = this.stabK * 0.85; aimLimb(this, B.upperarm_r, B.lowerarm_r, -0.1, -0.15, 1, k); aimLimb(this, B.lowerarm_r, B.hand_r, 0.05, 0, 1, k); }
     // a VRM body copies this (hidden) skeleton's pose; its own hand then carries the weapon
@@ -2656,9 +2660,9 @@ const SKILLS_BASE = [
 ];
 const SKILLS = {
   lancer: [
-    ['throw', '스핀스피어', '스핀', '창을 던져 10번 회전 · 낮은 확률로 밀쳐냄 · 창이 돌아올 때까지 받는 피해 110%'],
-    ['straight', '스트레이트', '찌르기', '바라보는 방향으로 찌르기 · 적이 있으면 꿰뚫고 등 뒤로 이동'],
-    ['full', '풀차지', '풀차지', '최대 3초 힘 모으기 · 맞아도 안 풀림 · 모으는 동안 받는 피해 110%', true]
+    ['throw', '스핀스피어', '스핀', '창을 던져 10번 회전 · 낮은 확률로 밀쳐냄 · 창이 돌아올 때까지 이동 속도 절반, 받는 피해 110%'],
+    ['straight', '스트레이트', '찌르기', '창을 내지르며 앞으로 돌진 · 적이 있으면 꿰뚫고 등 뒤로 이동'],
+    ['full', '풀차지', '풀차지', '최대 3초 힘 모으기 · 맞아도 안 풀림 · 모으는 동안 받는 피해 110% · 대기 30초', true]
   ]
 };
 const skillSet = () => SKILLS[classId] || SKILLS_BASE;
@@ -2846,6 +2850,7 @@ const DUR = { sweep1: 0.36, sweep2: 0.44, sweep3: 0.7, pierce: 0.5, thrust: 0.35
 const CANCEL = { sweep1: 0.26, sweep2: 0.3, sweep3: 0.5, pierce: 0.38, thrust: 0.24, throw: 0.45, straight: 0.45, smash: 0.5 };
 const HIT_AT = { sweep1: 0.24, sweep2: 0.25, sweep3: 0.33 };
 const ULT_CD = 7;
+const FULL_CD = 30; // seconds between full charges, counted from the release (a cancelled one costs nothing)
 const FULL_T = 3, VULN = 1.1; // lancer: seconds to a full charge; damage taken while charging or while the spear is away
 const charging = () => P.state === 'charge' || P.state === 'full';
 const hurtMul = () => P.state === 'full' || (P.spearOut && wheel && wheel.ten) ? VULN : 1;
@@ -2854,7 +2859,7 @@ function canAct(a) {
   if (!running || hub || ED.open || P.state === 'dead' || P.state === 'ult' || P.state === 'getup' || P.state === 'nod') return false;
   if (a === 'dash') return P.dashCd <= 0 && P.state !== 'dash';
   if (P.spearOut) return false;
-  if (a === 'ult' && P.ultCd > 0) return false;
+  if ((a === 'ult' || a === 'full') && P.ultCd > 0) return false;
   if (P.state === 'idle') return true;
   if (charging()) return false;
   const c = CANCEL[P.state]; return c !== undefined && P.t >= c;
@@ -2862,7 +2867,7 @@ function canAct(a) {
 function act(a) {
   if (!running || paused) return;
   if (hub || ED.open) { if (hub && a !== 'dash') hubInteract(); return; } // prologue: any attack button talks
-  if (a === 'ult' && P.ultCd > 0) return;
+  if ((a === 'ult' || a === 'full') && P.ultCd > 0) return;
   if (canAct(a)) doAction(a); else buffer = { a, t: 0.35 };
 }
 function stopCharge() {
@@ -2931,7 +2936,7 @@ function lineTarget(f, len, width) {
 
 function releaseFull() {
   const lvl = P.charge; stopCharge();
-  P.attackYaw = P.facing; P.relLevel = lvl; setState('smash', DUR.smash);
+  P.attackYaw = P.facing; P.relLevel = lvl; setState('smash', DUR.smash); P.ultCd = FULL_CD;
   if (lvl >= 1) Snd.duck(0.13 / atkMul()); else Snd.servo(0, 0.7, 1.2);
 }
 function releaseCharge() {
@@ -3091,6 +3096,7 @@ function throwWheel() {
   P.spearOut = true; PM.spear.visible = false;
   Snd.whoosh(0, 0.25, 600, 2400, 0.3);
 }
+const SPIN_SLOW = 0.5; // move speed while the spear is away
 const SPINS = 10, SPIN_KB = 0.05; // turns per throw; chance per blow to knock the enemy back
 function updateWheel(dt) {
   const W = wheel; if (!W) return;
@@ -3296,7 +3302,7 @@ function updatePlayer(dt) {
   // a sprint faces where it runs; otherwise the body turns to the aim
   const faceTo = P.sprint ? Math.atan2(mv.x, mv.z) : targetYaw;
   if (st === 'idle' || st === 'charge' || st === 'full') P.facing = angLerp(P.facing, faceTo, 1 - Math.exp(-(st === 'idle' ? (P.sprint ? 10 : 16) : 8) * dt));
-  const mul = (SPEED_MUL[st] ?? 1) * (P.sprint ? SPRINT_MUL : 1);
+  const mul = (SPEED_MUL[st] ?? 1) * (P.sprint ? SPRINT_MUL : 1) * (P.spearOut && wheel && wheel.ten ? SPIN_SLOW : 1);
   // stepping backward or sideways away from the aim is slower than running forward, so the feet keep up
   let back = 1;
   if (mv.lengthSq() > 0.01) back = 1 - 0.42 * clamp((angDiff(P.facing, Math.atan2(mv.x, mv.z)) - 1.2) / 0.85, 0, 1);
@@ -3360,13 +3366,14 @@ function updatePlayer(dt) {
           smokeFX(o.clone().setY(0.4), 4, 0.5, 1.1);
           attackLine(o, d, len, 0.6, 18, 2);
         } else {
-          const tip = o.clone().addScaledVector(f, 2.9).setY(1.2);
-          arcFX({ pos: tip, yaw: P.attackYaw, mode: 'ring', r0: 0.3, r1: 0.48, a0: 0, a1: Math.PI * 2, sweep: 0.05, dur: 0.26, grow: 1.3 });
-          streakFX(o.clone().addScaledVector(f, 0.5).setY(1.2), f, 3.2, 0.3, 0.2);
+// nobody there: the same lunge, carried forward behind the spear
+          P.stFrom = o; P.stTo = o.clone().addScaledVector(f, 4.5);
+          streakFX(o.clone().setY(1.0), f, 4.2, 0.9, 0.3, VIOLET, new V3(3, 2.2, 4));
+          smokeFX(o.clone().setY(0.3), 4, 0.5, 1.1);
         }
       }
       // carried through the enemy to the far side
-      if (P.stTo) { const k = clamp((P.t - 0.12) / 0.12, 0, 1); P.pos.lerpVectors(P.stFrom, P.stTo, 1 - (1 - k) * (1 - k)); if (k >= 1) P.stTo = null; }
+      if (P.stTo) { const k = clamp((P.t - 0.12) / (P.stTgt ? 0.12 : 0.2), 0, 1); P.pos.lerpVectors(P.stFrom, P.stTo, 1 - (1 - k) * (1 - k)); if (k >= 1) P.stTo = null; }
       break;
     }
     case 'pierce': case 'smash': {
@@ -4909,7 +4916,7 @@ function updateHUD(dt) {
     $('wave').textContent = wave; $('score').textContent = score.toLocaleString('ko-KR'); $('rtime').textContent = fmtTime(raid.time);
     $('ultTxt').textContent = P.ultCd > 0 ? `${Math.ceil(P.ultCd)}초` : '준비';
   }
-  $('ult').style.transform = `scaleX(${1 - P.ultCd / ULT_CD})`;
+  $('ult').style.transform = `scaleX(${1 - P.ultCd / (skillSet()[2][0] === 'full' ? FULL_CD : ULT_CD)})`;
   const cb = $('chargeBar'), full = P.state === 'full'; cb.hidden = !full;
   if (full) {
     PM.rig.root.getWorldPosition(_hp); _hp.y += 2.15; _hp.project(camera);

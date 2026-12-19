@@ -250,6 +250,11 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 #fade{position:fixed;inset:0;z-index:13;background:#000;opacity:0;pointer-events:none;transition:opacity .2s}
 #fade.on{opacity:1}
 
+/* short laptop windows: the whole title screen fits without cutting the logo */
+@media (min-width:761px) and (max-height:1000px){#overlay h1{font-size:62px}#overlay .ctl{max-width:none;width:max-content}}
+/* bright regions (snow): the corner readouts keep their edge */
+body.bright .keys,body.bright .mm-cap,body.bright #banner,body.bright .tr{text-shadow:0 0 3px #0b0d12,0 1px 2px #0b0d12,0 0 8px rgba(11,13,18,.8)}
+body.bright .keys{color:var(--ink)}
 /* augment cards: three face-down cards on a dark stage; tier colour = --tc (frame) / --tg (light) */
 #cards{position:fixed;inset:0;z-index:18;display:grid;place-content:center;justify-items:center;gap:clamp(18px,4vh,34px);padding:16px;background:radial-gradient(70% 60% at 50% 58%,rgba(34,26,14,.6),rgba(4,4,6,.9));animation:cardsIn .3s ease-out}
 #cards.closing{opacity:0;transition:opacity .2s}
@@ -414,13 +419,14 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
   <div class="panel">
     <div class="eyebrow" id="ovEyebrow">던전 · 보스 레이드</div>
     <h1 id="ovTitle">ARC<br><em>LANCER</em></h1>
-    <p id="ovText">문으로 이어진 던전의 방마다 중간 보스가 지키고 있습니다. 모두 쓰러뜨리면 가장 깊은 방의 봉인이 풀리고, 세 페이즈로 싸우는 보스가 기다립니다. 쓰러지면 새로 만들어진 던전에서 다시 시작합니다.</p>
+    <p id="ovText">지역을 골라 원정을 떠나세요. 방마다 지키는 중간 보스를 모두 쓰러뜨리면 가장 깊은 곳의 봉인이 풀립니다.</p>
     <dl class="ctl" id="ovCtl"></dl>
     <div class="result" id="ovResult" hidden>
       <div><span id="rWaveL">도달 페이즈</span><b id="rWave">0</b></div>
       <div>점수<b id="rScore">0</b></div>
       <div>최고 기록<b id="rBest">0</b></div>
     </div>
+    <div class="class-pick" id="regionPick" role="group" aria-label="지역 선택"></div>
     <div class="class-pick" id="classPick" role="group" aria-label="직업 선택"></div>
     <div class="hero-pick" id="heroPick" role="group" aria-label="캐릭터 선택"></div>
     <div class="title-row">
@@ -543,10 +549,10 @@ const _isoR = new V3(), _isoU = new V3(), _isoF = new V3();
 isoCam.position.copy(_isoDir).multiplyScalar(ISO.dist); isoCam.lookAt(0, 0, 0); isoCam.updateMatrixWorld();
 _isoR.setFromMatrixColumn(isoCam.matrixWorld, 0); _isoU.setFromMatrixColumn(isoCam.matrixWorld, 1); _isoF.setFromMatrixColumn(isoCam.matrixWorld, 2);
 const fxMat = new THREE.ShaderMaterial({
-  uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, span: { value: 89 }, dc: { value: 39 / 89 }, glow: { value: 0.6 }, gth: { value: 0.88 } },
+  uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, span: { value: 89 }, dc: { value: 39 / 89 }, glow: { value: 0.6 }, gth: { value: 0.88 }, haze: { value: new V3(0.05, 0.035, 0.025) }, grade: { value: new V3(1.06, 0.99, 0.88) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: `
-    uniform sampler2D tC, tD; uniform vec2 res; uniform float span, dc, glow, gth; varying vec2 vUv;
+    uniform sampler2D tC, tD; uniform vec2 res; uniform float span, dc, glow, gth; uniform vec3 haze, grade; varying vec2 vUv;
     float D(vec2 o){ return texture2D(tD, vUv + o / res).x; }
     vec3 C(vec2 o){ vec3 c = texture2D(tC, vUv + o / res).rgb; return (any(isnan(c)) || any(isinf(c))) ? vec3(0.) : min(c, vec3(32.)); }
     void main(){
@@ -559,13 +565,13 @@ const fxMat = new THREE.ShaderMaterial({
         float ao = 0.;
         for (int i = 0; i < 8; i++) { float a = float(i) * 0.785 + 0.39; float dz = d - D(vec2(cos(a), sin(a)) * 3.); ao += (dz > 0.12 * w && dz < 1.1 * w) ? 1. : 0.; }
         c *= 1. - ao / 8. * 0.45;
-        c = mix(c, vec3(0.05, 0.035, 0.025), smoothstep(dc + 4. * w, dc + 14. * w, d) * 0.6);
+        c = mix(c, haze, smoothstep(dc + 4. * w, dc + 14. * w, d) * 0.6);
       }
       vec3 g = vec3(0.);
       // golden-angle spiral: an even round halo, no star rays
       for (int i = 0; i < 24; i++) { float fi = float(i) + 0.5, r = sqrt(fi / 24.) * 8., a = fi * 2.39996; g += max(C(vec2(cos(a), sin(a)) * r) - gth, 0.) * (1. - r / 9.); }
       c += g * 0.045 * glow;
-      c *= vec3(1.06, 0.99, 0.88);
+      c *= grade;
       vec2 q = vUv - 0.5; c *= 1. - dot(q, q) * 0.7;
       gl_FragColor = vec4(c, 1.);
     }`
@@ -626,7 +632,7 @@ function renderFrame() {
 }
 addEventListener('resize', resize); resize();
 
-scene.add(new THREE.HemisphereLight(0x8a96b8, 0x0c0d10, 0.65));
+const hemi = new THREE.HemisphereLight(0x8a96b8, 0x0c0d10, 0.65); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xc4d2ff, 1.4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -2834,7 +2840,7 @@ function makeEnemy(type, x, z) {
 
 /* ---------------- player state ---------------- */
 const P = {
-  pos: new V3(), vel: new V3(), kv: new V3(), facing: 0, attackYaw: 0,
+  pos: new V3(), vel: new V3(), wantV: new V3(), walkV: new V3(), slip: false, kv: new V3(), facing: 0, attackYaw: 0,
   state: 'idle', t: 0, dur: 0, hitDone: false, hit2: false, tp: false, hitSet: new Set(),
   chain: 0, chainTimer: 0, hp: 100, maxHp: 100, inv: 0, dashCd: 0, ultCd: 0, charge: 0, chargeReady: false,
   relDir: new V3(), walkPhase: 0, moveAmt: 0, swFrom: 0, swTo: 0, swT: 9, spearOut: false
@@ -3306,7 +3312,11 @@ function updatePlayer(dt) {
   // stepping backward or sideways away from the aim is slower than running forward, so the feet keep up
   let back = 1;
   if (mv.lengthSq() > 0.01) back = 1 - 0.42 * clamp((angDiff(P.facing, Math.atan2(mv.x, mv.z)) - 1.2) / 0.85, 0, 1);
-  P.vel.copy(mv).multiplyScalar(6.2 * mul * back);
+  P.wantV.copy(mv).multiplyScalar(6.2 * mul * back);
+  // on ice the walk only drifts toward where you steer, and keeps going after you let go
+  P.slip = ICE.length > 0 && !hub && st !== 'dead' && onIce(P.pos);
+  if (P.slip) P.walkV.lerp(P.wantV, 1 - Math.exp(-1.9 * dt)); else if (ICE.length) P.walkV.lerp(P.wantV, 1 - Math.exp(-22 * dt)); else P.walkV.copy(P.wantV);
+  P.vel.copy(P.walkV);
   P.moveAmt = lerp(P.moveAmt, mv.length() * (mul > 0.5 ? 1 : 0.3), 1 - Math.exp(-10 * dt));
   const f = fwd(P.attackYaw);
 
@@ -3445,6 +3455,7 @@ function updatePlayer(dt) {
     }
     case 'dash': {
       P.vel.copy(P.relDir).multiplyScalar(P.t < 0.32 ? 10 : 3);
+      if (P.slip) P.walkV.copy(P.relDir).multiplyScalar(6); // a roll on ice slides on
       if (Math.random() < 0.5) emitSpark(P.pos.x, 0.05, P.pos.z, rand(-1, 1), rand(1, 2), rand(-1, 1), 0.25, 0.5);
       break;
     }
@@ -4162,7 +4173,7 @@ const minisLeft = () => RUN.list.filter(r => r.type === 'mini' && !r.cleared).le
 const miniTotal = () => RUN.list.filter(r => r.type === 'mini').length;
 function newRun() {
   const d = genDungeon();
-  RUN = { rooms: d.rooms, list: d.list, cur: null, room: null, boss: BOSSES[0] };
+  RUN = { region: regionId, rooms: d.rooms, list: d.list, cur: null, room: null, boss: BOSSES[0] };
   score = 0; P.maxHp = CLS.hp; P.hp = P.maxHp; P.ultCd = 0;
   raid = { mode: 'none', clear: true, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
 }
@@ -4181,8 +4192,201 @@ let doorMesh = {};
 let throneAt = null; // wall ('N' | 'W') the current room's throne stands against
 function clearRoom() {
   throneAt = null;
-  for (const c of [...roomGroup.children]) { roomGroup.remove(c); c.traverse(o => o.geometry && o.geometry.dispose()); }
+  for (const c of [...roomGroup.children]) { roomGroup.remove(c); if (c.isInstancedMesh) { c.dispose(); continue; } c.traverse(o => o.geometry && o.geometry.dispose()); }
+  ICE = [];
   doorMesh = {};
+}
+/* ---------------- regions ----------------
+   A run takes place in one region. Rooms, doors and fights are shared; a region only swaps the look (ground, walls,
+   light, weather, scatter) and adds one ground rule. 'keep' = the dungeon, 'snow' = the snowy forest with slippery ice. */
+const REGIONS = {
+  keep: { name: '잊힌 성채', enter: '던전 입구', rule: '',
+    bg: 0x0d0f15, haze: [0.05, 0.035, 0.025], grade: [1.06, 0.99, 0.88], hemi: [0x8a96b8, 0x0c0d10, 0.65], sun: [0xc4d2ff, 1.4], rough: 0.78, metal: 0.15 },
+  snow: { name: '눈 덮인 숲', enter: '눈 덮인 숲', rule: '푸른 얼음 위에서는 미끄러집니다',
+    bg: 0x1a2436, haze: [0.05, 0.075, 0.13], grade: [0.95, 1, 1.07], hemi: [0x9fb4e0, 0x2c3850, 0.7], sun: [0xffdcc0, 1.25], rough: 0.95, metal: 0 }
+};
+const REGION_IDS = Object.keys(REGIONS);
+let regionId = 'keep'; try { const r = localStorage.getItem('arcLancerRegion'); if (REGIONS[r]) regionId = r; } catch (e) {}
+const inSnow = () => !!RUN && RUN.region === 'snow';
+const pixTex = (S, draw, rep) => { const t = cnv(S, S, draw); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; return t; };
+// snow: wide uneven drifts in close tones, dithered where they meet, with a few glints
+function makeSnowTex() {
+  const S = 512, tones = ['#8092b0', '#889ab7', '#90a2be', '#98aac5'], lat = {};
+  // value noise that wraps at the texture's edge
+  const L = (n, i, j) => lat[n + '|' + (i + n) % n + '|' + (j + n) % n] ??= Math.random();
+  const N = (n, x, y) => { const u = x / S * n, v = y / S * n, i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, a = f * f * (3 - 2 * f), b = g * g * (3 - 2 * g); return lerp(lerp(L(n, i, j), L(n, i + 1, j), a), lerp(L(n, i, j + 1), L(n, i + 1, j + 1), a), b); };
+  return pixTex(S, g => {
+    const im = g.createImageData(S, S), rgb = tones.map(t => [1, 3, 5].map(i => parseInt(t.slice(i, i + 2), 16)));
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const v = N(5, x, y) * 0.55 + N(13, x, y) * 0.3 + N(34, x, y) * 0.15, d = [0, 2, 3, 1][(x & 1) + (y & 1) * 2] / 4 - 0.375;
+      const c = rgb[clamp(Math.floor((v - 0.5) * 7 + 2 + d * 0.8), 0, 3)], i = (y * S + x) * 4;
+      im.data[i] = c[0]; im.data[i + 1] = c[1]; im.data[i + 2] = c[2]; im.data[i + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    for (let n = 0; n < 420; n++) { g.fillStyle = n % 3 ? '#b4c5da' : '#7486a4'; g.fillRect(Math.random() * S | 0, Math.random() * S | 0, n % 4 ? 1 : 2, 1); }
+  }, 10);
+}
+const GROUND_TEX = { keep: ground.material.map, snow: makeSnowTex() };
+let themeOn = 'keep';
+function applyTheme(id) {
+  if (themeOn === id) return; themeOn = id;
+  const T = REGIONS[id], m = ground.material;
+  document.body.classList.toggle('bright', id === 'snow');
+  m.map = GROUND_TEX[id]; m.roughness = T.rough; m.metalness = T.metal;
+  scene.background.set(T.bg); scene.fog.color.set(T.bg);
+  fxMat.uniforms.haze.value.set(...T.haze); fxMat.uniforms.grade.value.set(...T.grade);
+  hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2];
+  sun.color.set(T.sun[0]); sun.intensity = T.sun[1];
+}
+/* snow forest pieces: one vertex-coloured material for rock, trees and shrubs */
+const natureMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.25 });
+const snowOutMat = new THREE.MeshStandardMaterial({ color: 0x53627e, roughness: 1, envMapIntensity: 0.2 });
+const iceMat = new THREE.MeshStandardMaterial({ map: pixTex(128, (g, S) => {
+  g.fillStyle = '#5f8fae'; g.fillRect(0, 0, S, S);
+  for (let n = 0; n < 90; n++) { g.fillStyle = n % 2 ? '#6b9bb8' : '#5686a6'; const x = Math.random() * S | 0, y = Math.random() * S | 0, l = 4 + Math.random() * 12 | 0; for (let k = 0; k < l; k++) g.fillRect((x + k) % S, (y + k) % S, 2, 1); } // sheen
+  // long cracks with a side branch
+  const crack = (x, y, a, n, c) => { g.fillStyle = c; for (let k = 0; k < n; k++) { g.fillRect((x + S * 4 | 0) % S, (y + S * 4 | 0) % S, 1, 1); if (k % 11 === 0) a += rand(-0.7, 0.7); x += Math.cos(a); y += Math.sin(a); if (k === (n >> 1) && n > 30) crack(x, y, a + (Math.random() < 0.5 ? 0.9 : -0.9), n >> 2, '#93bcd0'); } };
+  for (let n = 0; n < 5; n++) crack(Math.random() * S, Math.random() * S, rand(0, 6.28), 70, '#a9cddd');
+}, 0.25), roughness: 0.3, metalness: 0, envMapIntensity: 0.5 });
+const iceRimMat = new THREE.MeshStandardMaterial({ color: 0xb4c6dc, roughness: 1, envMapIntensity: 0.2 });
+const hash3 = (x, y, z) => { const h = Math.sin(Math.round(x * 50) * 12.9898 + Math.round(y * 50) * 78.233 + Math.round(z * 50) * 37.719) * 43758.5453; return h - Math.floor(h); };
+const SNOW_C = new THREE.Color(0xb9c9de), _vc = new THREE.Color();
+// several geometries → one, each painted by its own colour function (face centre, face normal, random)
+function paintMerge(parts) {
+  const pos = [], col = [], a = new V3(), b = new V3(), c = new V3(), n = new V3(), q = new V3();
+  for (const [geo, paint] of parts) {
+    const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position;
+    for (let i = 0; i < p.count; i += 3) {
+      a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+      n.copy(b).sub(a).cross(q.copy(c).sub(a)).normalize(); q.copy(a).add(b).add(c).divideScalar(3);
+      const k = paint(q, n, hash3(q.x, q.y, q.z));
+      for (const v of [a, b, c]) { pos.push(v.x, v.y, v.z); col.push(k.r, k.g, k.b); }
+    }
+    if (g !== geo) g.dispose(); geo.dispose();
+  }
+  const o = new THREE.BufferGeometry();
+  o.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); o.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  o.computeVertexNormals(); return o;
+}
+const flatC = hex => { const c = new THREE.Color(hex); return (q, n, h) => _vc.copy(c).multiplyScalar(0.88 + h * 0.24); };
+const rockC = hex => { const c = new THREE.Color(hex); return (q, n, h) => n.y > 0.55 ? _vc.copy(SNOW_C).multiplyScalar(0.92 + h * 0.12) : _vc.copy(c).multiplyScalar(0.72 + h * 0.5); };
+function firGeo(tiers, r0, h0) {
+  const parts = [[new THREE.CylinderGeometry(0.07, 0.11, 0.6, 5).translate(0, 0.3, 0), flatC(0x3f3028)]], green = new THREE.Color(0x2c4a48);
+  for (let i = 0; i < tiers; i++) {
+    const k = i / tiers, r = r0 * (1 - k * 0.72), h = h0 * (1 - k * 0.3), y = 0.4 + i * h0 * 0.52;
+    const g = new THREE.ConeGeometry(r, h, 9, 3).rotateY(i * 1.3), p = g.attributes.position;
+    for (let j = 0; j < p.count; j++) { // ragged, drooping skirts
+      const x = p.getX(j), z = p.getZ(j), low = 0.5 - p.getY(j) / h, s = 1 + (hash3(x, i, z) - 0.5) * 0.4 * low;
+      p.setXYZ(j, x * s, p.getY(j) - low * 0.1 * hash3(z, i, x), z * s);
+    }
+    g.translate(0, y + h / 2, 0);
+    const top = y + h;
+    // snow lies on the upper part of every tier
+    parts.push([g, (q, n, hh) => n.y < 0 ? _vc.copy(green).multiplyScalar(0.5) : (top - q.y) / h + (hh - 0.5) * 0.5 < 0.62 ? _vc.copy(SNOW_C).multiplyScalar(0.9 + hh * 0.15) : _vc.copy(green).multiplyScalar(0.8 + hh * 0.5)]);
+  }
+  return paintMerge(parts);
+}
+function bareGeo() {
+  const parts = [[new THREE.CylinderGeometry(0.04, 0.1, 2.4, 5).translate(0, 1.2, 0), flatC(0x4b3d38)]];
+  for (let i = 0; i < 7; i++) { const l = 0.95 - i * 0.09; parts.push([new THREE.CylinderGeometry(0.012, 0.035, l, 4).translate(0, l / 2, 0).rotateZ(0.95).rotateY(i * 2.4).translate(0, 0.95 + i * 0.2, 0), (q, n, h) => n.y > 0.45 ? _vc.copy(SNOW_C) : _vc.set(0x4b3d38).multiplyScalar(0.8 + h * 0.4)]); }
+  return paintMerge(parts);
+}
+function boulderGeo() {
+  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;
+  for (let j = 0; j < p.count; j++) { const x = p.getX(j), y = p.getY(j), z = p.getZ(j), s = 0.78 + hash3(x, y, z) * 0.4; p.setXYZ(j, x * s, y * s * 0.8, z * s); }
+  return paintMerge([[g, rockC(0x5c6272)]]);
+}
+function shrubGeo() {
+  const parts = [];
+  for (let i = 0; i < 6; i++) parts.push([new THREE.CylinderGeometry(0.008, 0.016, 0.42, 3).translate(0, 0.21, 0).rotateZ(0.25 + (i % 3) * 0.22).rotateY(i * 1.05), (q, n, h) => q.y > 0.3 ? _vc.copy(SNOW_C) : _vc.set(0x6a4c3c).multiplyScalar(0.8 + h * 0.4)]);
+  return paintMerge(parts);
+}
+let NATURE = null; // made on the first visit
+const nature = () => NATURE || (NATURE = { fir: firGeo(4, 0.95, 1.25), firS: firGeo(3, 0.62, 0.85), bare: bareGeo(), rock: boulderGeo(), shrub: shrubGeo() });
+// list of [x, y, z, size, turn] → one draw call
+function scatter(kind, list, shadow = true) {
+  if (!list.length) return;
+  const m = new THREE.InstancedMesh(nature()[kind], natureMat, list.length), o = new THREE.Object3D();
+  list.forEach(([x, y, z, s, ry], i) => { o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+  m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false; m.userData.shared = true; roomGroup.add(m);
+}
+// a block of cliff from (x0,z0) to (x1,z1): craggy sides, snow on top. Sides never bulge out past the block, so the room keeps its size
+function cliff(x0, z0, x1, z1, h) {
+  const w = x1 - x0, d = z1 - z0, seg = l => Math.max(1, Math.round(l / 0.6)), g = new THREE.BoxGeometry(w, h, d, seg(w), seg(h), seg(d)), p = g.attributes.position;
+  for (let j = 0; j < p.count; j++) {
+    let x = p.getX(j), y = p.getY(j) + h / 2, z = p.getZ(j); const wx = x + (x0 + x1) / 2, wz = z + (z0 + z1) / 2;
+    const a = hash3(wx, y, wz), b = hash3(wz, wx, y), lean = y / h * 0.18;
+    if (Math.abs(x) > w / 2 - 0.01) x -= Math.sign(x) * (a * 0.42 + lean);
+    if (Math.abs(z) > d / 2 - 0.01) z -= Math.sign(z) * (b * 0.42 + lean);
+    if (y > h - 0.01) y += (a - 0.5) * 0.3; else if (y > 0.01) y += (b - 0.5) * 0.25;
+    p.setXYZ(j, x + (x0 + x1) / 2, y, z + (z0 + z1) / 2);
+  }
+  const m = new THREE.Mesh(paintMerge([[g, rockC(0x565d70)]]), natureMat); m.castShadow = m.receiveShadow = true; roomGroup.add(m);
+}
+/* ice: wobbly round sheets. The same outline is used for the drawing and for the slipping */
+let ICE = [];
+const iceR = (c, a) => c.r * (1 + 0.14 * Math.sin(a * 2 + c.p) + 0.08 * Math.sin(a * 3 + c.p * 2.3));
+function onIce(p) { for (const c of ICE) { const dx = p.x - c.x, dz = p.z - c.z; if (Math.hypot(dx, dz) < iceR(c, Math.atan2(dz, dx))) return true; } return false; }
+function layIce(r) {
+  const n = r.type === 'start' ? 1 : r.type === 'boss' ? 4 : 3;
+  for (let t = 0; ICE.length < n && t < 60; t++) {
+    const c = { x: rand(-r.hw + 2.6, r.hw - 2.6), z: rand(-r.hd + 2.6, r.hd - 2.6), r: rand(1.5, 2.3), p: rand(0, 6) };
+    if (Math.hypot(c.x, c.z) < (r.type === 'start' ? 3.4 : 0) || ICE.some(o => Math.hypot(o.x - c.x, o.z - c.z) < o.r + c.r + 1.2)) continue;
+    ICE.push(c);
+    for (const [k, mat, y] of [[0.14, iceRimMat, 0.005], [0, iceMat, 0.008]]) {
+      const sh = new THREE.Shape();
+      for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2, R = iceR(c, a) + k * (0.6 + hash3(i, c.x, c.z)); sh[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R, -Math.sin(a) * R); }
+      const g = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + c.x, uv.getY(i) - c.z); // every sheet shows another part of the crack pattern
+      const m = new THREE.Mesh(g, mat); m.position.set(c.x, y, c.z); m.receiveShadow = true; roomGroup.add(m);
+    }
+  }
+}
+// the forest around a room: cliffs with firs on top behind it (N, W), low snowbanks and treetops in front (S, E)
+function buildSnow(r) {
+  const { hw, hd } = r, D = DOOR_W / 2, H = OPT.pixel ? BACK_WALL_H : WALL_H, X = hw + 14, Z = hd + 14, back = 8;
+  const N = r.doors.N ? [[-hw - back, -D], [D, X]] : [[-hw - back, X]], W = r.doors.W ? [[-hd, -D], [D, Z]] : [[-hd, Z]];
+  for (const [a, b] of N) cliff(a, -hd - back, b, -hd, H);
+  for (const [a, b] of W) cliff(-hw - back, a, -hw, b, H);
+  const S = r.doors.S ? [[-hw, -D], [D, hw + 1]] : [[-hw, hw + 1]], E = r.doors.E ? [[-hd, -D], [D, hd]] : [[-hd, hd]];
+  for (const [a, b] of S) cliff(a, hd, b, hd + 1, 0.55);
+  for (const [a, b] of E) cliff(hw, a, hw + 1, b, 0.55);
+  layIce(r);
+  if (!OPT.pixel) return;
+  const fir = [], firS = [], bare = [], rock = [], shrub = [], turn = () => rand(0, 6.28);
+  const tree = (x, y, z, s = 1) => { const k = Math.random(); (k < 0.6 ? fir : k < 0.88 ? firS : bare).push([x, y, z, rand(0.8, 1.2) * s, turn()]); };
+  const gapN = x => r.doors.N && Math.abs(x) < D + 0.8, gapW = z => r.doors.W && Math.abs(z) < D + 0.8;
+  for (let x = -hw - 7; x < X - 1; x += 1.25) for (let z = 1; z < back - 0.5; z += 1.6) { const px = x + rand(-0.5, 0.5); if (Math.random() < 0.8 && !gapN(px)) tree(px, H - 0.1, -hd - z - rand(0, 0.7)); }
+  for (let z = -hd + 0.5; z < Z - 1; z += 1.25) for (let x = 1; x < back - 0.5; x += 1.6) { const pz = z + rand(-0.5, 0.5); if (Math.random() < 0.8 && !gapW(pz)) tree(-hw - x - rand(0, 0.7), H - 0.1, pz); }
+  // in front: far enough down that no tree covers the fighting ground
+  for (let x = -hw; x < hw + 12; x += 1.7) for (let z = 5.5; z < 13; z += 1.9) if (Math.random() < 0.7 && !(r.doors.S && Math.abs(x) < D + 1)) tree(x + rand(-0.6, 0.6), 0, hd + z + rand(-0.6, 0.6));
+  for (let z = -hd; z < hd + 4; z += 1.7) for (let x = 5.5; x < 13; x += 1.9) if (Math.random() < 0.7 && !(r.doors.E && Math.abs(z) < D + 1)) tree(hw + x + rand(-0.6, 0.6), 0, z + rand(-0.6, 0.6));
+  // along the foot of the cliffs and the edges of the room
+  for (let x = -hw + 0.6; x < hw; x += rand(0.9, 2)) if (!gapN(x)) (Math.random() < 0.3 ? firS : rock).push([x, 0, -hd + rand(0.05, 0.25), Math.random() < 0.5 ? 0.35 : rand(0.3, 0.5), turn()]);
+  for (let z = -hd + 0.9; z < hd; z += rand(0.9, 2)) if (!gapW(z)) (Math.random() < 0.3 ? firS : rock).push([-hw + rand(0.05, 0.25), 0, z, Math.random() < 0.5 ? 0.35 : rand(0.3, 0.5), turn()]);
+  for (let i = 0, n = Math.round(hw * hd * 0.16); i < n; i++) {
+    const x = rand(-hw + 0.4, hw - 0.4), z = rand(-hd + 0.4, hd - 0.4);
+    if (Math.abs(x) < hw * 0.6 && Math.abs(z) < hd * 0.6 || onIce({ x, z })) continue;
+    if (Math.random() < 0.65) shrub.push([x, 0, z, rand(0.7, 1.2), turn()]); else rock.push([x, 0, z, rand(0.1, 0.22), turn()]);
+  }
+  scatter('fir', fir); scatter('firS', firS); scatter('bare', bare); scatter('rock', rock); scatter('shrub', shrub, false);
+  placeTorches(r, 0.5);
+  if (SC.barrel && r.type === 'boss') dressWalls(r);
+}
+/* falling snow: a box of flakes that follows the camera and wraps around */
+const FLAKES = 260, FBOX = [30, 11, 30];
+const flakes = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(Float32Array.from({ length: FLAKES * 3 }, (_, i) => Math.random() * FBOX[i % 3]), 3)),
+  new THREE.PointsMaterial({ color: 0xe6eefb, size: 3, sizeAttenuation: false, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
+flakes.frustumCulled = false; flakes.visible = false; scene.add(flakes);
+function updateSnow(dt) {
+  flakes.visible = inSnow() && !!RUN.room && !ED.open; if (!flakes.visible) return;
+  const p = flakes.geometry.attributes.position, A = p.array, mod = (v, m) => ((v % m) + m) % m, o = [camTarget.x - 15, 0, camTarget.z - 15];
+  for (let i = 0; i < FLAKES; i++) {
+    const sp = 0.7 + (i % 7) * 0.12, j = i * 3;
+    A[j] += (0.7 + Math.sin(time * 0.9 + i) * 0.5) * dt; A[j + 1] -= 1.5 * sp * dt; A[j + 2] += (0.25 + Math.cos(time * 0.7 + i * 2) * 0.3) * dt;
+    for (let k = 0; k < 3; k++) A[j + k] = o[k] + mod(A[j + k] - o[k], FBOX[k]);
+  }
+  p.needsUpdate = true;
 }
 /* ---- iso dressing: brick back walls, wall torches (light, smoke, embers), floor clutter ---- */
 const BACK_WALL_H = 2.4;
@@ -4197,13 +4401,15 @@ const brickMat = new THREE.MeshStandardMaterial({ map: cnv(64, 64, (g, w, h) => 
 brickMat.map.magFilter = THREE.NearestFilter; brickMat.map.wrapS = brickMat.map.wrapT = THREE.RepeatWrapping; brickMat.map.repeat.set(3, 2); brickMat.map.colorSpace = THREE.SRGBColorSpace;
 // four torch lights made once: the light count never changes, so no shader rebuild when a room is entered
 const TORCH = [];
+const poleMat = new THREE.MeshStandardMaterial({ color: 0x3a2a1e, roughness: 0.9 });
 for (let i = 0; i < 4; i++) {
   const g = new THREE.Group();
   const stick = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.1), new THREE.MeshStandardMaterial({ color: 0x3a2a1e, roughness: 0.9 }));
   const fl = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.36, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.75, 0.22) }));
   fl.position.y = 0.38; g.add(stick, fl);
   const L = new THREE.PointLight(0xff9440, 0, 8, 1.6); L.position.y = 0.55; g.add(L);
-  scene.add(g); TORCH.push({ g, fl, L, p: Math.random() * 9 });
+  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.5, 0.09), poleMat); pole.position.y = -0.85; pole.castShadow = true; g.add(pole); // only outdoors
+  scene.add(g); TORCH.push({ g, fl, L, pole, p: Math.random() * 9 });
 }
 const EMBERS = [];
 for (let n = 0; n < 72; n++) {
@@ -4237,13 +4443,17 @@ const CLUT = {
   wood: new THREE.MeshStandardMaterial({ color: 0x6e4a2c, roughness: 0.85 }),
   rim: new THREE.MeshStandardMaterial({ color: 0x3a3a40, roughness: 0.5, metalness: 0.6 }),
 };
-function dressRoom(r) {
-  const { hw, hd } = r, add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; roomGroup.add(m); return m; };
+function placeTorches(r, off) {
+  const { hw, hd } = r;
   // torches on the two tall walls, away from doorways
   const spots = [];
-  for (const x of [-hw * 0.55, hw * 0.55]) if (!(r.doors.N && Math.abs(x) < DOOR_W / 2 + 0.6)) spots.push([x, -hd + 0.12, 0]);
-  for (const z of [-hd * 0.55, hd * 0.55]) if (!(r.doors.W && Math.abs(z) < DOOR_W / 2 + 0.6)) spots.push([-hw + 0.12, z, 1]);
-  TORCH.forEach((t, i) => { const sp = spots[i]; t.g.visible = !!sp; t.fl.visible = !!sp; t.L.visible = true; if (sp) t.g.position.set(sp[0], 1.55, sp[1]); });
+  for (const x of [-hw * 0.55, hw * 0.55]) if (!(r.doors.N && Math.abs(x) < DOOR_W / 2 + 0.6)) spots.push([x, -hd + off, 0]);
+  for (const z of [-hd * 0.55, hd * 0.55]) if (!(r.doors.W && Math.abs(z) < DOOR_W / 2 + 0.6)) spots.push([-hw + off, z, 1]);
+  TORCH.forEach((t, i) => { const sp = spots[i]; t.g.visible = !!sp; t.fl.visible = !!sp; t.L.visible = true; t.pole.visible = off > 0.3; if (sp) t.g.position.set(sp[0], 1.55, sp[1]); });
+}
+function dressRoom(r) {
+  const { hw, hd } = r, add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; roomGroup.add(m); return m; };
+  placeTorches(r, 0.12);
   // floor clutter, kept off the middle where the fighting happens
   const n = Math.round(hw * hd * 0.12);
   for (let i = 0; i < n; i++) {
@@ -4278,7 +4488,7 @@ function dressWalls(r) {
   // the wall that holds the throne stays clear of clutter
   const throneWall = r.type !== 'boss' ? null : r.doors.N || r.doors.E ? 'W' : 'N';
   for (const wall of ['N', 'W']) {
-    if (wall === throneWall) continue;
+    if (wall === throneWall || inSnow()) continue; // outdoors only the throne is brought in
     const face = wall === 'N' ? 0 : Math.PI / 2; // model fronts (+z) turned into the room
     for (const [x, z] of along(wall, Math.round((wall === 'N' ? hw : hd) * 0.35))) {
       const k = Math.random();
@@ -4296,11 +4506,12 @@ function dressWalls(r) {
   }
 }
 function buildRoom(r) {
-  clearRoom();
+  clearRoom(); applyTheme(RUN.region);
+  const snow = inSnow(), outMat = snow ? snowOutMat : voidMat;
   const { hw, hd } = r, BIG = 90;
   const flat = (w, d, x, z, m, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m); o.position.set(x, y, z); roomGroup.add(o); return o; };
-  flat(BIG * 2 + hw * 2, BIG, 0, -hd - BIG / 2, voidMat, 0.012); flat(BIG * 2 + hw * 2, BIG, 0, hd + BIG / 2, voidMat, 0.012);
-  flat(BIG, hd * 2, -hw - BIG / 2, 0, voidMat, 0.012); flat(BIG, hd * 2, hw + BIG / 2, 0, voidMat, 0.012);
+  flat(BIG * 2 + hw * 2, BIG, 0, -hd - BIG / 2, outMat, 0.012); flat(BIG * 2 + hw * 2, BIG, 0, hd + BIG / 2, outMat, 0.012);
+  flat(BIG, hd * 2, -hw - BIG / 2, 0, outMat, 0.012); flat(BIG, hd * 2, hw + BIG / 2, 0, outMat, 0.012);
   let wh = WALL_H;
   const box = (w, d, x, z) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, wh, d), wh > WALL_H ? brickMat : wallMat); m.position.set(x, wh / 2, z); m.castShadow = m.receiveShadow = true; roomGroup.add(m);
@@ -4311,11 +4522,11 @@ function buildRoom(r) {
     const off = horiz ? (s === 'N' ? -hd - WALL_T / 2 : hd + WALL_T / 2) : (s === 'W' ? -hw - WALL_T / 2 : hw + WALL_T / 2);
     const parts = r.doors[s] ? [[-L, -DOOR_W / 2], [DOOR_W / 2, L]] : [[-L, L]];
     wh = OPT.pixel && (s === 'N' || s === 'W') ? BACK_WALL_H : WALL_H;
-    if (r.doors[s] && wh > WALL_H) { // lintel over the doorway
+    if (r.doors[s] && wh > WALL_H && !snow) { // lintel over the doorway
       const li = new THREE.Mesh(new THREE.BoxGeometry(horiz ? DOOR_W : WALL_T, wh - 1.6, horiz ? WALL_T : DOOR_W), brickMat);
       li.position.set(horiz ? 0 : off, 1.6 + (wh - 1.6) / 2, horiz ? off : 0); li.castShadow = true; roomGroup.add(li);
     }
-    for (const [a, b] of parts) horiz ? box(b - a, WALL_T, (a + b) / 2, off) : box(WALL_T, b - a, off, (a + b) / 2);
+    if (!snow) for (const [a, b] of parts) horiz ? box(b - a, WALL_T, (a + b) / 2, off) : box(WALL_T, b - a, off, (a + b) / 2);
     if (!r.doors[s]) continue;
     const g = new THREE.Group(); g.position.set(horiz ? 0 : off, 0, horiz ? off : 0); g.rotation.y = horiz ? 0 : Math.PI / 2; roomGroup.add(g);
     const bars = new THREE.Group(); g.add(bars);
@@ -4327,8 +4538,8 @@ function buildRoom(r) {
     glow.position.set(0, 0.03, inward * 1.4); glow.rotation.y = inward > 0 ? 0 : Math.PI; g.add(glow);
     doorMesh[s] = { bars, glow };
   }
-  if (OPT.pixel) dressRoom(r);
-  else for (const t of TORCH) t.g.visible = false;
+  if (!OPT.pixel) for (const t of TORCH) t.g.visible = false;
+  if (snow) buildSnow(r); else if (OPT.pixel) dressRoom(r);
 }
 function buildRoomIfAny() { if (RUN && RUN.room) buildRoom(RUN.room); }
 // 'open' once the room is clear; the boss door stays 'seal'ed while any mid-boss lives
@@ -4396,7 +4607,7 @@ function enterRoom(key, from) {
   // arrive just inside the door we came through, facing into the room
   if (from) { const [dx, dz] = DIRS[from]; P.pos.set(dx * (r.hw - 1.4), 0, dz * (r.hd - 1.4)); P.facing = Math.atan2(-dx, -dz); }
   else { P.pos.set(0, 0, 0); P.facing = Math.PI; }
-  P.kv.set(0, 0, 0); P.vel.set(0, 0, 0); P.inv = 0; P.charge = 0; setState('idle'); camTarget.copy(P.pos);
+  P.kv.set(0, 0, 0); P.vel.set(0, 0, 0); P.walkV.set(0, 0, 0); P.inv = 0; P.charge = 0; setState('idle'); camTarget.copy(P.pos);
   const fight = !r.cleared;
   Object.assign(raid, { mode: r.type, clear: !fight, clearT: 99, spawnT: r.type === 'boss' ? 1.0 : 0.7, spawned: !fight, chip: 1, barOf: null, depth: r.depth, boss: r.type === 'boss' ? RUN.boss : null });
   wave = r.type === 'boss' ? 1 : `${miniTotal() - minisLeft()}/${miniTotal()}`;
@@ -4404,7 +4615,7 @@ function enterRoom(key, from) {
   $('overlay').hidden = true; $('pause').hidden = true; paused = false; $('pauseBtn').hidden = false;
   running = true; canvas.focus();
   renderMinimap();
-  if (r.type === 'start' && !from) { $('bannerT').textContent = '던전 입구'; $('bannerS').textContent = `중간 보스 ${miniTotal()}명을 쓰러뜨리면 보스의 봉인이 풀립니다`; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
+  if (r.type === 'start' && !from) { const T = REGIONS[RUN.region]; $('bannerT').textContent = T.enter; $('bannerS').textContent = (T.rule ? T.rule + ' · ' : '') + `중간 보스 ${miniTotal()}명을 쓰러뜨리면 보스의 봉인이 풀립니다`; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
 }
 // the mid-boss takes the far side of the room from the door the player came in by; guards fan out around it
 function spawnRoom() {
@@ -4638,7 +4849,8 @@ function animLancer(e) {
 }
 function hurtPlayer(dmg, dir) {
   dmg *= (1 - CLS.def) * hurtMul(); // class defense; the lancer's openings
-  P.hp -= dmg; P.inv = 0.6; if (P.state !== 'full') P.kv.addScaledVector(dir, 7); // a full charge holds its ground P.redT = HURT_TINT_T; P.hurtDir = dir.clone(); P.hurtT = 0.35; P.hurtId = (P.hurtId || 0) + 1;
+  P.hp -= dmg; P.inv = 0.6; if (P.state !== 'full') P.kv.addScaledVector(dir, 7); // a full charge holds its ground
+  P.redT = HURT_TINT_T; P.hurtDir = dir.clone(); P.hurtT = 0.35; P.hurtId = (P.hurtId || 0) + 1;
   shake = Math.min(1.2, shake + 0.5); hitstop = Math.max(hitstop, 0.08);
   Snd.hurt();
   const c = P.pos.clone().setY(1.3); burst(c, dir, 30, 7, 0.8, 2, 0.5, 0.9); flashFX(c, 1.2, new THREE.Color(1.8, 0.45, 0.22), 0.12);
@@ -4751,7 +4963,7 @@ function animatePlayer(dt) {
       if (P.hurtT > 0) r.play('HitChest', { loop: false, fade: 0.05, restart: hurtNew });
       else if (ED.open) r.play('Idle', { fade: 0.35 });
       // unarmed (the mannequin, the prologue): a relaxed stance instead of the spear guard
-      else r.locomote(P.vel.length(), Math.atan2(P.vel.x, P.vel.z), P.facing, g.armed && !hub ? {} : { idle: 'Idle' });
+      else r.locomote((P.slip ? P.wantV : P.vel).length(), Math.atan2(P.vel.x, P.vel.z), P.facing, g.armed && !hub ? {} : { idle: 'Idle' });
       break;
     case 'getup': once('GetUp', 1.15, 0, 0.02); break;
     case 'nod': once('Nod', 1.1, 0, 0.25); break;
@@ -5271,7 +5483,13 @@ function hubUI() {
   hub.npc.bones.Head.getWorldPosition(_hp); _hp.y += 0.45; _hp.project(camera);
   pr.style.left = ((_hp.x * 0.5 + 0.5) * innerWidth).toFixed(0) + 'px'; pr.style.top = ((-_hp.y * 0.5 + 0.5) * innerHeight).toFixed(0) + 'px';
 }
-function refreshTitle() { $('startBtn').textContent = LOOK ? '출격' : '시작'; renderHeroPick(); renderClassPick(); renderKeys(); }
+function refreshTitle() { $('startBtn').textContent = LOOK ? '출격' : '시작'; renderHeroPick(); renderRegionPick(); renderClassPick(); renderKeys(); }
+function renderRegionPick() {
+  const box = $('regionPick');
+  box.innerHTML = `<div class="cp-row">${REGION_IDS.map(id => `<button type="button" data-region="${id}" aria-pressed="${id === regionId}">${REGIONS[id].name}</button>`).join('')}</div>`;
+  box.querySelectorAll('[data-region]').forEach(b => b.addEventListener('click', () => pickRegion(b.dataset.region)));
+}
+function pickRegion(id) { regionId = id; try { localStorage.setItem('arcLancerRegion', id); } catch (e) {} renderRegionPick(); }
 // class picker: stat bars are relative to the best class in that stat
 function renderClassPick() {
   const box = $('classPick'); if (!box) return;
@@ -5364,7 +5582,7 @@ function toTitle() {
   if (ED.open) closeEditor(false);
   endHub(); if (!LOOK && PM.armed) PM = buildPlayer(null, PM);
   paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
-  clearRoom(); RUN = null; $('minimap').hidden = true; $('fade').classList.remove('on'); clearDmgNumbers();
+  clearRoom(); RUN = null; applyTheme('keep'); $('minimap').hidden = true; $('fade').classList.remove('on'); clearDmgNumbers();
   for (const e of enemies) disposeEnemy(e);
   enemies.length = 0; spawnQueue = [];
   if (wheel) catchWheel();
@@ -5391,9 +5609,12 @@ syncOptUI();
 function showVictory() {
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('pauseBtn').hidden = true;
-  $('ovEyebrow').textContent = `던전 공략 · ${raid.boss ? raid.boss.name : '보스'} 격파`;
+  $('ovEyebrow').textContent = `${REGIONS[RUN.region].name} · ${raid.boss ? raid.boss.name : '보스'} 격파`;
   $('ovTitle').innerHTML = 'RAID<br><em>CLEAR</em>';
-  $('ovText').textContent = '중간 보스를 모두 쓰러뜨리고 보스의 세 페이즈를 넘겼습니다. 다음 원정은 새로 만들어진 던전에서 시작합니다.';
+  // the next region is picked for you; any region can still be chosen below
+  const nx = REGION_IDS[REGION_IDS.indexOf(RUN.region) + 1];
+  if (nx) pickRegion(nx);
+  $('ovText').textContent = '중간 보스를 모두 쓰러뜨리고 보스의 세 페이즈를 넘겼습니다. ' + (nx ? `다음 지역은 「${REGIONS[nx].name}」입니다.` : '지역을 골라 새 원정을 시작하세요.');
   $('minimap').hidden = true;
   $('ovCtl').hidden = true; $('ovResult').hidden = false;
   $('rWaveL').textContent = '클리어 시간'; $('rWave').textContent = fmtTime(raid.time);
@@ -5434,6 +5655,7 @@ function frame(now) {
   if (P.state === 'dead' && deadTimer > 0) { deadTimer -= rdt; if (deadTimer <= 0) showGameOver(); }
   updateFX(dt);
   updateTorches(rdt);
+  updateSnow(dt);
   updateSparks(hitstop > 0 ? rdt * 0.15 : dt);
   updateHub(dt);
   animatePlayer(dt);
@@ -5445,7 +5667,7 @@ function frame(now) {
   if (!noRender) renderFrame();
 }
 requestAnimationFrame(frame);
-if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impactCut, OPT, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
+if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impactCut, OPT, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE, pickRegion, onIce, get ICE() { return ICE; }, buildRoomIfAny, showVictory, toTitle,
   // six bodies side by side in a relaxed stance: x positions are returned for framing
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);

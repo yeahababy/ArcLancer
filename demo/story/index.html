@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ArcLancer 대화 시안</title>
+<meta name="claude:search" content="픽셀 그림체 게임의 대화 화면 시안. 밤의 성채를 배경으로 왼쪽 아래에 캐릭터 얼굴이 나오고, 엔터나 클릭으로 대사를 한 줄씩 넘긴다. 비주얼 노벨, RPG 대화창.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#0d0f20;color:#f6f1e4;font:16px/1.6 Galmuri11,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+#stage{position:relative;width:100%;height:100%;overflow:hidden;cursor:pointer}
+canvas,#face{image-rendering:pixelated}
+#bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 100%}
+#talk{position:absolute;left:0;right:0;bottom:0;height:168px;background:#12142a;border-top:4px solid #05060f;box-shadow:inset 0 4px 0 #4b4f86;padding:26px 40px 20px 424px}
+#face{position:absolute;z-index:1;left:24px;bottom:0;width:384px;height:384px;pointer-events:none}
+#face.in{animation:in .32s steps(6)}
+@keyframes in{from{transform:translateX(-96px);opacity:0}}
+#name{position:absolute;left:424px;top:-26px;margin:0;padding:6px 18px;background:#05060f;font-size:22px;line-height:1.5;font-weight:700;box-shadow:0 0 0 4px #05060f,inset 0 -4px 0 var(--c)}
+#line{margin:0;font-size:22px;line-height:1.65;max-width:34em;word-break:keep-all}
+#next{position:absolute;right:28px;bottom:14px;font:inherit;font-size:16px;color:#b9bce0;background:none;border:0;padding:10px;min-height:44px;cursor:pointer}
+#next:focus-visible{outline:2px solid #fff}
+#next.ready::after{content:' ▼';color:#fff;animation:bob .8s steps(2) infinite}
+@keyframes bob{50%{opacity:.2}}
+#card{position:absolute;left:0;right:0;top:20%;padding:18px 24px 20px;background:#05060fd9;text-align:center;border-block:4px solid var(--c);pointer-events:none;opacity:0}
+#card.on{animation:card 1.9s steps(12) both}
+#card b{display:block;font-size:44px;line-height:1.3}#card span{font-size:17px;color:#cfd1ea}
+@keyframes card{0%{opacity:0;transform:scaleY(0)}12%,80%{opacity:1;transform:none}100%{opacity:0}}
+@media(max-width:860px){#talk{height:196px;padding:30px 20px 48px}#face{width:256px;height:256px;left:8px;bottom:196px}#name{left:20px;font-size:18px}#line{font-size:18px}#next{right:12px;bottom:4px}#card b{font-size:33px}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important}}
+</style></head><body>
+<main id="stage">
+<canvas id="bg" width="480" height="270" aria-hidden="true"></canvas>
+<div id="card"><b></b><span></span></div>
+<img id="face" alt="">
+<section id="talk" aria-live="polite"><h1 id="name"></h1><p id="line"></p><button id="next">Enter</button></section>
+</main>
+<script>
+{
+const CAST={sera:{name:'권세라',title:'은빛 창술사',img:'sera.png',c:'#ee3b40'},jade:{name:'은하랑',title:'숲을 건너온 탐색자',img:'jade.png',c:'#2a8070'}};
+// 임시 대사: [말하는 사람, 대사]
+const SCRIPT=[
+['sera','…여기가 잊힌 성채인가. 생각보다 조용하네.'],
+['jade','조용한 게 더 위험해. 횃불이 전부 켜져 있잖아. 누군가 방금까지 있었다는 뜻이야.'],
+['sera','흑창 기사단이겠지. 내 기억을 나눠 가져간 녀석들.'],
+['jade','기억을 되찾으면, 네가 누구였는지 알게 될 거야. 그게 네 마음에 안 들더라도 갈 거야?'],
+['sera','그건 그때 가서 생각할래. 지금은 저 문부터 연다.'],
+['jade','하여간. 그럼 앞장서, 뒤는 내가 볼게.']];
+const $=i=>document.getElementById(i),seen=new Set();let at=-1,full='',n=0,timer=0,who='';
+for(const k in CAST){const p=new Image();p.src=CAST[k].img}
+function show(i){at=i;const [id,text]=SCRIPT[i],c=CAST[id];full=text;n=0;
+ $('stage').style.setProperty('--c',c.c);$('name').textContent=c.name;$('next').className='';$('next').textContent='Enter';
+ if(who!==id){who=id;const f=$('face');f.src=c.img;f.alt=c.name;f.className='';void f.offsetWidth;f.className='in'}
+ const d=$('card');d.className='';if(!seen.has(id)){seen.add(id);d.firstChild.textContent=c.name;d.lastChild.textContent=c.title;void d.offsetWidth;d.className='on'}
+ clearInterval(timer);timer=setInterval(()=>{n++;$('line').textContent=full.slice(0,n);if(n>=full.length)done()},38);$('line').textContent=''}
+function done(){clearInterval(timer);n=full.length;$('line').textContent=full;$('next').className='ready';$('next').textContent=at===SCRIPT.length-1?'처음부터':'Enter'}
+function go(){if(n<full.length)return done();if(at===SCRIPT.length-1){seen.clear();who='';return show(0)}show(at+1)}
+addEventListener('keydown',e=>{if(['Enter',' ','e','E','ㄷ'].includes(e.key)){e.preventDefault();if(!e.repeat)go()}});
+$('stage').addEventListener('click',go);
+
+// 배경: 밤의 성채 복도
+const g=$('bg').getContext('2d'),R=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x|0,y|0,w|0,h|0)},rnd=(a,b)=>{const s=Math.sin(a*127.1+b*311.7)*43758.5;return s-Math.floor(s)};
+const base=document.createElement('canvas');base.width=480;base.height=270;
+{const o=base.getContext('2d'),r=(x,y,w,h,c)=>{o.fillStyle=c;o.fillRect(x,y,w,h)};
+ r(0,0,480,270,'#171a35');
+ for(let y=0;y<17;y++)for(let x=-1;x<21;x++){const v=rnd(x,y);r(x*24+(y%2)*12,y*11,23,10,v<.2?'#262b52':v<.75?'#20244a':'#2c3160');r(x*24+(y%2)*12,y*11,23,1,'#353b70')}
+ for(const cx of[240]){for(let y=18;y<150;y++){const w=y<62?Math.sqrt(Math.max(0,44*44-(62-y)**2)):44;r(Math.round(cx-w-6),y,Math.round(w*2+12),1,'#0e1026');r(Math.round(cx-w),y,Math.round(w*2),1,y<70?'#2c4a86':y<110?'#3d66a3':'#5c86b8')}
+  for(let i=0;i<22;i++)r(cx-38+Math.floor(rnd(i,3)*76),34+Math.floor(rnd(i,7)*60),1,1,'#dfeaff');
+  o.fillStyle='#f4f0d8';o.beginPath();o.arc(cx+16,62,12,0,7);o.fill();o.fillStyle='#d6d3c2';o.fillRect(cx+11,58,4,3);o.fillRect(cx+19,66,3,3);
+  for(let i=0;i<9;i++){const h=16+Math.floor(rnd(i,9)*18),x=cx-42+i*10;for(let j=0;j<h;j++)r(x+5-Math.floor(j/4),150-h+j,Math.floor(j/4)*2+1,1,'#172a4c')}
+  r(cx-2,18,4,132,'#0e1026');r(cx-44,84,88,3,'#0e1026');r(cx-52,150,104,6,'#4a5090')}
+ for(const x of[40,134,330,424]){r(x,0,22,186,'#2f3468');r(x,0,4,186,'#4a5090');r(x+17,0,5,186,'#1b1f42');r(x-4,176,30,10,'#3a4078');r(x-4,176,30,2,'#5a61a6')}
+ for(const x of[178,290]){r(x,30,12,64,'#8e1f35');r(x+9,30,3,64,'#5f1228');r(x,94,4,6,'#8e1f35');r(x+8,94,4,6,'#5f1228');r(x+5,50,2,24,'#e2b04a');r(x+3,54,6,2,'#e2b04a')}
+ r(0,186,480,84,'#1a1d3c');for(let y=0;y<6;y++)for(let x=-1;x<14;x++){r(x*40+(y%2)*20,188+y*14,39,13,rnd(x,y+40)<.5?'#232750':'#1f2346');r(x*40+(y%2)*20,188+y*14,39,1,'#30366a')}
+ for(let y=188;y<262;y++)if(y%2)r(206-(y-188)/3,y,68+(y-188)/1.5,1,'#33457e')}
+const T=[96,384],still=matchMedia('(prefers-reduced-motion:reduce)').matches;let f=0;
+function draw(){g.drawImage(base,0,0);for(const x of T){const k=rnd(f,x);
+  for(const[r,a]of[[46,.07],[30,.1],[17,.14]]){g.fillStyle=`rgba(255,150,60,${a+k*.02})`;g.beginPath();g.arc(x,88,r+k*3,0,7);g.fill()}
+  R(x-3,102,6,20,'#4a2c22');R(x-6,99,12,5,'#8a8fb8');
+  for(let i=0;i<14;i++){const w=Math.max(1,7-Math.abs(i-4)*.75),s=Math.round(Math.sin(f*.9+i*.8)*(i/7));R(x-w/2+s,98-i,w,1,i<4?'#fff0a0':i<9?'#ffb03c':'#ee5a24')}
+  for(let i=0;i<4;i++){const t=(f*.05+i*.27+x*.01)%1;R(x+Math.sin(t*7+i)*7,86-t*50,1,1,t<.5?'#ffd070':'#c8502a')}}f++}
+draw();if(!still)setInterval(draw,110);show(0);
+}
+</script></body></html>

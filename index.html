@@ -1241,6 +1241,15 @@ function mk(geo, mat, x, y, z, parent, shadow = true) {
 // spear model along +z; offset = z of the grip
 function makeSpear(offset, tipMat = matTip, shaftMat = matShaft) {
   const spear = new THREE.Group();
+  if (SC.lance) {
+    // Sculta arc lance (Y-up GLB) stood along +z and sized so the point still ends at z 2.5 (reach and trail unchanged).
+    // The shaft keeps the caller's material (faction color); the game's own glowing tip replaces the model's.
+    const L = scClone('lance'); L.rotation.x = Math.PI / 2; L.scale.set(1.05, 1.45, 1.05); L.position.z = -offset; spear.add(L);
+    L.traverse(o => { if (o.isMesh && (o.name === 'shaft' || o.parent.name === 'shaft')) o.material = shaftMat; });
+    const own = L.getObjectByName('tip'); if (own) own.visible = false;
+    const tip = mk(new THREE.ConeGeometry(0.09, 0.67, 4), tipMat, 0, 0, 2.17 - offset, spear, false); tip.rotation.x = Math.PI / 2;
+    return { spear, tip };
+  }
   mk(new THREE.CylinderGeometry(0.028, 0.028, 3.0, 8), shaftMat, 0, 0, 0.6 - offset, spear).rotation.x = Math.PI / 2;
   mk(Bx(0.06, 0.06, 0.14), matDark, 0, 0, -0.92 - offset, spear);
   mk(new THREE.CylinderGeometry(0.065, 0.05, 0.16, 8), matDark, 0, 0, 2.06 - offset, spear).rotation.x = Math.PI / 2;
@@ -1280,6 +1289,18 @@ try {
 }
 catch (err) { const b = $('startBtn'); b.textContent = '캐릭터 파일을 불러오지 못했어요'; b.disabled = true; throw err; }
 const CLIP = {}; KNIGHT.animations.forEach(c => { CLIP[c.name] = c; });
+// Sculta models (tools/sculta/*.sculta → tools/build-sculta.mjs → assets/sculta_props.js): the lance, room props
+// and the boss throne. Only the GLBs ship; if the file is missing the old code-built models are used.
+const SC = {};
+try {
+  const { default: pack } = await import('./assets/sculta_props.js');
+  await Promise.all(Object.entries(pack).map(async ([n, b64]) => {
+    const str = atob(b64), bin = new Uint8Array(str.length);
+    for (let i = 0; i < str.length; i++) bin[i] = str.charCodeAt(i);
+    SC[n] = (await new GLTFLoader().parseAsync(bin.buffer, '')).scene;
+  }));
+} catch (e) { console.warn('Sculta models not loaded', e); }
+const scClone = n => { const m = SC[n].clone(true); m.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); return m; };
 $('startBtn').disabled = false;
 
 const _yq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _yax = new V3();
@@ -3862,7 +3883,9 @@ const sealMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 0.05, 
 const doorGlowTex = cnv(64, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
 const openMat = new THREE.MeshBasicMaterial({ map: doorGlowTex, color: new THREE.Color(0.9, 0.36, 0.1), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
 let doorMesh = {};
+let throneAt = null; // wall ('N' | 'W') the current room's throne stands against
 function clearRoom() {
+  throneAt = null;
   for (const c of [...roomGroup.children]) { roomGroup.remove(c); c.traverse(o => o.geometry && o.geometry.dispose()); }
   doorMesh = {};
 }
@@ -3938,6 +3961,44 @@ function dressRoom(r) {
     else if (k < 0.88) { add(new THREE.CylinderGeometry(0.035, 0.04, 0.14, 6), CLUT.wax, x, 0.07, z); add(new THREE.BoxGeometry(0.03, 0.05, 0.03), CLUT.flame, x, 0.17, z); }
     else { add(new THREE.CylinderGeometry(0.12, 0.15, 0.22, 8), CLUT.wood, x, 0.11, z); add(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 8), CLUT.rim, x, 0.2, z); }
   }
+  if (SC.barrel) dressWalls(r);
+}
+/* Sculta props along the two back walls (N, W), clear of doorways and torches; the boss room gets a throne
+   against a back wall, facing its door when it can, with a brazier on each side. Props add no lights (the light count is fixed). */
+function dressWalls(r) {
+  const { hw, hd } = r, put = (n, x, z, ry = 0, s = 1) => { const m = scClone(n); m.position.set(x, 0, z); m.rotation.y = ry; m.scale.setScalar(s); roomGroup.add(m); return m; };
+  const torchAt = [...TORCH].filter(t => t.g.visible).map(t => t.g.position);
+  const freeSpot = (x, z) => !torchAt.some(p => Math.abs(p.x - x) < 0.9 && Math.abs(p.z - z) < 0.9);
+  const along = (wall, n) => {
+    const out = [], len = wall === 'N' ? hw : hd;
+    for (let tries = 0; out.length < n && tries < 40; tries++) {
+      const t = rand(-len + 0.8, len - 0.8);
+      if (r.doors[wall] && Math.abs(t) < DOOR_W / 2 + 0.9) continue;
+      const x = wall === 'N' ? t : -hw + 0.5, z = wall === 'N' ? -hd + 0.5 : t;
+      if (!freeSpot(x, z) || out.some(o => Math.hypot(o[0] - x, o[1] - z) < 1.1)) continue;
+      out.push([x, z]);
+    }
+    return out;
+  };
+  // the wall that holds the throne stays clear of clutter
+  const throneWall = r.type !== 'boss' ? null : r.doors.N || r.doors.E ? 'W' : 'N';
+  for (const wall of ['N', 'W']) {
+    if (wall === throneWall) continue;
+    const face = wall === 'N' ? 0 : Math.PI / 2; // model fronts (+z) turned into the room
+    for (const [x, z] of along(wall, Math.round((wall === 'N' ? hw : hd) * 0.35))) {
+      const k = Math.random();
+      if (k < 0.35) { put('barrel', x, z, rand(0, 6)); if (Math.random() < 0.4) put('barrel', x + (wall === 'N' ? 0.62 : 0.1), z + (wall === 'N' ? 0.1 : 0.62), rand(0, 6), 0.9); }
+      else if (k < 0.55) put('chest', x, z, face);
+      else if (k < 0.8) put('shield', wall === 'N' ? x : -hw + 0.06, wall === 'N' ? -hd + 0.06 : z, face).position.y = 1.3; // hung on the wall
+      else put('brazier', x, z, 0, 1.1);
+    }
+  }
+  if (throneWall) {
+    throneAt = throneWall;
+    const N = throneWall === 'N', at = (u, v) => N ? [u, -hd + v] : [-hw + v, u];
+    put('throne', ...at(0, 0.75), N ? 0 : Math.PI / 2, 1.25);
+    for (const u of [-1.7, 1.7]) put('brazier', ...at(u, 0.6), 0, 1.15);
+  }
 }
 function buildRoom(r) {
   clearRoom();
@@ -4007,6 +4068,13 @@ function confine(p, rad, isPlayer) {
       if (st === 'seal' && time - sealHintT > 2.5) { sealHintT = time; toast(`봉인된 문 · 중간 보스 ${minisLeft()}명이 남아 있어요`); }
     }
     if (horiz) p.z = sign * lim; else p.x = sign * lim;
+  }
+  if (throneAt) { // solid throne: u runs along its wall, v out from the wall; leave by the nearest side
+    const N = throneAt === 'N', u = N ? p.x : p.z, v = N ? p.z + r.hd : p.x + r.hw, hu = 0.82 + rad, dv = 1.45 + rad;
+    if (Math.abs(u) < hu && v < dv) {
+      if (dv - v < hu - Math.abs(u)) { if (N) p.z = dv - r.hd; else p.x = dv - r.hw; }
+      else { const e = (u < 0 ? -1 : 1) * hu; if (N) p.x = e; else p.z = e; }
+    }
   }
   return out;
 }

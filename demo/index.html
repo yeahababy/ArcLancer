@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArcLancer 시점 비교</title>
+<meta name="claude:search" content="ArcLancer 게임을 픽셀 그림처럼 보이게 바꾼 시점 비교 데모. 아이소메트릭과 쿼터뷰 두 시점을 버튼으로 바꿔 보고, 픽셀 크기를 고르고, 던전 소품과 무기를 자동으로 다시 뽑아 볼 수 있다. 3D를 저해상도로 그려 외곽선과 계단식 명암을 넣은 3D 픽셀아트 방식.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css">
+<style>
+:root{color-scheme:dark;--bg:#0b0d12;--ink:#e9e4d8;--dim:#8f8a80;--acc:#ff8a3d;--line:#262a33}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Galmuri11,'Galmuri9',system-ui,sans-serif;overflow:hidden;height:100dvh;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:10px 14px;border-bottom:2px solid var(--line);background:#11141b}
+h1{font:700 18px/1.1 Galmuri11,system-ui;margin:0;letter-spacing:0}
+h1 b{color:var(--acc);font-weight:700}
+.grp{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.grp span{color:var(--dim);font-size:13px;margin-right:4px}
+button{font:inherit;font-size:14px;color:var(--ink);background:#1a1e27;border:2px solid #2e3440;padding:8px 12px;min-height:40px;cursor:pointer;border-radius:0}
+button:hover{border-color:#4a5262}
+button[aria-pressed=true]{background:var(--acc);color:#1a0e05;border-color:var(--acc)}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#stage{position:relative;flex:1;overflow:hidden;background:#07080b}
+#c{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges}
+#hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:#cfc8b8;background:#0b0d12cc;padding:6px 10px;border:2px solid var(--line);max-width:calc(100% - 24px)}
+#card{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:16vh;pointer-events:none;opacity:0;transition:opacity .5s}
+#card.on{opacity:1}
+#card i{font-style:normal;font-size:clamp(13px,1.6vw,16px);color:#f3c46b;letter-spacing:0;text-shadow:2px 2px 0 #000}
+#card strong{font:700 clamp(30px,5.2vw,52px)/1.05 Galmuri11,system-ui;color:#fff;text-shadow:3px 3px 0 #000,0 0 18px #ff5a2a88;margin-top:6px}
+#card em{font-style:normal;margin-top:10px;font-size:14px;color:#d9d2c4;text-shadow:2px 2px 0 #000}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
+@media (prefers-reduced-motion:reduce){#card{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ArcLancer <b>픽셀 시점</b> 비교</h1>
+  <div class="grp" role="group" aria-label="시점"><span>시점</span>
+    <button id="v-iso" aria-pressed="true">① 아이소메트릭</button>
+    <button id="v-top" aria-pressed="false">② 쿼터뷰</button>
+  </div>
+  <div class="grp" role="group" aria-label="픽셀 크기"><span>픽셀</span>
+    <button data-px="2" aria-pressed="true">고해상도 2</button>
+    <button data-px="3" aria-pressed="false">3</button>
+    <button data-px="4" aria-pressed="false">4</button>
+    <button data-px="1" aria-pressed="false">끔 (지금 게임)</button>
+  </div>
+  <div class="grp"><span>자동 생성</span>
+    <button id="b-props">소품 다시 뽑기</button>
+    <button id="b-weap">무기 다시 뽑기</button>
+    <button id="b-intro">보스 등장 연출</button>
+  </div>
+</header>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div id="load">캐릭터 불러오는 중…</div>
+  <div id="card"><i>무너진 성채 · 보물 창고</i><strong>흑창 기사단장</strong><em>천 개의 창을 꺾은 자</em></div>
+  <div id="hint">WASD / 방향키로 움직이기 · 1, 2 키로 시점 전환 · 가만히 두면 혼자 걸어 다녀요</div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SU from 'three/addons/utils/SkeletonUtils.js';
+{
+const $ = id => document.getElementById(id);
+const V3 = THREE.Vector3, lerp = (a, b, t) => a + (b - a) * t;
+const S = { view: 'iso', px: 2 };
+try { Object.assign(S, JSON.parse(localStorage.getItem('arcViewDemo') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('arcViewDemo', JSON.stringify(S)); } catch (e) {} };
+
+/* ---------- renderer: draw the 3D scene small, then blow it up with hard pixel edges ---------- */
+const canvas = $('c'), stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x07080b);
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 90);
+
+let rt, lw = 2, lh = 2;
+const post = new THREE.ShaderMaterial({
+  uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, on: { value: 1 }, thr: { value: 0.003 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: `
+    uniform sampler2D tC, tD; uniform vec2 res; uniform float on, thr; varying vec2 vUv;
+    float D(vec2 o){ return texture2D(tD, vUv + o / res).x; }
+    void main(){
+      vec4 c = texture2D(tC, vUv);
+      float d = D(vec2(0.)), far = 0.;
+      far = max(far, D(vec2(1.,0.)) - d); far = max(far, D(vec2(-1.,0.)) - d);
+      far = max(far, D(vec2(0.,1.)) - d); far = max(far, D(vec2(0.,-1.)) - d);
+      // dark 1px outline on the near side of every silhouette
+      float edge = step(thr, far) * on;
+      c.rgb = mix(c.rgb, c.rgb * 0.32, edge);
+      gl_FragColor = c;
+      #include <colorspace_fragment>
+    }`
+});
+const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post);
+const postScene = new THREE.Scene(); postScene.add(quad);
+const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+let W = 1, H = 1;
+function resize() {
+  W = stage.clientWidth; H = stage.clientHeight;
+  const px = S.px;
+  lw = Math.ceil(W / px) + 2; lh = Math.ceil(H / px) + 2;   // +2: room for the sub-pixel slide
+  renderer.setSize(lw, lh, false);
+  canvas.style.width = lw * px + 'px'; canvas.style.height = lh * px + 'px';
+  rt?.dispose();
+  rt = new THREE.WebGLRenderTarget(lw, lh, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(lw, lh) });
+  post.uniforms.tC.value = rt.texture; post.uniforms.tD.value = rt.depthTexture;
+  post.uniforms.res.value.set(lw, lh); post.uniforms.on.value = px > 1 ? 1 : 0;
+}
+new ResizeObserver(resize).observe(stage);
+
+/* ---------- toon materials: 3 hard light steps, no smooth gradients ---------- */
+const grad = new THREE.DataTexture(new Uint8Array([70, 70, 70, 255, 160, 160, 160, 255, 255, 255, 255, 255]), 3, 1);
+grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.needsUpdate = true;
+const mats = {};
+const toon = (hex, o = {}) => mats[hex + JSON.stringify(o)] ||= new THREE.MeshToonMaterial({ color: hex, gradientMap: grad, ...o });
+
+scene.add(new THREE.HemisphereLight(0x7d8cb8, 0x1a1410, 1.1));
+const sun = new THREE.DirectionalLight(0xbfcfff, 1.6);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 50 });
+sun.shadow.bias = -0.002;
+scene.add(sun, sun.target);
+
+/* ---------- seeded random so a dungeon can be rebuilt ---------- */
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const pick = a => a[Math.floor(rnd() * a.length)];
+const R = 8; // room half-size in tiles
+
+const box = (w, h, d, c, x, y, z, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(c, o)); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m; };
+const cyl = (rt, rb, h, c, x, y, z, seg = 10) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), toon(c)); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m; };
+
+let room = null; const torches = [];
+function buildRoom() {
+  if (room) scene.remove(room);
+  torches.length = 0;
+  room = new THREE.Group(); scene.add(room);
+  const stones = [0x3b4150, 0x353a47, 0x40465a, 0x30343f];
+  // floor: one block per tile with a little height and tone jitter
+  for (let i = -R; i < R; i++) for (let j = -R; j < R; j++) {
+    room.add(box(0.96, 0.3, 0.96, pick(stones), i + 0.5, -0.15 + (rnd() < 0.12 ? -0.04 : 0), j + 0.5));
+  }
+  // dark grout just under the tile tops: seams show as color, not as outlines
+  { const g = new THREE.Mesh(new THREE.PlaneGeometry(R * 2, R * 2).rotateX(-Math.PI / 2), toon(0x1c1f27)); g.position.y = -0.07; g.receiveShadow = true; room.add(g); }
+  // back walls (north and west) built from brick rows
+  const bricks = [0x4a4f5e, 0x434858, 0x51566a];
+  for (let k = -R; k < R; k++) for (let r = 0; r < 4; r++) {
+    const off = r % 2 ? 0.5 : 0;
+    room.add(box(0.96, 0.58, 0.7, pick(bricks), k + 0.5 + off * (k < R - 1 ? 1 : 0), 0.3 + r * 0.6, -R - 0.35));
+    room.add(box(0.7, 0.58, 0.96, pick(bricks), -R - 0.35, 0.3 + r * 0.6, k + 0.5 + off * (k < R - 1 ? 1 : 0)));
+  }
+  // carpet down the middle
+  room.add(box(2.6, 0.04, 9, 0x6e1f24, 0.5, 0.02, 1));
+  room.add(box(2.2, 0.045, 8.6, 0x8a2a2c, 0.5, 0.025, 1));
+  // torches on the walls
+  for (const [x, z, rx] of [[-4, -R, 0], [3, -R, 0], [-R, -3, 1], [-R, 4, 1]]) {
+    const g = new THREE.Group();
+    g.add(box(0.12, 0.5, 0.12, 0x3a2a1e, 0, 0, 0));
+    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.38, 6), new THREE.MeshBasicMaterial({ color: 0xffb347 }));
+    fl.position.y = 0.42; g.add(fl);
+    const L = new THREE.PointLight(0xff9a4a, 9, 7, 1.6); L.position.y = 0.5; g.add(L);
+    g.position.set(rx ? -R + 0.12 : x, 1.6, rx ? z : -R + 0.12);
+    room.add(g); torches.push({ fl, L, p: rnd() * 9 });
+  }
+  // props, placed on free tiles away from the carpet
+  const used = new Set(), free = () => {
+    for (let n = 0; n < 60; n++) {
+      const i = Math.floor(rnd() * (R * 2 - 2)) - R + 1, j = Math.floor(rnd() * (R * 2 - 2)) - R + 1;
+      if (Math.abs(i + 0.5 - 0.5) < 2.2 && j > -4) continue;
+      const k = i + ',' + j; if (!used.has(k)) { used.add(k); return [i + 0.5, j + 0.5]; }
+    }
+    return null;
+  };
+  const makers = {
+    pillar: (x, z) => { const g = new THREE.Group(); g.add(box(0.9, 0.3, 0.9, 0x5a5f70, 0, 0.15, 0), cyl(0.3, 0.34, 2.6, 0x666b7d, 0, 1.6, 0, 8), box(0.9, 0.3, 0.9, 0x5a5f70, 0, 3, 0)); return g; },
+    crate: (x, z) => { const s = 0.55 + rnd() * 0.3, g = new THREE.Group(); g.add(box(s, s, s, pick([0x7a5232, 0x6b4729, 0x85603a]), 0, s / 2, 0)); g.add(box(s * 1.02, s * 0.14, s * 1.02, 0x4a3020, 0, s * 0.5, 0)); if (rnd() < 0.4) g.add(box(s * 0.7, s * 0.7, s * 0.7, 0x7a5232, 0.05, s + s * 0.35, 0.05)); g.rotation.y = rnd() * 0.6; return g; },
+    barrel: (x, z) => { const g = new THREE.Group(); g.add(cyl(0.3, 0.3, 0.8, 0x6e4a2c, 0, 0.4, 0), cyl(0.32, 0.32, 0.07, 0x3a3a40, 0, 0.18, 0), cyl(0.32, 0.32, 0.07, 0x3a3a40, 0, 0.62, 0)); return g; },
+    chest: (x, z) => { const g = new THREE.Group(); g.add(box(0.9, 0.5, 0.6, 0x7a3b22, 0, 0.25, 0), box(0.92, 0.22, 0.62, 0x8a4528, 0, 0.6, 0), box(0.94, 0.06, 0.1, 0xe0b040, 0, 0.5, 0.27), box(0.12, 0.16, 0.06, 0xf3cf5a, 0, 0.44, 0.32)); g.rotation.y = pick([0, Math.PI / 2, -Math.PI / 2]); return g; },
+    gold: (x, z) => { const g = new THREE.Group(); for (let n = 0; n < 7; n++) g.add(cyl(0.08, 0.08, 0.03, 0xf0c040, (rnd() - 0.5) * 0.6, 0.02 + rnd() * 0.06, (rnd() - 0.5) * 0.6, 8)); return g; },
+    rock: (x, z) => { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2 + rnd() * 0.25, 0), toon(0x555a66)); m.position.y = 0.12; m.rotation.set(rnd() * 3, rnd() * 3, 0); m.castShadow = true; return m; },
+  };
+  const plan = ['pillar', 'pillar', 'pillar', 'pillar', 'chest', 'chest', 'gold', 'gold', 'gold', ...Array(6).fill('crate'), ...Array(5).fill('barrel'), ...Array(8).fill('rock')];
+  for (const kind of plan) { const p = free(); if (!p) break; const o = makers[kind](); o.position.x += p[0]; o.position.z += p[1]; room.add(o); }
+}
+
+/* ---------- weapons generated from parts ---------- */
+function makeWeapon() {
+  const g = new THREE.Group(), kind = pick(['sword', 'spear', 'axe', 'lance']);
+  const metal = pick([0xc9d1dc, 0xb8a888, 0x9aa7b8, 0x7fd6ff]), trim = pick([0xe0b040, 0x8a2a2c, 0x3a3a48, 0x5ad1a0]);
+  const add = (m, y) => { m.position.y = y; m.castShadow = true; g.add(m); };
+  const B = (w, h, d, c, y, o) => add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(c, o)), y);
+  if (kind === 'sword') { const L = 0.8 + rnd() * 0.5; B(0.05, 0.22, 0.05, 0x3a2a1e, 0); B(0.3, 0.05, 0.07, trim, 0.13); B(0.09, L, 0.025, metal, 0.15 + L / 2); B(0.07, 0.07, 0.07, trim, -0.13); }
+  if (kind === 'spear' || kind === 'lance') {
+    const L = kind === 'lance' ? 1.9 : 1.6; B(0.05, L, 0.05, kind === 'lance' ? 0x2f3546 : 0x6e4a2c, L / 2 - 0.5);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.38, 4), kind === 'lance' ? new THREE.MeshBasicMaterial({ color: 0x8ff0ff }) : toon(metal)); add(tip, L - 0.31);
+    B(0.16, 0.05, 0.05, trim, L - 0.52);
+  }
+  if (kind === 'axe') { B(0.05, 1.0, 0.05, 0x6e4a2c, 0.2); B(0.34, 0.26, 0.03, metal, 0.58); B(0.08, 0.3, 0.05, trim, 0.58); }
+  g.userData.kind = kind; return g;
+}
+
+/* ---------- characters ---------- */
+async function loadB64(mod) {
+  const { default: b64 } = await import(mod);
+  const s = atob(b64), bin = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bin[i] = s.charCodeAt(i);
+  return new GLTFLoader().parseAsync(bin.buffer, '');
+}
+let KN = null, CLIP = {};
+const chars = [];
+function makeChar(o) {
+  const root = new THREE.Group(), model = SU.clone(KN.scene); model.scale.setScalar(o.s || 1); root.add(model);
+  const bones = {};
+  model.traverse(m => {
+    if (m.isBone) bones[m.name] = m;
+    if (m.isMesh) { m.material = m.material.name === 'M_Joints' ? toon(o.joint) : toon(o.body); m.castShadow = true; m.frustumCulled = false; }
+  });
+  // a little armor stuck to the head and chest so each one reads at a glance
+  const helm = new THREE.Group();
+  helm.add(box(0.26, 0.24, 0.28, o.armor, 0, 0.1, 0.01));
+  if (o.crest) helm.add(box(0.05, 0.16, 0.3, o.crest, 0, 0.27, 0));
+  if (o.horns) { helm.add(box(0.05, 0.18, 0.05, 0xe8dcc0, 0.15, 0.24, 0)); helm.add(box(0.05, 0.18, 0.05, 0xe8dcc0, -0.15, 0.24, 0)); }
+  if (o.hair) { helm.clear(); helm.add(box(0.24, 0.1, 0.26, o.hair, 0, 0.2, -0.01)); }
+  const chest = box(0.44, 0.34, 0.28, o.armor, 0, 0, 0.02);
+  scene.add(helm, chest, root);
+  const mixer = new THREE.AnimationMixer(model);
+  const c = { root, model, bones, mixer, helm, chest, acts: {}, cur: null, weapon: null, ...o };
+  c.play = (n, loop = true, sp = 1) => {
+    const a = c.acts[n] ||= mixer.clipAction(CLIP[n]);
+    if (c.cur === a) return a;
+    a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); a.clampWhenFinished = true; a.timeScale = sp; a.play();
+    if (c.cur) { a.crossFadeFrom(c.cur, 0.15, false); }
+    c.cur = a; return a;
+  };
+  c.setWeapon = w => { if (c.weapon) scene.remove(c.weapon); c.weapon = w; scene.add(w); };
+  chars.push(c); return c;
+}
+const _a = new V3(), _b = new V3(), _q = new THREE.Quaternion(), UP = new V3(0, 1, 0);
+function attach(c) {
+  c.model.updateMatrixWorld(true);
+  const head = c.bones.Head, sp = c.bones.spine_03, hand = c.bones.hand_r, fore = c.bones.lowerarm_r || c.bones.hand_r.parent;
+  head.getWorldPosition(c.helm.position); head.getWorldQuaternion(c.helm.quaternion);
+  c.helm.quaternion.copy(c.root.quaternion);
+  sp.getWorldPosition(c.chest.position); c.chest.quaternion.copy(c.root.quaternion);
+  if (c.weapon) {
+    hand.getWorldPosition(_a); fore.getWorldPosition(_b);
+    const dir = _a.clone().sub(_b).normalize();
+    // hold the weapon upright-ish, tilted toward the forearm, pointed forward
+    const fwd = new V3(0, 0, 1).applyQuaternion(c.root.quaternion);
+    const axis = dir.clone().multiplyScalar(0.35).add(fwd.multiplyScalar(0.55)).add(new V3(0, 0.6, 0)).normalize();
+    c.weapon.position.copy(_a); c.weapon.quaternion.setFromUnitVectors(UP, axis);
+  }
+}
+
+/* ---------- camera: orthographic, two fixed angles, snapped to the pixel grid ---------- */
+const VIEWS = {
+  iso: { yaw: Math.PI / 4, pitch: Math.atan(1 / Math.SQRT2), h: 12 },
+  top: { yaw: 0, pitch: THREE.MathUtils.degToRad(40), h: 11 },
+};
+const cam = { yaw: VIEWS[S.view].yaw, pitch: VIEWS[S.view].pitch, h: VIEWS[S.view].h, target: new V3(0, 0, 0), zoom: 1 };
+const right = new V3(), up = new V3(), fwd = new V3();
+function placeCamera() {
+  const v = VIEWS[S.view];
+  cam.yaw = lerp(cam.yaw, v.yaw, 0.08); cam.pitch = lerp(cam.pitch, v.pitch, 0.08);
+  const vh = cam.h * cam.zoom, aspect = lw / lh;
+  Object.assign(camera, { top: vh / 2, bottom: -vh / 2, left: -vh * aspect / 2, right: vh * aspect / 2 });
+  camera.updateProjectionMatrix();
+  const dir = new V3(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
+  camera.position.copy(dir).multiplyScalar(40); camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  right.setFromMatrixColumn(camera.matrixWorld, 0); up.setFromMatrixColumn(camera.matrixWorld, 1); fwd.setFromMatrixColumn(camera.matrixWorld, 2);
+  // move only by whole texels, then slide the canvas by the leftover so motion stays smooth
+  const u = vh / lh, tr = cam.target.dot(right) / u, tu = cam.target.dot(up) / u;
+  const sr = Math.round(tr), su = Math.round(tu);
+  const snapped = new V3().addScaledVector(right, sr * u).addScaledVector(up, su * u).addScaledVector(fwd, cam.target.dot(fwd));
+  camera.position.copy(snapped).addScaledVector(dir, 40);
+  camera.updateMatrixWorld();
+  const px = S.px;
+  canvas.style.transform = `translate(${(-(tr - sr) - 1) * px}px, ${((tu - su) - 1) * px}px)`;
+  sun.position.copy(cam.target).add(new V3(-6, 14, 5)); sun.target.position.copy(cam.target);
+}
+
+/* ---------- input ---------- */
+const keys = {};
+addEventListener('keydown', e => { keys[e.code] = 1; if (e.key === '1') setView('iso'); if (e.key === '2') setView('top'); });
+addEventListener('keyup', e => { keys[e.code] = 0; });
+function setView(v) { S.view = v; save(); $('v-iso').ariaPressed = v === 'iso'; $('v-top').ariaPressed = v === 'top'; }
+function setPx(p) { S.px = p; save(); document.querySelectorAll('[data-px]').forEach(b => b.ariaPressed = +b.dataset.px === p); resize(); }
+$('v-iso').onclick = () => setView('iso'); $('v-top').onclick = () => setView('top');
+document.querySelectorAll('[data-px]').forEach(b => b.onclick = () => setPx(+b.dataset.px));
+$('b-props').onclick = () => { seed = (Math.random() * 1e9) | 0; buildRoom(); };
+$('b-weap').onclick = () => { if (hero) hero.setWeapon(makeWeapon()); };
+let intro = 0;
+$('b-intro').onclick = () => { intro = 4.2; };
+setView(S.view); setPx(S.px);
+
+/* ---------- boot ---------- */
+buildRoom();
+let hero = null, boss = null; const foes = [];
+try {
+  KN = await loadB64('./assets/knight.glb.js');
+  for (const a of KN.animations) CLIP[a.name] = a;
+  hero = makeChar({ body: 0xf1efe8, joint: 0x3b5c8f, armor: 0xf1efe8, hair: 0x2a1d16, s: 1 });
+  hero.setWeapon(makeWeapon());
+  boss = makeChar({ body: 0x2b2d35, joint: 0x1b1c22, armor: 0x3c3f4a, crest: 0xb3202a, s: 1.35 });
+  boss.setWeapon((() => { seed = 99; const w = makeWeapon(); return w; })());
+  boss.root.position.set(0.5, 0, -5.4); boss.play('CombatIdle');
+  for (const [x, z] of [[-4.5, -1.5], [5, 1]]) {
+    const f = makeChar({ body: 0x4a3a34, joint: 0x2a201c, armor: 0x6a4a3a, horns: 1, s: 1.05 });
+    f.setWeapon(makeWeapon()); f.root.position.set(x, 0, z); f.t = Math.random() * 3; f.play('CombatIdle'); foes.push(f);
+  }
+  $('load').remove();
+} catch (e) { $('load').textContent = '캐릭터 파일을 못 불러왔어요: ' + e.message; }
+
+let t = 0, last = performance.now(), auto = 0;
+const hp = new V3(0.5, 0, 3);
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+  if (hero) {
+    let mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+    let mz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
+    let mv = new V3();
+    if (mx || mz) {
+      auto = 3;
+      // screen-relative movement: rotate input by the camera yaw
+      mv.set(mx, 0, mz).normalize().applyAxisAngle(UP, cam.yaw);
+    } else if ((auto -= dt) < 0) {
+      const a = t * 0.35; mv.set(Math.cos(a) * 4.2 + 0.5, 0, Math.sin(a * 2) * 2.6 + 0.8).sub(hp); if (mv.length() > 0.1) mv.normalize(); else mv.set(0, 0, 0);
+    }
+    if (mv.lengthSq() > 0) {
+      hp.addScaledVector(mv, dt * 2.4); hp.clamp(new V3(-R + 1, 0, -R + 1.5), new V3(R - 1, 0, R - 1));
+      const yaw = Math.atan2(mv.x, mv.z); let d = yaw - hero.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
+      hero.root.rotation.y += d * Math.min(1, dt * 12); hero.play('Walk', true, 1.3);
+    } else hero.play('CombatIdle');
+    hero.root.position.copy(hp);
+    for (const f of foes) {
+      const to = hp.clone().sub(f.root.position); f.root.rotation.y = Math.atan2(to.x, to.z);
+      if ((f.t -= dt) < 0) { f.t = 2.5 + Math.random() * 2; f.play(pick(['SlashA', 'SlashB', 'SwordOverhead']), false); setTimeout(() => f.play('CombatIdle'), 1100); }
+    }
+    { const to = hp.clone().sub(boss.root.position); boss.root.rotation.y = intro > 0 ? cam.yaw : Math.atan2(to.x, to.z); }
+  }
+  // boss intro: zoom in on the boss, show the title card, then ease back
+  const focus = intro > 0 && boss ? boss.root.position.clone().add(new V3(0, 1.2, 0)) : hp.clone().multiplyScalar(0.6);
+  if (intro > 0) { intro -= dt; if (intro > 3.6 && boss) boss.play('Cast', false); if (intro < 1.2 && boss) boss.play('CombatIdle'); }
+  $('card').classList.toggle('on', intro > 0.4 && intro < 3.7);
+  cam.zoom = lerp(cam.zoom, intro > 0 ? 0.42 : 1, 0.06);
+  cam.target.lerp(focus, 0.08);
+  for (const c of chars) { c.mixer.update(dt); attach(c); }
+  for (const tc of torches) { const f = 0.85 + Math.sin(t * 11 + tc.p) * 0.08 + Math.sin(t * 23 + tc.p * 3) * 0.06; tc.fl.scale.set(1, f, 1); tc.L.intensity = 9 * f; }
+  placeCamera();
+  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(null); renderer.render(postScene, postCam);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

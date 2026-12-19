@@ -17,6 +17,7 @@ button:hover{background:#3a3c50}button:focus-visible{outline:2px solid #fff}butt
 <script type="module">
 import * as THREE from 'three';
 import { buildDual, loadB64, mirrorClip } from './model.js';
+import body from './body.js';
 const $ = i => document.getElementById(i), V = (x, y, z) => new THREE.Vector3(x, y, z);
 const out = $('c'), ctx = out.getContext('2d'), gl = document.createElement('canvas');
 const R = new THREE.WebGLRenderer({ canvas: gl, antialias: false, preserveDrawingBuffer: true }); R.setPixelRatio(1); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -29,9 +30,9 @@ function size() { const W = innerWidth, H = innerHeight; px = big ? 5 : 2; lw = 
 addEventListener('resize', size); size();
 
 const [hero, lib] = await Promise.all(['hero_f', 'knight'].map(n => loadB64(`./${n}.glb.js`).catch(() => loadB64(`../../assets/${n}.glb.js`))));
-const D = await buildDual(hero, './face.png'), P = new THREE.Group(); P.add(D.root); scene.add(P); D.line.value = .011; D.bones.Head.scale.setScalar(1.22);
+const D = await buildDual(hero, body), P = new THREE.Group(); P.add(D.root); scene.add(P); D.line.value = .011; D.bones.Head.scale.setScalar(1.12);
 const snap = []; D.root.traverse(o => o.isBone && snap.push([o, o.position.clone(), o.quaternion.clone()])); const rest = () => snap.forEach(([o, p, q]) => { o.position.copy(p); o.quaternion.copy(q) });
-const C = {}; lib.animations.forEach(c => C[c.name] = new THREE.AnimationClip(c.name, c.duration, c.tracks.filter(t => !t.name.startsWith('Head.scale'))));
+const C = {}; lib.animations.forEach(c => C[c.name] = D.fit(c));
 for (const n of ['SlashA', 'SlashB']) C[n + '_M'] = mirrorClip(D.root, D.bones, C[n], rest);
 const mx = new THREE.AnimationMixer(D.root); let cur = null, name = '';
 function play(n, { fade = .12, loop = true, speed = 1 } = {}) { if (name === n && loop) return; const a = mx.clipAction(C[n]); a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce); a.clampWhenFinished = true; a.timeScale = speed; if (cur && cur !== a) a.crossFadeFrom(cur, fade); a.play(); cur = a; name = n }
@@ -54,7 +55,7 @@ function tick(dt) {
   if (dashT > 0) vel.set(Math.sin(yaw) * 9, 0, Math.cos(yaw) * 9); else vel.lerp(tmp.copy(mv).multiplyScalar(act > 0 ? .6 : 4.2), Math.min(1, dt * 12));
   P.position.addScaledVector(vel, dt); P.position.x = THREE.MathUtils.clamp(P.position.x, -6.5, 6.5); P.position.z = THREE.MathUtils.clamp(P.position.z, -6.5, 6.5); P.rotation.y = yaw;
   if (act <= 0) { if (vel.length() > .8) { play('Jog', { speed: 1.25 }) } else play('CombatIdle', { fade: .18 }); if (act < -.5) step = 0 }
-  for (let half = 0; half < 2; half++) { mx.update(dt / 2); if (act <= 0) D.bones.Head.rotateX(-.36); P.updateMatrixWorld(true); D.swords.forEach((s, k) => trails[k].h.unshift([s.base.getWorldPosition(V(0, 0, 0)), s.tip.getWorldPosition(V(0, 0, 0))])) } D.sway(dt);
+  for (let half = 0; half < 2; half++) { mx.update(dt / 2); if (act <= 0) { D.bones.neck_01.rotateX(-.18); D.bones.Head.rotateX(-.48) } P.updateMatrixWorld(true); D.swords.forEach((s, k) => trails[k].h.unshift([s.base.getWorldPosition(V(0, 0, 0)), s.tip.getWorldPosition(V(0, 0, 0))])) } D.sway(dt);
   trails.forEach((t, k) => { t.h.length = Math.min(t.h.length, N); t.m.visible = hot > 0 && !!on[k]; const p = t.m.geometry.attributes.position, c = t.m.geometry.attributes.color; for (let i = 0; i < N; i++) { const q = t.h[Math.min(i, t.h.length - 1)], f = Math.max(0, 1 - i / (N - 1)) ** 1.4; p.setXYZ(i * 2, q[0].x, q[0].y, q[0].z); p.setXYZ(i * 2 + 1, q[1].x, q[1].y, q[1].z); c.setXYZW(i * 2, .55, .01, .03, f * .25); c.setXYZW(i * 2 + 1, 1, .1 + f * .35, .08 + f * .25, f * .95) } p.needsUpdate = c.needsUpdate = true });
 }
 function draw() { const u = 10.5 / 450; tmp.set(P.position.x, .85, P.position.z); cam.position.copy(tmp).addScaledVector(dir, 20); cam.lookAt(tmp); cam.updateMatrixWorld(); const rx = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 0), uy = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 1), a = tmp.dot(rx), b = tmp.dot(uy); cam.position.addScaledVector(rx, Math.round(a / u) * u - a).addScaledVector(uy, Math.round(b / u) * u - b); sun.position.set(P.position.x - 2, 7, P.position.z + 4); sun.target.position.copy(P.position); R.render(scene, cam); ctx.imageSmoothingEnabled = true; ctx.drawImage(gl, 0, 0, lw, lh) }

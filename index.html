@@ -363,6 +363,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
       <div class="prow"><label for="oSfx">효과음</label><input type="range" id="oSfx" min="0" max="100" step="5"></div>
       <div class="prow" id="bgmRow" hidden><label for="oBgm">배경음</label><input type="range" id="oBgm" min="0" max="100" step="5"></div>
       <div class="prow"><span>화면 흔들림</span><button type="button" class="tog" id="oShake">ON</button></div>
+      <div class="prow"><span>픽셀 화면</span><button type="button" class="tog" id="oPixel">ON</button></div>
       <button type="button" class="pitem" id="pBack">돌아가기 <kbd>ESC</kbd></button>
     </div>
   </div>
@@ -509,10 +510,11 @@ scene.fog = new THREE.Fog(0x0d0f15, 16, 40);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
-const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
+const persp = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
+let camera = persp; // gameplay switches to the pixel iso camera below; the editor and test close-ups keep this one
 // the composer renders into its own target, where the canvas' antialias doesn't apply: multisample it explicitly
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: isTouch ? 2 : 4 }));
-composer.addPass(new RenderPass(scene, camera));
+const renderPass = new RenderPass(scene, persp); composer.addPass(renderPass);
 // glow kept moderate: at 1.0 the effects were too bright to watch for long
 const BLOOM_GAME = { strength: 0.6, threshold: 0.88 };
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), BLOOM_GAME.strength, 0.5, BLOOM_GAME.threshold);
@@ -526,7 +528,97 @@ composer.addPass(new OutputPass());
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); composer.setSize(w, h);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
+  persp.aspect = w / h; persp.updateProjectionMatrix();
+  pixResize();
+}
+
+/* ---------------- pixel iso view ----------------
+   The 3D scene is drawn small (one texel = PIX.px CSS pixels) through an orthographic isometric camera that only
+   moves in whole texels, then an effects pass at that size adds the HD-2D layer: 1px silhouette outlines, contact
+   shadows (AO), depth haze, a soft miniature blur at the top and bottom, glow from bright pixels and a warm grade.
+   The last pass blows it up with hard pixel edges, sliding by the camera's leftover sub-texel so motion stays smooth. */
+const ISO_UP = new V3(0, 1, 0);
+const ISO = { yaw: Math.PI / 4, pitch: Math.atan(1 / Math.SQRT2), dist: 40, vh: 12 };
+const isoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 90);
+const PIX = { px: 2, lw: 2, lh: 2, u: 0.05, off: new THREE.Vector2(), rtS: null, rtF: null };
+const _isoDir = new V3(Math.sin(ISO.yaw) * Math.cos(ISO.pitch), Math.sin(ISO.pitch), Math.cos(ISO.yaw) * Math.cos(ISO.pitch));
+const _isoR = new V3(), _isoU = new V3(), _isoF = new V3();
+isoCam.position.copy(_isoDir).multiplyScalar(ISO.dist); isoCam.lookAt(0, 0, 0); isoCam.updateMatrixWorld();
+_isoR.setFromMatrixColumn(isoCam.matrixWorld, 0); _isoU.setFromMatrixColumn(isoCam.matrixWorld, 1); _isoF.setFromMatrixColumn(isoCam.matrixWorld, 2);
+const fxMat = new THREE.ShaderMaterial({
+  uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, span: { value: 89 }, dc: { value: 39 / 89 }, glow: { value: 0.6 }, gth: { value: 0.88 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: `
+    uniform sampler2D tC, tD; uniform vec2 res; uniform float span, dc, glow, gth; varying vec2 vUv;
+    float D(vec2 o){ return texture2D(tD, vUv + o / res).x; }
+    vec3 C(vec2 o){ vec3 c = texture2D(tC, vUv + o / res).rgb; return (any(isnan(c)) || any(isinf(c))) ? vec3(0.) : min(c, vec3(32.)); }
+    void main(){
+      vec3 c = C(vec2(0.)); float d = D(vec2(0.)), w = 1. / span;
+      float b = smoothstep(0.3, 0.5, abs(vUv.y - 0.47)) * 1.6;
+      if (b > 0.05) { vec3 s = c; for (int i = 0; i < 8; i++) { float a = float(i) * 0.785; s += C(vec2(cos(a), sin(a)) * b); } c = s / 9.; }
+      float far = max(max(D(vec2(1.,0.)), D(vec2(-1.,0.))), max(D(vec2(0.,1.)), D(vec2(0.,-1.)))) - d;
+      c = mix(c, c * 0.3, step(0.22 * w, far) * (1. - min(b, 1.)) * step(d, 0.999));
+      if (d < 0.999) {
+        float ao = 0.;
+        for (int i = 0; i < 8; i++) { float a = float(i) * 0.785 + 0.39; float dz = d - D(vec2(cos(a), sin(a)) * 3.); ao += (dz > 0.12 * w && dz < 1.1 * w) ? 1. : 0.; }
+        c *= 1. - ao / 8. * 0.45;
+        c = mix(c, vec3(0.05, 0.035, 0.025), smoothstep(dc + 4. * w, dc + 14. * w, d) * 0.6);
+      }
+      vec3 g = vec3(0.);
+      // golden-angle spiral: an even round halo, no star rays
+      for (int i = 0; i < 24; i++) { float fi = float(i) + 0.5, r = sqrt(fi / 24.) * 8., a = fi * 2.39996; g += max(C(vec2(cos(a), sin(a)) * r) - gth, 0.) * (1. - r / 9.); }
+      c += g * 0.045 * glow;
+      c *= vec3(1.06, 0.99, 0.88);
+      vec2 q = vUv - 0.5; c *= 1. - dot(q, q) * 0.7;
+      gl_FragColor = vec4(c, 1.);
+    }`
+});
+const upMat = new THREE.ShaderMaterial({
+  uniforms: { tC: { value: null }, res: { value: new THREE.Vector2() }, scale: { value: 2 }, base: { value: new THREE.Vector2() }, off: { value: PIX.off } },
+  vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: `
+    uniform sampler2D tC; uniform vec2 res, base, off; uniform float scale;
+    void main(){
+      vec2 p = gl_FragCoord.xy / scale + base + off;
+      gl_FragColor = vec4(texture2D(tC, (floor(p) + 0.5) / res).rgb, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+});
+const fxScene = new THREE.Scene(), upScene = new THREE.Scene(), quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+fxScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fxMat)); upScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), upMat));
+function pixResize() {
+  const W = innerWidth, H = innerHeight, px = PIX.px;
+  PIX.lw = Math.ceil(W / px) + 4; PIX.lh = Math.ceil(H / px) + 4;
+  for (const k of ['rtS', 'rtF']) PIX[k]?.dispose();
+  const o = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
+  PIX.rtS = new THREE.WebGLRenderTarget(PIX.lw, PIX.lh, { ...o, depthTexture: new THREE.DepthTexture(PIX.lw, PIX.lh) });
+  PIX.rtF = new THREE.WebGLRenderTarget(PIX.lw, PIX.lh, o);
+  fxMat.uniforms.tC.value = PIX.rtS.texture; fxMat.uniforms.tD.value = PIX.rtS.depthTexture; fxMat.uniforms.res.value.set(PIX.lw, PIX.lh);
+  upMat.uniforms.tC.value = PIX.rtF.texture; upMat.uniforms.res.value.set(PIX.lw, PIX.lh);
+  upMat.uniforms.base.value.set((PIX.lw - W / px) / 2, (PIX.lh - H / px) / 2);
+}
+// aim the iso camera at a ground point; the view height in world units sets the zoom
+function placeIso(target, vh) {
+  const H = innerHeight, u = vh / (H / PIX.px); PIX.u = u;
+  Object.assign(isoCam, { left: -PIX.lw * u / 2, right: PIX.lw * u / 2, top: PIX.lh * u / 2, bottom: -PIX.lh * u / 2 });
+  isoCam.updateProjectionMatrix();
+  const tr = target.dot(_isoR) / u, tu = target.dot(_isoU) / u, sr = Math.round(tr), su = Math.round(tu);
+  isoCam.position.set(0, 0, 0).addScaledVector(_isoR, sr * u).addScaledVector(_isoU, su * u).addScaledVector(_isoF, target.dot(_isoF)).addScaledVector(_isoDir, ISO.dist);
+  isoCam.updateMatrixWorld();
+  PIX.off.set(tr - sr, tu - su);
+}
+function pixRender() {
+  upMat.uniforms.scale.value = renderer.getPixelRatio() * PIX.px;
+  fxMat.uniforms.glow.value = bloom.strength / 0.6; fxMat.uniforms.gth.value = bloom.threshold;
+  const fog = scene.fog, fn = fog.near, ff = fog.far; fog.near = ISO.dist + 8; fog.far = ISO.dist + 34;
+  renderer.setRenderTarget(PIX.rtS); renderer.render(scene, isoCam);
+  fog.near = fn; fog.far = ff;
+  renderer.setRenderTarget(PIX.rtF); renderer.render(fxScene, quadCam);
+  renderer.setRenderTarget(null); renderer.render(upScene, quadCam);
+}
+function renderFrame() {
+  if (camera === isoCam) pixRender(); else { renderPass.camera = camera; composer.render(); }
 }
 addEventListener('resize', resize); resize();
 
@@ -540,21 +632,27 @@ scene.add(sun, sun.target);
 const hitLight = new THREE.PointLight(0xffa050, 0, 10, 2);
 scene.add(hitLight);
 
+// floor: stone tiles drawn texel by texel, borders dithered into the neighbour, moss and hairline cracks
+// (nearest filtering: in the pixel view it reads as hand-placed pixels, never smeared)
 function makeGridTex() {
-  const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d'), n = 4, ts = S / n;
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    const v = 33 + Math.floor(Math.random() * 9);
-    g.fillStyle = `rgb(${v},${v + 2},${v + 9})`; g.fillRect(i * ts, j * ts, ts, ts);
+  const T = 24, N = 8, S = T * N, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), base = [];
+  const tone = () => { const v = 44 + Math.floor(Math.random() * 12); return `rgb(${v},${v + 3},${v + 10})`; };
+  for (let i = 0; i < N; i++) { base[i] = []; for (let j = 0; j < N; j++) base[i][j] = tone(); }
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = Math.floor(x / T), j = Math.floor(y / T), fx = x % T, fy = y % T, e = Math.min(fx, fy, T - 1 - fx, T - 1 - fy);
+    let col = base[i][j];
+    if (e < 3 && ((x * 7 + y * 13) % 5) < 3 - e) col = base[(i + (fx < T / 2 ? N - 1 : 1)) % N][j];
+    if (e === 0 && (x + y) % 3) col = '#17191f';
+    g.fillStyle = col; g.fillRect(x, y, 1, 1);
   }
-  for (let k = 0; k < 3000; k++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.03})`; g.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
-  g.strokeStyle = '#0c0e12'; g.lineWidth = 4;
-  for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * ts, 0); g.lineTo(i * ts, S); g.stroke(); g.beginPath(); g.moveTo(0, i * ts); g.lineTo(S, i * ts); g.stroke(); }
-  g.strokeStyle = 'rgba(130,140,170,0.14)'; g.lineWidth = 1;
-  for (let i = 0; i < n; i++) { g.beginPath(); g.moveTo(i * ts + 3, 0); g.lineTo(i * ts + 3, S); g.stroke(); g.beginPath(); g.moveTo(0, i * ts + 3); g.lineTo(S, i * ts + 3); g.stroke(); }
+  for (let n = 0; n < 26; n++) { const x = Math.random() * S, y = Math.random() * S, r = 3 + Math.random() * 8; for (let k = 0; k < r * 6; k++) { g.fillStyle = ['#2f4429', '#3a5230', '#283a24'][k % 3]; g.fillRect(Math.round(x + (Math.random() - 0.5) * r * 2), Math.round(y + (Math.random() - 0.5) * r), 1, 1); } }
+  g.fillStyle = '#16181d';
+  for (let n = 0; n < 18; n++) { let x = Math.random() * S, y = Math.random() * S; for (let k = 0; k < 10; k++) { g.fillRect(Math.round(x), Math.round(y), 1, 1); x += Math.round(Math.random() * 2 - 1); y += 1; } }
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(40, 40);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(20, 20);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+  t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160).rotateX(-Math.PI / 2),
@@ -596,7 +694,7 @@ const smokeTex = cnv(128, 128, (g) => {
 
 /* ---------------- audio (synthesized) ---------------- */
 // player options (volume, screen shake) remembered per browser
-const OPT = { sfx: 0.75, bgm: 0.2, shake: true, bgmV: 4 };
+const OPT = { sfx: 0.75, bgm: 0.2, shake: true, bgmV: 4, pixel: true };
 const MUSIC_ON = true; // real soundtrack: title = The Last Note, rooms = Pulsing Mystery, raid boss = Pulsing Shadows
 const SYNTH_MUSIC = false; // the old synthesized sketch (kept for reference)
 if (MUSIC_ON) document.getElementById('bgmRow').hidden = false;
@@ -604,6 +702,7 @@ try {
   const o = JSON.parse(localStorage.getItem('arcLancerOpt') || 'null');
   if (o) for (const k of ['sfx', 'bgm']) if (typeof o[k] === 'number') OPT[k] = clamp(o[k], 0, 1);
   if (o && typeof o.shake === 'boolean') OPT.shake = o.shake;
+  if (o && typeof o.pixel === 'boolean') OPT.pixel = o.pixel;
   if (!o || o.bgmV !== 4) OPT.bgm = 0.2; // the soundtrack starts at 20% for everyone once (50%, then 30% were too loud)
 } catch (e) {}
 const saveOpt = () => { try { localStorage.setItem('arcLancerOpt', JSON.stringify(OPT)); } catch (e) {} };
@@ -2937,6 +3036,7 @@ function getMove() {
   if (keys.KeyD || keys.ArrowRight) v.x += 1;
   v.x += touchMove.x; v.z += touchMove.y;
   if (v.lengthSq() > 1) v.normalize();
+  if (camera === isoCam) v.applyAxisAngle(ISO_UP, ISO.yaw); // up on screen = into the room along the iso diagonal
   return v;
 }
 if (isTouch) {
@@ -3759,20 +3859,99 @@ function clearRoom() {
   for (const c of [...roomGroup.children]) { roomGroup.remove(c); c.traverse(o => o.geometry && o.geometry.dispose()); }
   doorMesh = {};
 }
+/* ---- iso dressing: brick back walls, wall torches (light, smoke, embers), floor clutter ---- */
+const BACK_WALL_H = 2.4;
+const brickMat = new THREE.MeshStandardMaterial({ map: cnv(64, 64, (g, w, h) => {
+  g.fillStyle = '#1c1f26'; g.fillRect(0, 0, w, h);
+  for (let r = 0; r < 8; r++) for (let c = -1; c < 4; c++) {
+    const v = 38 + Math.floor(Math.random() * 14); g.fillStyle = `rgb(${v},${v + 3},${v + 12})`;
+    g.fillRect(c * 16 + (r % 2) * 8 + 1, r * 8 + 1, 14, 6);
+    g.fillStyle = `rgba(255,255,255,0.06)`; g.fillRect(c * 16 + (r % 2) * 8 + 1, r * 8 + 1, 14, 1);
+  }
+}), roughness: 0.85, metalness: 0.1, envMapIntensity: 0.3 });
+brickMat.map.magFilter = THREE.NearestFilter; brickMat.map.wrapS = brickMat.map.wrapT = THREE.RepeatWrapping; brickMat.map.repeat.set(3, 2); brickMat.map.colorSpace = THREE.SRGBColorSpace;
+// four torch lights made once: the light count never changes, so no shader rebuild when a room is entered
+const TORCH = [];
+for (let i = 0; i < 4; i++) {
+  const g = new THREE.Group();
+  const stick = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.1), new THREE.MeshStandardMaterial({ color: 0x3a2a1e, roughness: 0.9 }));
+  const fl = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.36, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.75, 0.22) }));
+  fl.position.y = 0.38; g.add(stick, fl);
+  const L = new THREE.PointLight(0xff9440, 0, 8, 1.6); L.position.y = 0.55; g.add(L);
+  scene.add(g); TORCH.push({ g, fl, L, p: Math.random() * 9 });
+}
+const EMBERS = [];
+for (let n = 0; n < 72; n++) {
+  const ember = n % 3 === 0, z = ember ? 0.04 : 0.09;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(z, z, z), new THREE.MeshBasicMaterial({ color: ember ? new THREE.Color(2.2, 0.9, 0.25) : 0x5a534e, transparent: true, opacity: 0, depthWrite: false, toneMapped: !ember }));
+  m.userData = { ember, life: Math.random(), src: n % 4, vx: 0, vz: 0 }; m.visible = false; scene.add(m); EMBERS.push(m);
+}
+function updateTorches(dt) {
+  const on = OPT.pixel && RUN && RUN.room && camera === isoCam;
+  for (const t of TORCH) {
+    if (!t.g.visible || !on) { t.L.intensity = 0; continue; }
+    const f = 0.85 + Math.sin(time * 11 + t.p) * 0.08 + Math.sin(time * 23 + t.p * 3) * 0.06;
+    t.fl.scale.set(1, f, 1); t.L.intensity = 5 * f;
+  }
+  for (const m of EMBERS) {
+    const u = m.userData, t = TORCH[u.src];
+    m.visible = on && t.g.visible; if (!m.visible) continue;
+    u.life += dt * (u.ember ? 0.9 : 0.5);
+    if (u.life > 1) { t.fl.getWorldPosition(m.position); m.position.y += 0.1; u.life = 0; u.vx = rand(-0.15, 0.15); u.vz = rand(-0.15, 0.15); }
+    m.position.x += (u.vx + Math.sin(u.life * 9 + u.src) * 0.12) * dt; m.position.z += u.vz * dt; m.position.y += (u.ember ? 0.9 : 0.55) * dt;
+    m.material.opacity = (u.ember ? 1 : 0.4) * Math.sin(u.life * Math.PI);
+    if (!u.ember) m.scale.setScalar(1 + u.life * 1.5);
+  }
+}
+const CLUT = {
+  grass: [0x4f7a3a, 0x5f8f44, 0x3f6630].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 })),
+  stone: new THREE.MeshStandardMaterial({ color: 0x5d6270, roughness: 0.9 }),
+  bone: new THREE.MeshStandardMaterial({ color: 0xd8cfb8, roughness: 0.8 }),
+  wax: new THREE.MeshStandardMaterial({ color: 0xe8e0c8, roughness: 0.7 }),
+  flame: new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 1.3, 0.5), toneMapped: false }),
+  wood: new THREE.MeshStandardMaterial({ color: 0x6e4a2c, roughness: 0.85 }),
+  rim: new THREE.MeshStandardMaterial({ color: 0x3a3a40, roughness: 0.5, metalness: 0.6 }),
+};
+function dressRoom(r) {
+  const { hw, hd } = r, add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; roomGroup.add(m); return m; };
+  // torches on the two tall walls, away from doorways
+  const spots = [];
+  for (const x of [-hw * 0.55, hw * 0.55]) if (!(r.doors.N && Math.abs(x) < DOOR_W / 2 + 0.6)) spots.push([x, -hd + 0.12, 0]);
+  for (const z of [-hd * 0.55, hd * 0.55]) if (!(r.doors.W && Math.abs(z) < DOOR_W / 2 + 0.6)) spots.push([-hw + 0.12, z, 1]);
+  TORCH.forEach((t, i) => { const sp = spots[i]; t.g.visible = !!sp; t.fl.visible = !!sp; t.L.visible = true; if (sp) t.g.position.set(sp[0], 1.55, sp[1]); });
+  // floor clutter, kept off the middle where the fighting happens
+  const n = Math.round(hw * hd * 0.5);
+  for (let i = 0; i < n; i++) {
+    const x = rand(-hw + 0.4, hw - 0.4), z = rand(-hd + 0.4, hd - 0.4);
+    if (Math.abs(x) < hw * 0.55 && Math.abs(z) < hd * 0.55 && Math.random() < 0.8) continue;
+    const k = Math.random();
+    if (k < 0.45) for (let m = 0; m < 3; m++) { const t = add(new THREE.BoxGeometry(0.04, rand(0.1, 0.22), 0.04), CLUT.grass[m], x + rand(-0.08, 0.08), 0.07, z + rand(-0.08, 0.08)); t.rotation.z = rand(-0.3, 0.3); }
+    else if (k < 0.65) add(new THREE.DodecahedronGeometry(rand(0.08, 0.2), 0), CLUT.stone, x, 0.06, z).rotation.set(rand(0, 3), rand(0, 3), 0);
+    else if (k < 0.8) { add(new THREE.BoxGeometry(0.28, 0.04, 0.05), CLUT.bone, x, 0.02, z).rotation.y = rand(0, 3); }
+    else if (k < 0.88) { add(new THREE.CylinderGeometry(0.035, 0.04, 0.14, 6), CLUT.wax, x, 0.07, z); add(new THREE.BoxGeometry(0.03, 0.05, 0.03), CLUT.flame, x, 0.17, z); }
+    else { add(new THREE.CylinderGeometry(0.12, 0.15, 0.22, 8), CLUT.wood, x, 0.11, z); add(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 8), CLUT.rim, x, 0.2, z); }
+  }
+}
 function buildRoom(r) {
   clearRoom();
   const { hw, hd } = r, BIG = 90;
   const flat = (w, d, x, z, m, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m); o.position.set(x, y, z); roomGroup.add(o); return o; };
   flat(BIG * 2 + hw * 2, BIG, 0, -hd - BIG / 2, voidMat, 0.012); flat(BIG * 2 + hw * 2, BIG, 0, hd + BIG / 2, voidMat, 0.012);
   flat(BIG, hd * 2, -hw - BIG / 2, 0, voidMat, 0.012); flat(BIG, hd * 2, hw + BIG / 2, 0, voidMat, 0.012);
+  let wh = WALL_H;
   const box = (w, d, x, z) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, WALL_H, d), wallMat); m.position.set(x, WALL_H / 2, z); m.castShadow = m.receiveShadow = true; roomGroup.add(m);
-    const c = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.07, d + 0.04), capMat); c.position.set(x, WALL_H, z); roomGroup.add(c);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, wh, d), wh > WALL_H ? brickMat : wallMat); m.position.set(x, wh / 2, z); m.castShadow = m.receiveShadow = true; roomGroup.add(m);
+    const c = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.07, d + 0.04), capMat); c.position.set(x, wh, z); roomGroup.add(c);
   };
   for (const s of ['N', 'S', 'E', 'W']) {
     const horiz = s === 'N' || s === 'S', L = (horiz ? hw : hd) + WALL_T;
     const off = horiz ? (s === 'N' ? -hd - WALL_T / 2 : hd + WALL_T / 2) : (s === 'W' ? -hw - WALL_T / 2 : hw + WALL_T / 2);
     const parts = r.doors[s] ? [[-L, -DOOR_W / 2], [DOOR_W / 2, L]] : [[-L, L]];
+    wh = OPT.pixel && (s === 'N' || s === 'W') ? BACK_WALL_H : WALL_H;
+    if (r.doors[s] && wh > WALL_H) { // lintel over the doorway
+      const li = new THREE.Mesh(new THREE.BoxGeometry(horiz ? DOOR_W : WALL_T, wh - 1.6, horiz ? WALL_T : DOOR_W), brickMat);
+      li.position.set(horiz ? 0 : off, 1.6 + (wh - 1.6) / 2, horiz ? off : 0); li.castShadow = true; roomGroup.add(li);
+    }
     for (const [a, b] of parts) horiz ? box(b - a, WALL_T, (a + b) / 2, off) : box(WALL_T, b - a, off, (a + b) / 2);
     if (!r.doors[s]) continue;
     const g = new THREE.Group(); g.position.set(horiz ? 0 : off, 0, horiz ? off : 0); g.rotation.y = horiz ? 0 : Math.PI / 2; roomGroup.add(g);
@@ -3785,7 +3964,10 @@ function buildRoom(r) {
     glow.position.set(0, 0.03, inward * 1.4); glow.rotation.y = inward > 0 ? 0 : Math.PI; g.add(glow);
     doorMesh[s] = { bars, glow };
   }
+  if (OPT.pixel) dressRoom(r);
+  else for (const t of TORCH) t.g.visible = false;
 }
+function buildRoomIfAny() { if (RUN && RUN.room) buildRoom(RUN.room); }
 // 'open' once the room is clear; the boss door stays 'seal'ed while any mid-boss lives
 function doorState(s) {
   const r = RUN.room, to = RUN.rooms[r.doors[s]];
@@ -4283,13 +4465,28 @@ function impactFlash() { // a one-frame white pop on heavy blows (respects the s
 }
 let camHold = null; // test hook: fixed close-up camera {pos:[x,y,z], look:[x,y,z]}
 function updateCamera(dt) {
+  if (camHold || ED.open) camera = persp;
   if (camHold) { camera.position.fromArray(camHold.pos); camera.lookAt(...camHold.look); sun.position.set(camHold.look[0] - 6, 14, camHold.look[2] + 5); sun.target.position.fromArray(camHold.look); return; }
   if (ED.open) { edCamera(dt); return; }
   // the prologue is a conversation: the camera comes in closer
-  const k = (camera.aspect < 0.8 ? 1.45 : 1) * (hub ? 0.62 : 1);
+  const k = (innerWidth / innerHeight < 0.8 ? 1.45 : 1) * (hub ? 0.62 : 1);
   const want = P.pos.clone();
   if (!isTouch && P.state !== 'dead') { const a = new V3().subVectors(aimPoint, P.pos).setY(0); if (a.length() > 6) a.setLength(6); want.addScaledVector(a, 0.16); }
   camTarget.lerp(want, 1 - Math.exp(-6 * dt));
+  if (OPT.pixel) {
+    camera = isoCam;
+    shake = Math.max(0, shake - dt * 1.7);
+    const s = OPT.shake ? shake * shake * 0.6 * motionScale : 0, t = camTarget.clone().setY(0.8);
+    t.x += (Math.random() - 0.5) * s; t.z += (Math.random() - 0.5) * s;
+    if (OPT.shake) t.addScaledVector(camKick, -motionScale);
+    camKick.multiplyScalar(Math.exp(-13 * dt));
+    placeIso(t, ISO.vh * k);
+    sun.position.set(P.pos.x - 6, 14, P.pos.z + 5); sun.target.position.copy(P.pos);
+    dimLevel = lerp(dimLevel, dimTarget, 1 - Math.exp(-(dimTarget > dimLevel ? 30 : 5) * dt));
+    $('dim').style.opacity = dimLevel.toFixed(3);
+    return;
+  }
+  camera = persp;
   camera.position.copy(camTarget).addScaledVector(camOff, k);
   shake = Math.max(0, shake - dt * 1.7);
   const s = OPT.shake ? shake * shake * 0.6 * motionScale : 0;
@@ -4716,6 +4913,7 @@ function syncOptUI() {
   $('mute').textContent = Snd.on ? '소리 ON' : '소리 OFF';
   $('oSound').textContent = Snd.on ? 'ON' : 'OFF'; $('oSound').setAttribute('aria-pressed', String(Snd.on));
   $('oShake').textContent = OPT.shake ? 'ON' : 'OFF'; $('oShake').setAttribute('aria-pressed', String(OPT.shake));
+  $('oPixel').textContent = OPT.pixel ? 'ON' : 'OFF'; $('oPixel').setAttribute('aria-pressed', String(OPT.pixel));
   $('oSfx').value = Math.round(OPT.sfx * 100); $('oBgm').value = Math.round(OPT.bgm * 100);
 }
 function disarm() { ['pRestart', 'pQuit'].forEach(id => { const b = $(id); b.classList.remove('armed'); b.textContent = b.dataset.label; }); }
@@ -4773,6 +4971,7 @@ $('pRestart').addEventListener('click', e => confirmTwice(e.currentTarget, () =>
 $('pQuit').addEventListener('click', e => confirmTwice(e.currentTarget, toTitle));
 $('oSound').addEventListener('click', toggleMute);
 $('oShake').addEventListener('click', () => { OPT.shake = !OPT.shake; saveOpt(); syncOptUI(); });
+$('oPixel').addEventListener('click', () => { OPT.pixel = !OPT.pixel; saveOpt(); syncOptUI(); buildRoomIfAny(); });
 $('oSfx').addEventListener('input', e => { OPT.sfx = e.target.value / 100; Snd.applyVol(); saveOpt(); });
 $('oSfx').addEventListener('change', () => Snd.metal(0.5)); // a sample hit so the level can be judged
 $('oBgm').addEventListener('input', e => { OPT.bgm = e.target.value / 100; Snd.applyVol(); saveOpt(); });
@@ -4808,7 +5007,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   // clamp both ways: a rAF timestamp can predate `last`, and time must never run backwards
   const rdt = clamp((now - last) / 1000, 0, 0.05); last = Math.max(last, now);
-  if (paused || cardOpen) { composer.render(); return; }
+  if (paused || cardOpen) { renderFrame(); return; }
   time += rdt;
   let dt = rdt;
   if (hitstop > 0) { hitstop -= rdt; dt = rdt * 0.04; }
@@ -4823,6 +5022,7 @@ function frame(now) {
   updateDoors();
   if (P.state === 'dead' && deadTimer > 0) { deadTimer -= rdt; if (deadTimer <= 0) showGameOver(); }
   updateFX(dt);
+  updateTorches(rdt);
   updateSparks(hitstop > 0 ? rdt * 0.15 : dt);
   updateHub(dt);
   animatePlayer(dt);
@@ -4831,7 +5031,7 @@ function frame(now) {
   updateHurtTint(rdt);
   hitLight.intensity *= Math.exp(-14 * rdt);
   updateHUD(rdt);
-  if (!noRender) composer.render();
+  if (!noRender) renderFrame();
 }
 requestAnimationFrame(frame);
 if (location.hash === '#test') window.__arc = { Snd, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,

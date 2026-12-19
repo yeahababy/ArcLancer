@@ -68,6 +68,10 @@ npx serve .
 - 회전 투척: 갈아낼 때 4~5kHz 대역의 지직거림이 길게 이어진다.
 - 섬광 일섬: 치기 직전 0.2초 동안 화면 암전과 무음, 이어서 저음 타격.
 
+## 외부 효과 출처
+
+- 보스 페이즈 전환 방어막: **Arcane Shield — Painterly 3D / gonutyun-sketch** <https://github.com/gonutyun-sketch/Stylized-Game-VFX/tree/main/01-ArcaneShield>. 상업용 게임에 무료로 쓸 수 있고 출처 표기가 필수라 옵션 화면 아래에 적어 뒀다(지우지 말 것). 조건 전문은 `assets/vfx/ArcaneShield_LICENSE.md`. 바꾼 점: Unity HLSL → GLSL, 파랑 → 보라·진홍, 육각 무늬와 마법진 선을 굵게, 이미지 축소(`assets/shield_tex.js`).
+
 ## 테스트 훅
 
 주소 끝에 `#test`를 붙이면 `window.__arc`(makeEnemy, damageEnemy, P, enemies, act, setCam, start)가 열린다. `setCam({pos, look})`은 카메라를 고정해 캐릭터 근접 캡처에 쓰고, `setCam(null)`로 되돌린다. `setAim(yaw)`는 조준 방향을 고정하고(`null`로 해제), `setHero('f'|'m')`는 주인공을 바꾼다. 화면 없이 띄운 브라우저로 장면을 캡처할 때 쓴다.

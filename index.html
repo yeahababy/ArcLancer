@@ -316,6 +316,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 .pitem kbd{font-family:var(--f-mono);font-size:10px;color:var(--dim);border:1px solid var(--line);padding:1px 5px}
 .pitem small{font-size:12px;color:var(--dim)}
 .pitem.armed{border-color:#d23a2a;background:rgba(210,58,42,.14);color:#ffc2b6}
+.credit{margin:12px 2px 4px;font-size:12px;line-height:1.5;color:#8f897e}.credit a{color:inherit;text-decoration:underline}
 .prow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid var(--line);font-size:14px;color:#c9c3b8}
 .tog{min-width:64px;background:rgba(255,255,255,.03);border:1px solid var(--line);color:var(--dim);font-family:var(--f-mono);font-size:11px;letter-spacing:.1em;padding:6px 10px;cursor:pointer}
 .tog[aria-pressed="true"]{border-color:var(--ember);color:var(--ink);background:rgba(255,122,42,.12)}
@@ -366,6 +367,7 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
       <div class="prow" id="bgmRow" hidden><label for="oBgm">배경음</label><input type="range" id="oBgm" min="0" max="100" step="5"></div>
       <div class="prow"><span>화면 흔들림</span><button type="button" class="tog" id="oShake">ON</button></div>
       <div class="prow"><span>픽셀 화면</span><button type="button" class="tog" id="oPixel">ON</button></div>
+      <p class="credit">방어막 효과: <a href="https://github.com/gonutyun-sketch/Stylized-Game-VFX/tree/main/01-ArcaneShield" target="_blank" rel="noopener">Arcane Shield — Painterly 3D / gonutyun-sketch</a> · <a href="https://github.com/gonutyun-sketch/Stylized-Game-VFX/blob/main/01-ArcaneShield/LICENSE.md" target="_blank" rel="noopener">이용 조건</a> (색과 무늬를 바꿔 사용)</p>
       <button type="button" class="pitem" id="pBack">돌아가기 <kbd>ESC</kbd></button>
     </div>
   </div>
@@ -857,6 +859,15 @@ const Snd = {
     this.nz(t, 0.05).connect(this.filt('bandpass', 3400, 0.8)).connect(this.env(t, 0.001, 1.3 * p, 0.04));
     const o = this.osc('sine', 190, t, 0.1); o.frequency.exponentialRampToValueAtTime(80, t + 0.07); o.connect(this.env(t, 0.002, 0.28 * p, 0.07));
   },
+  // the barrier: a glassy knock when struck, a falling run of chips when it breaks
+  glass(p = 1, fall = false) {
+    if (!this.ok()) return; const t = this.t(), base = rand(0.95, 1.05);
+    [1180, 1770, 2490, 3310, 4250].forEach((f, i) => {
+      const tt = t + (fall ? i * 0.035 : 0), k = fall ? 4 - i : i;
+      this.osc('sine', [1180, 1770, 2490, 3310, 4250][k] * base, tt, 0.6).connect(this.env(tt, 0.002, 0.1 * p / (1 + i * 0.3), 0.3 + 0.08 * (4 - i)));
+    });
+    const o = this.osc('sine', 260, t, 0.2); o.frequency.exponentialRampToValueAtTime(130, t + 0.14); o.connect(this.env(t, 0.002, 0.3 * p, 0.15));
+  },
   // heavy blow: weight first, the ring only as a colour on top
   thud(p = 1) {
     if (!this.ok()) return; const t = this.t();
@@ -1334,6 +1345,12 @@ try {
   }));
 } catch (e) { console.warn('Sculta models not loaded', e); }
 const scClone = n => { const m = SC[n].clone(true); m.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); return m; };
+// Arcane Shield textures (assets/shield_tex.js); without the file a phase change simply has no dome
+const SHT = {};
+try {
+  const { default: pack } = await import('./assets/shield_tex.js');
+  await Promise.all(Object.entries(pack).map(async ([n, src]) => { const t = SHT[n] = await new THREE.TextureLoader().loadAsync(src); if (n !== 'seal') t.wrapS = t.wrapT = THREE.RepeatWrapping; }));
+} catch (e) { console.warn('Shield textures not loaded', e); delete SHT.seal; }
 $('startBtn').disabled = false;
 
 const _yq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _yax = new V3();
@@ -2855,7 +2872,7 @@ function onHit(n, power, sound = true) {
 function damageEnemy(e, dmg, dir, power) {
   if (e.invuln > 0) { // phase change: blows glance off
     const c = e.pos.clone().addScaledVector(dir, -e.radius).setY(1.2 * e.scale);
-    burst(c, dir.clone().negate(), 6, 5, 0.8, 1, 0.3, 0.6); return;
+    if (e.shield) e.shield.hit(dir); else burst(c, dir.clone().negate(), 6, 5, 0.8, 1, 0.3, 0.6); return;
   }
   dmg *= CLS.dmg; // class damage
   const crit = Math.random() < CRIT_CHANCE;
@@ -3512,6 +3529,88 @@ function makeLancer(boss, x, z, mini) {
   return e;
 }
 
+/* ---------------- phase-change barrier ----------------
+   Adapted from "Arcane Shield" by Painterly 3D / gonutyun-sketch (licence: assets/vfx/ArcaneShield_LICENSE.md):
+   its dome and seal shaders ported from Unity HLSL to GLSL, recoloured violet and crimson, with bolder cells and seal
+   lines for the pixel screen. It stands exactly as long as the boss is invulnerable: up in a blink, gone with e.invuln. */
+const shieldGLSL = `uniform float uT,uHit,uUp; uniform vec3 uDir; uniform sampler2D tPaint,tGrain,tSeal;
+const vec3 FLOW=vec3(1.,.1,.3), ICE=vec3(1.,.72,.86), DEEP=vec3(.3,.03,.85);`;
+const shieldVS = `varying vec2 vUv; varying vec3 vP; varying float vF; uniform float uHit; uniform vec3 uDir;
+void main(){
+  vec3 n=normalize(position); float d=acos(clamp(dot(n,uDir),-.999999,.999999)), t=max(uHit,0.), e=d-1.55*t;
+  float strain=smoothstep(0.,.1,t)*(1.-smoothstep(.16,.4,t));
+  float deform=.031*sin(21.*e)*exp(-5.*abs(e)-1.5*t)-.2*strain*exp(-9.*d*d)+.04*strain*exp(-78.*(d-.49)*(d-.49));
+  vP=position; vUv=uv;
+  vec4 mv=modelViewMatrix*vec4(position*(1.+deform*clamp(n.y*12.,0.,1.)),1.);
+  vF=dot(normalize(normalMatrix*n), isOrthographic?vec3(0.,0.,1.):normalize(-mv.xyz));
+  gl_Position=projectionMatrix*mv;
+}`;
+const domeFS = shieldGLSL + `varying vec2 vUv; varying vec3 vP; varying float vF;
+void main(){
+  vec3 n=normalize(vP); float t=uT, h=clamp(n.y,0.,1.), a=(vUv.x-.5)*6.283185, g, flow=0.;
+  vec2 uv=vec2(vUv.x-.5,vUv.y);
+  vec3 nv=texture2D(tGrain,uv*vec2(3.,1.5)+vec2(.036,-.09)*t).rgb;
+  float wave=.13*sin(2.*a-1.29*t+3.*h)+.041*sin(3.*a+.73*t);
+  vec3 paint=texture2D(tPaint,uv+vec2(-.048*t,.39*wave+.055*nv.g)).rgb; g=dot(paint,vec3(.5,.3,.2));
+  for(int k=0;k<3;k++){
+    float fk=float(k), ph=a-.58*t+2.0944*fk+.18*sin(t*1.3+fk), x=atan(sin(ph),cos(ph)), s=clamp(1.-x*x/2.8561,0.,1.);
+    float y=h-.42-.245*x-wave*.65-.053*(nv.r-.5)-.047*g-.1*sin(ph*2.+fk+t*.66), w=.14*s*(.61+.78*g)+.008;
+    float u=y/w, v=(y+.6*w)/(.21*w+.006), b=(y-.32*w)/(.45*w+.004);
+    flow+=s*(.5*exp(-u*u)+.56*exp(-v*v)+.35*exp(-b*b));
+  }
+  // the edge that climbs when it rises and falls back when it ends
+  float delta=uUp*1.75-.3-sin(h*1.5708)+.06*sin(3.*a+4.*h-1.35*t)+.23*(nv.r-.5);
+  float vis=smoothstep(-.034,.04,delta), edge=exp(-1600.*delta*delta)+.37*exp(-169.*delta*delta);
+  // blow: a ring runs out from the contact point and lights up the hexagons it passes
+  float hit=max(uHit,0.), gate=1.-step(2.,hit), d=acos(clamp(dot(n,uDir),-.999999,.999999));
+  float front=d-(.22*smoothstep(0.,.1,hit)+max(0.,hit-.1)*2.6);
+  float ring=gate*exp(-2.2*hit)*(exp(-420.*front*front)+.3*exp(-60.*front*front));
+  vec3 tg=normalize(cross(abs(uDir.y)>.98?vec3(1.,0.,0.):vec3(0.,1.,0.),uDir));
+  vec2 q=vec2(dot(n,tg),dot(n,cross(uDir,tg))); q*=4.2*d/max(length(q),1e-4);
+  vec2 cell=vec2(1.7320508,1.), A=(fract(q/cell)-.5)*cell, B=(fract(q/cell+.5)-.5)*cell, o=dot(A,A)<dot(B,B)?A:B, l=abs(o);
+  float late=hit-max(0.,length(q-o)-1.)/12., eg=.5-max(dot(l,vec2(.8660254,.5)),l.y);
+  float cells=gate*smoothstep(-.045,.045,late)*exp(-4.5*max(late-.14,0.)-.8*d)*(.2+3.2*(1.-smoothstep(.04,.085,eg)));
+  float f=abs(vF), rim=pow(1.-clamp(f,0.,1.),2.8), dens=(.28+.72*nv.b+.7*g)*(.32+.68*rim+.5*exp(-h*4.));
+  vec3 c=DEEP*(.3*dens+.6*rim)+FLOW*(.03*dens+.45*exp(-h*11.));
+  c+=mix(FLOW,ICE,.06+.4*paint.g)*flow*(.4+1.1*g+.15*nv.g)*(1.-smoothstep(.84,1.,h));
+  c+=ICE*pow(clamp(1.-f,0.,1.),8.)*(.7+.8*g);
+  c+=vec3(1.,.95,.85)*(cells*smoothstep(.04,.25,f)+1.9*ring);
+  gl_FragColor=vec4((c*vis+edge*ICE*1.3)*(vF<0.?.16:1.)*.85,0.);
+}`;
+const sealFS = shieldGLSL + `varying vec2 vUv;
+vec2 rot(vec2 p,float a){ return vec2(cos(a)*p.x+sin(a)*p.y,cos(a)*p.y-sin(a)*p.x)+.5; }
+void main(){
+  vec2 p=vUv-.5; float r=length(p)*4.744, gate=smoothstep(0.,.35,uUp*1.4-.18*(2.4-r));
+  float pulse=1.+1.6*exp(-7.6*max(0.,uHit));
+  vec3 c=texture2D(tSeal,rot(p,-.5*uT)).r*ICE*1.1+texture2D(tSeal,rot(p,.8*uT)).g*FLOW*1.6+texture2D(tSeal,rot(p,-.3*uT)).b*vec3(.75,.4,1.);
+  c+=ICE*1.8*exp(-900.*(r-2.)*(r-2.))+FLOW*.35*exp(-9.*max(0.,r-2.))*step(2.,r)*smoothstep(2.37,2.1,r);
+  gl_FragColor=vec4(.5*gate*pulse*c,0.);
+}`;
+const domeGeo = new THREE.SphereGeometry(1, 64, 28, 0, Math.PI * 2, 0, Math.PI / 2), sealGeo = new THREE.PlaneGeometry(2.372, 2.372).rotateX(-Math.PI / 2);
+function shieldFX(e) {
+  if (!SHT.seal || e.shield) return;
+  const u = { uT: { value: rand(0, 20) }, uHit: { value: 9 }, uUp: { value: 0 }, uDir: { value: new V3(0, 1, 0) }, tPaint: { value: SHT.energy }, tGrain: { value: SHT.noise }, tSeal: { value: SHT.seal } };
+  const mk = (geo, fragmentShader, vertexShader) => new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: u, vertexShader, fragmentShader, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }));
+  const dome = mk(domeGeo, domeFS, shieldVS), seal = mk(sealGeo, sealFS, passVS), R = 1.7 * e.scale + 0.25, full = e.invuln;
+  dome.scale.set(R, Math.max(R, 2.25 * e.scale), R); seal.scale.setScalar(R); seal.position.y = 0.04;
+  const root = new THREE.Group(); root.add(seal, dome); root.position.copy(e.pos); scene.add(root);
+  let broke = false;
+  e.shield = { hit(dir) { // dir: the way the blow travels
+    if (u.uHit.value < 0.09) return;
+    u.uDir.value.set(-dir.x, 0.45, -dir.z).normalize(); u.uHit.value = 0;
+    const c = e.pos.clone().addScaledVector(u.uDir.value, R); burst(c, dir.clone().negate(), 16, 7, 0.7, 2, 0.35, 0.8); hitLightAt(c, 35); Snd.glass(1);
+  } };
+  addFX({
+    update(dt) {
+      u.uT.value += dt; u.uHit.value += dt; root.position.set(e.pos.x, 0, e.pos.z);
+      u.uUp.value = Math.min(1, (full - e.invuln) / 0.28) * clamp(e.invuln / 0.22, 0, 1);
+      if (!broke && e.invuln < 0.2) { broke = true; for (let i = 0; i < 5; i++) { const a = i * 1.257; burst(e.pos.clone().add(new V3(Math.cos(a) * R, 0.8, Math.sin(a) * R)), new V3(Math.cos(a), 0.6, Math.sin(a)), 8, 5, 0.8, 2, 0.5, 0.8); } Snd.glass(0.6, true); }
+      return e.invuln > 0 && !e.dead;
+    },
+    dispose() { scene.remove(root); dome.material.dispose(); seal.material.dispose(); e.shield = null; }
+  });
+}
+
 /* boss entrance: growing shadow -> 0.5s silence -> drop -> slow-mo landing with letterbox, cracks, shockwave, name */
 const shadowTex = cnv(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.92)'); gr.addColorStop(0.55, 'rgba(0,0,0,.7)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
 let introBusy = 0, slowmo = 0, letterbox = 0;
@@ -3787,7 +3886,7 @@ function beamFX(c) {
 }
 // a mid-boss at half health: a short roar, then its signature at full strength
 function miniPhase(e) {
-  e.phaseN = 2; e.kit = e.kit2; e.state = 'roar'; e.t = 0; e.invuln = 1.7; e.combo = 1; e.air = false; e.y = 0;
+  e.phaseN = 2; e.kit = e.kit2; e.state = 'roar'; e.t = 0; e.invuln = 1.7; e.combo = 1; e.air = false; e.y = 0; shieldFX(e);
   e.ring.visible = false; e.line.visible = false; e.speed *= 1.1;
   P.hp = Math.min(P.maxHp, P.hp + 10);
   slowmo = 0.35; shake = 0.8; hitstop = Math.max(hitstop, 0.06);
@@ -3803,7 +3902,7 @@ function miniPhase(e) {
 }
 function startPhase(e, n) {
   e.phaseN = n; wave = n;
-  e.state = 'roar'; e.t = 0; e.invuln = 1.7; e.combo = 1; e.air = false; e.y = 0;
+  e.state = 'roar'; e.t = 0; e.invuln = 1.7; e.combo = 1; e.air = false; e.y = 0; shieldFX(e);
   e.ring.visible = false; e.line.visible = false;
   e.speed *= 1.15;
   if (n >= 3) { e.react = 1.5; e.tipMat.color.setRGB(3.6, 0.5, 0.2); }
@@ -5170,7 +5269,7 @@ function frame(now) {
   if (!noRender) renderFrame();
 }
 requestAnimationFrame(frame);
-if (location.hash === '#test') window.__arc = { Snd, impactCut, OPT, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
+if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impactCut, OPT, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE,
   // six bodies side by side in a relaxed stance: x positions are returned for framing
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);

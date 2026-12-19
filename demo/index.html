@@ -27,6 +27,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 #card i{font-style:normal;font-size:clamp(13px,1.6vw,16px);color:#f3c46b;letter-spacing:0;text-shadow:2px 2px 0 #000}
 #card strong{font:700 clamp(30px,5.2vw,52px)/1.05 Galmuri11,system-ui;color:#fff;text-shadow:3px 3px 0 #000,0 0 18px #ff5a2a88;margin-top:6px}
 #card em{font-style:normal;margin-top:10px;font-size:14px;color:#d9d2c4;text-shadow:2px 2px 0 #000}
+#cap{position:absolute;left:50%;top:12px;transform:translateX(-50%);text-align:center;background:#0b0d12d9;border:2px solid #3a3226;padding:6px 16px 8px;display:flex;flex-direction:column;align-items:center;pointer-events:none;width:max-content;max-width:calc(100% - 24px)}
+#cap small{font-size:13px;color:#b9a27a}#cap b{font-size:18px;color:#f3c46b}#cap span{font-size:13px;color:#d9d2c4}
 #load{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
 @media (prefers-reduced-motion:reduce){#card{transition:none}}
 </style>
@@ -44,6 +46,11 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
     <button data-px="4" aria-pressed="false">4</button>
     <button data-px="1" aria-pressed="false">끔 (지금 게임)</button>
   </div>
+  <div class="grp" role="group" aria-label="연출 단계"><span>단계</span>
+    <button data-st="1">1</button><button data-st="2">2</button><button data-st="3">3</button>
+    <button data-st="4">4</button><button data-st="5">5</button><button data-st="6">6</button>
+    <button id="b-play">▶ 넘겨보기</button>
+  </div>
   <div class="grp"><span>자동 생성</span>
     <button id="b-props">소품 다시 뽑기</button>
     <button id="b-weap">무기 다시 뽑기</button>
@@ -52,6 +59,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 </header>
 <div id="stage">
   <canvas id="c"></canvas>
+  <div id="cap"><small id="cap-n"></small><b id="cap-t"></b><span id="cap-d"></span></div>
   <div id="load">캐릭터 불러오는 중…</div>
   <div id="card"><i>무너진 성채 · 보물 창고</i><strong>흑창 기사단장</strong><em>천 개의 창을 꺾은 자</em></div>
   <div id="hint">WASD / 방향키로 움직이기 · 1, 2 키로 시점 전환 · 가만히 두면 혼자 걸어 다녀요</div>
@@ -67,7 +75,7 @@ import * as SU from 'three/addons/utils/SkeletonUtils.js';
 {
 const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3, lerp = (a, b, t) => a + (b - a) * t;
-const S = { view: 'iso', px: 2 };
+const S = { view: 'iso', px: 2, stage: 6 };
 try { Object.assign(S, JSON.parse(localStorage.getItem('arcViewDemo') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('arcViewDemo', JSON.stringify(S)); } catch (e) {} };
 
@@ -83,20 +91,45 @@ const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 90);
 
 let rt, lw = 2, lh = 2;
 const post = new THREE.ShaderMaterial({
-  uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, on: { value: 1 }, thr: { value: 0.003 } },
+  uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, on: { value: 1 }, thr: { value: 0.003 }, stage: { value: 6 }, time: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: `
-    uniform sampler2D tC, tD; uniform vec2 res; uniform float on, thr; varying vec2 vUv;
+    uniform sampler2D tC, tD; uniform vec2 res; uniform float on, thr, stage, time; varying vec2 vUv;
     float D(vec2 o){ return texture2D(tD, vUv + o / res).x; }
+    vec3 C(vec2 o){ return texture2D(tC, vUv + o / res).rgb; }
     void main(){
-      vec4 c = texture2D(tC, vUv);
+      vec3 c = C(vec2(0.));
       float d = D(vec2(0.)), far = 0.;
+      // tilt-shift band (step 5): top and bottom of the screen go soft like a miniature
+      float b = stage >= 5. ? smoothstep(0.22, 0.5, abs(vUv.y - 0.46)) * 2.2 : 0.;
+      if (b > 0.05) {
+        vec3 sum = c;
+        for (int i = 0; i < 8; i++) { float a = float(i) * 0.785; sum += C(vec2(cos(a), sin(a)) * b); }
+        c = sum / 9.;
+      }
       far = max(far, D(vec2(1.,0.)) - d); far = max(far, D(vec2(-1.,0.)) - d);
       far = max(far, D(vec2(0.,1.)) - d); far = max(far, D(vec2(0.,-1.)) - d);
-      // dark 1px outline on the near side of every silhouette
-      float edge = step(thr, far) * on;
-      c.rgb = mix(c.rgb, c.rgb * 0.32, edge);
-      gl_FragColor = c;
+      // dark 1px outline on the near side of every silhouette (fades where the view is blurred)
+      float edge = step(thr, far) * on * (1. - min(b, 1.));
+      c = mix(c, c * 0.32, edge);
+      // ambient occlusion (step 3): corners and feet darken where something sits close in front
+      if (stage >= 3. && d < 0.99) {
+        float ao = 0.;
+        for (int i = 0; i < 8; i++) { float a = float(i) * 0.785 + 0.39; float dz = d - D(vec2(cos(a), sin(a)) * 3.); ao += (dz > 0.0015 && dz < 0.012) ? 1. : 0.; }
+        c *= 1. - ao / 8. * 0.5;
+      }
+      // depth haze (step 5): the far side of the room sinks into warm dust
+      if (stage >= 5. && d < 0.99) c = mix(c, vec3(0.32, 0.2, 0.12), smoothstep(0.44, 0.6, d) * 0.55);
+      // glow (step 6): bright pixels bleed light into their neighbours
+      if (stage >= 6.) {
+        vec3 g = vec3(0.);
+        for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236; for (int k = 1; k < 4; k++) { vec3 n = C(vec2(cos(a), sin(a)) * float(k) * 2.5); g += max(n - 0.75, 0.) / float(k); } }
+        c += g * 0.09;
+        c *= vec3(1.08, 0.98, 0.84);
+        c = mix(c, c * c * 1.6, 0.18);
+        vec2 q = vUv - 0.5; c *= 1. - dot(q, q) * 0.9;
+      }
+      gl_FragColor = vec4(c, 1.);
       #include <colorspace_fragment>
     }`
 });
@@ -140,18 +173,48 @@ const R = 8; // room half-size in tiles
 const box = (w, h, d, c, x, y, z, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(c, o)); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m; };
 const cyl = (rt, rb, h, c, x, y, z, seg = 10) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), toon(c)); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m; };
 
-let room = null; const torches = [];
+let room = null, tiles, slab, dress, water; const torches = [], candles = [];
+// floor texture for step 2: stone tiles whose borders are dithered into each other, with moss and cracks
+function floorTex() {
+  const T = 24, N = R * 2, c = document.createElement('canvas'); c.width = c.height = T * N;
+  const g = c.getContext('2d'), base = [], cols = ['#3b4150', '#353a47', '#40465a', '#30343f', '#3a3f4c'];
+  for (let i = 0; i < N; i++) { base[i] = []; for (let j = 0; j < N; j++) base[i][j] = pick(cols); }
+  for (let y = 0; y < T * N; y++) for (let x = 0; x < T * N; x++) {
+    const i = Math.floor(x / T), j = Math.floor(y / T), fx = x % T, fy = y % T;
+    let col = base[i][j];
+    const e = Math.min(fx, fy, T - 1 - fx, T - 1 - fy);
+    if (e < 3 && ((x * 7 + y * 13) % 5) < 3 - e) { const ni = fx < T / 2 ? Math.max(0, i - 1) : Math.min(N - 1, i + 1); col = base[ni][j]; }
+    if (e === 0 && ((x + y) % 3)) col = '#2a2e38';
+    g.fillStyle = col; g.fillRect(x, y, 1, 1);
+  }
+  for (let n = 0; n < 90; n++) { const x = rnd() * T * N, y = rnd() * T * N, r = 3 + rnd() * 9; for (let k = 0; k < r * 6; k++) { g.fillStyle = pick(['#3e5a34', '#4a6b3a', '#334a2c']); g.fillRect(Math.round(x + (rnd() - 0.5) * r * 2), Math.round(y + (rnd() - 0.5) * r), 1, 1); } }
+  g.fillStyle = '#23262e';
+  for (let n = 0; n < 40; n++) { let x = rnd() * T * N, y = rnd() * T * N; for (let k = 0; k < 10; k++) { g.fillRect(Math.round(x), Math.round(y), 1, 1); x += pick([-1, 0, 1]); y += 1; } }
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const waterTex = (() => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 12; const g = c.getContext('2d');
+  const tex = new THREE.CanvasTexture(c); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.colorSpace = THREE.SRGBColorSpace;
+  return { tex, draw(t, shiny) {
+    g.fillStyle = '#1d3f66'; g.fillRect(0, 0, 128, 12);
+    g.fillStyle = '#25507e'; for (let x = 0; x < 128; x++) { const y = Math.round(6 + Math.sin(x * 0.3 + t * 2) * 2); g.fillRect(x, y, 1, 1); }
+    if (shiny) for (let n = 0; n < 14; n++) { const x = (n * 37 + Math.floor(t * 6) * 11) % 128, y = (n * 5 + Math.floor(t * 3)) % 12; g.fillStyle = n % 3 ? '#8fd0ff' : '#ffe2a8'; g.fillRect(x, y, 2, 1); }
+    tex.needsUpdate = true;
+  } };
+})();
 function buildRoom() {
   if (room) scene.remove(room);
-  torches.length = 0;
+  torches.length = 0; candles.length = 0;
   room = new THREE.Group(); scene.add(room);
   const stones = [0x3b4150, 0x353a47, 0x40465a, 0x30343f];
   // floor: one block per tile with a little height and tone jitter
+  tiles = new THREE.Group(); room.add(tiles);
   for (let i = -R; i < R; i++) for (let j = -R; j < R; j++) {
-    room.add(box(0.96, 0.3, 0.96, pick(stones), i + 0.5, -0.15 + (rnd() < 0.12 ? -0.04 : 0), j + 0.5));
+    if (j >= 5 && j <= 6) continue;
+    tiles.add(box(0.96, 0.3, 0.96, pick(stones), i + 0.5, -0.15 + (rnd() < 0.12 ? -0.04 : 0), j + 0.5));
   }
   // dark grout just under the tile tops: seams show as color, not as outlines
-  { const g = new THREE.Mesh(new THREE.PlaneGeometry(R * 2, R * 2).rotateX(-Math.PI / 2), toon(0x1c1f27)); g.position.y = -0.07; g.receiveShadow = true; room.add(g); }
+  { const g = new THREE.Mesh(new THREE.PlaneGeometry(R * 2, R * 2).rotateX(-Math.PI / 2), toon(0x1c1f27)); g.position.y = -0.07; g.receiveShadow = true; tiles.add(g); }
   // back walls (north and west) built from brick rows
   const bricks = [0x4a4f5e, 0x434858, 0x51566a];
   for (let k = -R; k < R; k++) for (let r = 0; r < 4; r++) {
@@ -160,8 +223,29 @@ function buildRoom() {
     room.add(box(0.7, 0.58, 0.96, pick(bricks), -R - 0.35, 0.3 + r * 0.6, k + 0.5 + off * (k < R - 1 ? 1 : 0)));
   }
   // carpet down the middle
-  room.add(box(2.6, 0.04, 9, 0x6e1f24, 0.5, 0.02, 1));
-  room.add(box(2.2, 0.045, 8.6, 0x8a2a2c, 0.5, 0.025, 1));
+  room.add(box(2.6, 0.04, 8.4, 0x6e1f24, 0.5, 0.02, 0.7));
+  room.add(box(2.2, 0.045, 8, 0x8a2a2c, 0.5, 0.025, 0.7));
+  // step 2: one floor slab with a hand-blended stone texture, plus scattered dressing
+  slab = new THREE.Mesh(new THREE.BoxGeometry(R * 2, 0.3, R * 2), [toon(0x2a2e38), toon(0x2a2e38), new THREE.MeshToonMaterial({ map: floorTex(), gradientMap: grad }), toon(0x2a2e38), toon(0x2a2e38), toon(0x2a2e38)]);
+  slab.position.y = -0.15; slab.receiveShadow = true; room.add(slab);
+  dress = new THREE.Group(); room.add(dress);
+  for (let n = 0; n < 70; n++) {
+    const x = (rnd() * 2 - 1) * (R - 0.6), z = (rnd() * 2 - 1) * (R - 0.6), k = rnd();
+    if (Math.abs(x - 0.5) < 1.4 && z > -3.6 && z < 5) continue;
+    if (z > 5.7 && z < 7.3) continue;
+    const g = new THREE.Group(); g.position.set(x, 0, z);
+    if (k < 0.45) for (let m = 0; m < 3; m++) { const t = box(0.04, 0.1 + rnd() * 0.12, 0.04, pick([0x4f7a3a, 0x5f8f44, 0x3f6630]), (rnd() - 0.5) * 0.16, 0.06, (rnd() - 0.5) * 0.16); t.rotation.z = (rnd() - 0.5) * 0.6; g.add(t); }
+    else if (k < 0.65) g.add(box(0.14 + rnd() * 0.1, 0.05, 0.1, 0x6a6f7c, 0, 0.025, 0));
+    else if (k < 0.8) { g.add(box(0.26, 0.04, 0.05, 0xd8cfb8, 0, 0.02, 0)); g.add(box(0.05, 0.05, 0.05, 0xd8cfb8, 0.13, 0.025, 0)); g.rotation.y = rnd() * 3; }
+    else if (k < 0.9) { g.add(cyl(0.035, 0.04, 0.14, 0xe8e0c8, 0, 0.07, 0, 6)); const f = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.03), new THREE.MeshBasicMaterial({ color: 0xffd27a })); f.position.y = 0.17; g.add(f); candles.push(f); }
+    else { g.add(cyl(0.05, 0.06, 0.06, 0xc9b79a, 0, 0.03, 0, 6)); g.add(cyl(0.11, 0.02, 0.06, 0xb0442e, 0, 0.09, 0, 7)); }
+    dress.add(g);
+  }
+  // step 5: a water channel across the front with a plank bridge
+  water = new THREE.Mesh(new THREE.BoxGeometry(R * 2, 0.1, 1.5), new THREE.MeshToonMaterial({ map: waterTex.tex, gradientMap: grad, transparent: true, opacity: 0.92 }));
+  water.position.set(0, -0.03, 6.5); room.add(water);
+  room.add(box(R * 2, 0.24, 0.12, 0x4a4f5e, 0, -0.02, 5.7), box(R * 2, 0.24, 0.12, 0x4a4f5e, 0, -0.02, 7.3));
+  for (let n = 0; n < 5; n++) room.add(box(1.4, 0.08, 0.3, n % 2 ? 0x7a5232 : 0x6b4729, 0.5, 0.08, 5.9 + n * 0.3));
   // torches on the walls
   for (const [x, z, rx] of [[-4, -R, 0], [3, -R, 0], [-R, -3, 1], [-R, 4, 1]]) {
     const g = new THREE.Group();
@@ -177,6 +261,7 @@ function buildRoom() {
     for (let n = 0; n < 60; n++) {
       const i = Math.floor(rnd() * (R * 2 - 2)) - R + 1, j = Math.floor(rnd() * (R * 2 - 2)) - R + 1;
       if (Math.abs(i + 0.5 - 0.5) < 2.2 && j > -4) continue;
+      if (j >= 5) continue;
       const k = i + ',' + j; if (!used.has(k)) { used.add(k); return [i + 0.5, j + 0.5]; }
     }
     return null;
@@ -191,6 +276,29 @@ function buildRoom() {
   };
   const plan = ['pillar', 'pillar', 'pillar', 'pillar', 'chest', 'chest', 'gold', 'gold', 'gold', ...Array(6).fill('crate'), ...Array(5).fill('barrel'), ...Array(8).fill('rock')];
   for (const kind of plan) { const p = free(); if (!p) break; const o = makers[kind](); o.position.x += p[0]; o.position.z += p[1]; room.add(o); }
+}
+
+/* ---------- smoke and embers from the torches (step 6) ---------- */
+const parts = [];
+for (let n = 0; n < 90; n++) {
+  const ember = n % 3 === 0;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(ember ? 0.04 : 0.09, ember ? 0.04 : 0.09, ember ? 0.04 : 0.09),
+    new THREE.MeshBasicMaterial({ color: ember ? 0xffa040 : 0x6a625c, transparent: true, opacity: 0 }));
+  m.userData = { ember, life: Math.random() * 3, src: n };
+  scene.add(m); parts.push(m);
+}
+function stepParts(dt, on) {
+  for (const m of parts) {
+    const u = m.userData; u.life += dt * (u.ember ? 0.9 : 0.5);
+    if (u.life > 1 || !on) {
+      if (!on) { m.material.opacity = 0; continue; }
+      const tc = torches[u.src % torches.length]; if (!tc) continue;
+      tc.fl.getWorldPosition(m.position); m.position.y += 0.1; u.life = 0; u.vx = (Math.random() - 0.5) * 0.3; u.vz = (Math.random() - 0.5) * 0.3;
+    }
+    m.position.x += (u.vx + Math.sin(u.life * 9 + u.src) * 0.15) * dt; m.position.z += u.vz * dt; m.position.y += (u.ember ? 0.9 : 0.55) * dt;
+    m.material.opacity = (u.ember ? 1 : 0.45) * Math.sin(Math.min(1, u.life) * Math.PI);
+    if (!u.ember) m.scale.setScalar(1 + u.life * 1.5);
+  }
 }
 
 /* ---------- weapons generated from parts ---------- */
@@ -296,16 +404,40 @@ addEventListener('keydown', e => { keys[e.code] = 1; if (e.key === '1') setView(
 addEventListener('keyup', e => { keys[e.code] = 0; });
 function setView(v) { S.view = v; save(); $('v-iso').ariaPressed = v === 'iso'; $('v-top').ariaPressed = v === 'top'; }
 function setPx(p) { S.px = p; save(); document.querySelectorAll('[data-px]').forEach(b => b.ariaPressed = +b.dataset.px === p); resize(); }
+const STAGES = [
+  ['RAW', '도트 원본', '조명·그림자·효과 없는 순수 도트'],
+  ['GROUND & DRESS', '바닥 블렌딩 · 꾸밈', '타일 경계를 픽셀 단위로 섞고 이끼·돌·뼈·양초를 흩뿌림'],
+  ['LIGHT & AO', '빛 · 그림자 · AO', '비스듬한 햇살의 실시간 그림자와 구석의 접지 음영'],
+  ['RELIEF', '입체 음영', '면마다 3단 명암을 줘서 상자·기둥·갑옷이 입체로 보임'],
+  ['WATER & DOF', '물 · 안개 · 심도', '반짝이는 수로, 안쪽으로 깔리는 먼지 안개, 미니어처 같은 위아래 흐림'],
+  ['FINAL', '불빛 · 연기 · 완성', '횃불 빛과 연기, 불티, 따뜻한 색보정까지 살아 숨 쉬는 방'],
+];
+const hemi = scene.children.find(o => o.isHemisphereLight);
+function setStage(n) {
+  S.stage = n; save();
+  document.querySelectorAll('[data-st]').forEach(b => b.ariaPressed = +b.dataset.st === n);
+  const st = STAGES[n - 1];
+  $('cap-n').textContent = `0${n}/06 ${st[0]}`; $('cap-t').textContent = st[1]; $('cap-d').textContent = st[2];
+  post.uniforms.stage.value = n;
+  tiles.visible = n < 2; slab.visible = dress.visible = n >= 2;
+  sun.intensity = n >= 3 ? 2.4 : 0; sun.castShadow = n >= 3; sun.color.set(0xffdcae);
+  hemi.intensity = n >= 3 ? 1.05 : 1.9; hemi.color.set(n >= 3 ? 0x8a8fb8 : 0xb8bfd8);
+  grad.image.data.set(n >= 4 ? [60, 60, 60, 255, 150, 150, 150, 255, 255, 255, 255, 255] : [200, 200, 200, 255, 230, 230, 230, 255, 255, 255, 255, 255]); grad.needsUpdate = true;
+  for (const tc of torches) tc.L.visible = n >= 6;
+}
+let playT = 0;
+$('b-play').onclick = () => { playT = playT ? 0 : 0.01; $('b-play').textContent = playT ? '■ 멈춤' : '▶ 넘겨보기'; if (playT) setStage(1); };
+document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { playT = 0; $('b-play').textContent = '▶ 넘겨보기'; setStage(+b.dataset.st); });
 $('v-iso').onclick = () => setView('iso'); $('v-top').onclick = () => setView('top');
 document.querySelectorAll('[data-px]').forEach(b => b.onclick = () => setPx(+b.dataset.px));
-$('b-props').onclick = () => { seed = (Math.random() * 1e9) | 0; buildRoom(); };
+$('b-props').onclick = () => { seed = (Math.random() * 1e9) | 0; buildRoom(); setStage(S.stage); };
 $('b-weap').onclick = () => { if (hero) hero.setWeapon(makeWeapon()); };
 let intro = 0;
 $('b-intro').onclick = () => { intro = 4.2; };
 setView(S.view); setPx(S.px);
 
 /* ---------- boot ---------- */
-buildRoom();
+buildRoom(); setStage(S.stage || 6);
 let hero = null, boss = null; const foes = [];
 try {
   KN = await loadB64('./assets/knight.glb.js');
@@ -338,7 +470,7 @@ function tick(now) {
       const a = t * 0.35; mv.set(Math.cos(a) * 4.2 + 0.5, 0, Math.sin(a * 2) * 2.6 + 0.8).sub(hp); if (mv.length() > 0.1) mv.normalize(); else mv.set(0, 0, 0);
     }
     if (mv.lengthSq() > 0) {
-      hp.addScaledVector(mv, dt * 2.4); hp.clamp(new V3(-R + 1, 0, -R + 1.5), new V3(R - 1, 0, R - 1));
+      hp.addScaledVector(mv, dt * 2.4); hp.clamp(new V3(-R + 1, 0, -R + 1.5), new V3(R - 1, 0, Math.abs(hp.x - 0.5) < 0.6 ? R - 0.6 : 5.4));
       const yaw = Math.atan2(mv.x, mv.z); let d = yaw - hero.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
       hero.root.rotation.y += d * Math.min(1, dt * 12); hero.play('Walk', true, 1.3);
     } else hero.play('CombatIdle');
@@ -356,6 +488,11 @@ function tick(now) {
   cam.zoom = lerp(cam.zoom, intro > 0 ? 0.42 : 1, 0.06);
   cam.target.lerp(focus, 0.08);
   for (const c of chars) { c.mixer.update(dt); attach(c); }
+  if (playT) { playT += dt; if (playT > 2.6) { playT = 0.01; setStage(S.stage % 6 + 1); } }
+  post.uniforms.time.value = t;
+  if (Math.floor(t * 8) !== Math.floor((t - dt) * 8)) waterTex.draw(t, S.stage >= 5);
+  stepParts(dt, S.stage >= 6);
+  for (const cd of candles) cd.scale.y = 0.8 + Math.sin(t * 13 + cd.id) * 0.25;
   for (const tc of torches) { const f = 0.85 + Math.sin(t * 11 + tc.p) * 0.08 + Math.sin(t * 23 + tc.p * 3) * 0.06; tc.fl.scale.set(1, f, 1); tc.L.intensity = 9 * f; }
   placeCamera();
   renderer.setRenderTarget(rt); renderer.render(scene, camera);

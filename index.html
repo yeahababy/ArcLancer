@@ -126,7 +126,7 @@ body.lbox .lb{height:12vh}
 .pad[data-act="run"]{width:48px;height:48px;right:170px;bottom:70px;font-size:11px}
 
 /* overlay */
-#overlay{position:fixed;inset:0;display:flex;align-items:flex-end;background:linear-gradient(90deg,rgba(11,13,18,.92) 0%,rgba(11,13,18,.7) 45%,rgba(11,13,18,.15) 100%);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px calc(40px + env(safe-area-inset-bottom,0px));overflow-y:auto}
+#overlay{position:fixed;inset:0;display:flex;align-items:flex-start;background:linear-gradient(90deg,rgba(11,13,18,.92) 0%,rgba(11,13,18,.7) 45%,rgba(11,13,18,.15) 100%);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px calc(40px + env(safe-area-inset-bottom,0px));overflow-y:auto}
 .panel{max-width:560px;display:grid;gap:20px;padding-left:min(5vw,48px)}
 .eyebrow{font-family:var(--f-mono);font-size:11px;letter-spacing:.24em;color:var(--ember);text-transform:uppercase}
 .panel h1{margin:0;font-family:var(--f-display);font-weight:800;font-size:clamp(64px,13vw,128px);line-height:.82;letter-spacing:-.01em;color:var(--ink);text-wrap:balance}
@@ -252,7 +252,9 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 
 /* short laptop windows: the whole title screen fits without cutting the logo */
 @media (min-width:761px) and (max-height:1000px){#overlay h1{font-size:62px}#overlay .ctl{max-width:none;width:max-content}}
-/* bright regions (snow): the corner readouts keep their edge */
+#overlay>.panel{margin-top:auto} /* sits at the bottom, yet a tall panel can still be scrolled to its top */
+@media (max-width:759px){#regionPick .cp-row{flex-wrap:nowrap}#regionPick button{flex:1 1 auto;font-size:14px;padding:8px 4px;letter-spacing:0;white-space:nowrap}}
+/* bright regions (outdoors): the corner readouts keep their edge */
 body.bright .keys,body.bright .mm-cap,body.bright #banner,body.bright .tr{text-shadow:0 0 3px #0b0d12,0 1px 2px #0b0d12,0 0 8px rgba(11,13,18,.8)}
 body.bright .keys{color:var(--ink)}
 /* augment cards: three face-down cards on a dark stage; tier colour = --tc (frame) / --tg (light) */
@@ -2797,6 +2799,8 @@ function setHero(kind, build) {
 const matRagE = new THREE.MeshStandardMaterial({ color: 0x3a1512, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
 const matClothL = new THREE.MeshStandardMaterial({ color: 0x4a1218, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
 const matClothB = new THREE.MeshStandardMaterial({ color: 0x5c1015, roughness: 0.88, metalness: 0, side: THREE.DoubleSide });
+// attack warnings glow on the dark dungeon floor; on bright open ground added light washes out, so there they are painted solid red
+const dangerMat = () => { const day = outdoors(); return new THREE.MeshBasicMaterial({ color: day ? new THREE.Color(1.3, 0.04, 0.02) : new THREE.Color(3, 0.35, 0.1), transparent: true, opacity: 0, blending: day ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, toneMapped: false }); };
 const ringGeo = new THREE.RingGeometry(0.85, 1, 48).rotateX(-Math.PI / 2);
 const HEAT_LO = new THREE.Color(1, 0.2, 0.03), HEAT_HI = new THREE.Color(1, 0.52, 0.2), _hc = new THREE.Color();
 const enemies = [];
@@ -2816,7 +2820,7 @@ function makeEnemy(type, x, z) {
   const rig = new Rig(under, s);
   dressKnight(rig, { armor, under, trim, cloth: matRagE }, { helm: big ? 'great' : 'horned', spikes: !big, tabard: 'rag', bulk: big ? 1.18 : 1.1 });
   addGreatsword(rig, { armor, under, trim });
-  const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.35, 0.1), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const ringMat = dangerMat();
   const ring = new THREE.Mesh(ringGeo, ringMat); ring.position.y = 0.03; ring.visible = false; rig.root.add(ring);
   const lineMat = ringMat.clone();
   const line = new THREE.Mesh(lineGeo, lineMat); line.position.y = 0.03; line.visible = false; rig.root.add(line);
@@ -3299,6 +3303,7 @@ function updateAim() {
     else { const mv = getMove(); if (mv.lengthSq() > 0.04) targetYaw = Math.atan2(mv.x, mv.z); } // camera-relative, like the walk
   }
 }
+const WADE = 0.55; // walking speed in the shallows; rolls and skills keep theirs
 function updatePlayer(dt) {
   P.t += dt * atkMul(); P.swT += dt; P.inv = Math.max(0, P.inv - dt); P.dashCd -= dt; P.chainTimer -= dt; P.ultCd = Math.max(0, P.ultCd - dt); P.hurtT = (P.hurtT || 0) - dt;
   if (buffer) { buffer.t -= dt; if (buffer.t <= 0) buffer = null; }
@@ -3314,8 +3319,10 @@ function updatePlayer(dt) {
   if (mv.lengthSq() > 0.01) back = 1 - 0.42 * clamp((angDiff(P.facing, Math.atan2(mv.x, mv.z)) - 1.2) / 0.85, 0, 1);
   P.wantV.copy(mv).multiplyScalar(6.2 * mul * back);
   // on ice the walk only drifts toward where you steer, and keeps going after you let go
-  P.slip = ICE.length > 0 && !hub && st !== 'dead' && onIce(P.pos);
-  if (P.slip) P.walkV.lerp(P.wantV, 1 - Math.exp(-1.9 * dt)); else if (ICE.length) P.walkV.lerp(P.wantV, 1 - Math.exp(-22 * dt)); else P.walkV.copy(P.wantV);
+  const inside = POOL.length > 0 && !hub && st !== 'dead' && inPool(P.pos);
+  P.slip = inside && inRegion('snow'); P.wade = inside && inRegion('coast');
+  if (P.wade) P.wantV.multiplyScalar(WADE);
+  if (P.slip) P.walkV.lerp(P.wantV, 1 - Math.exp(-1.9 * dt)); else if (POOL.length) P.walkV.lerp(P.wantV, 1 - Math.exp(-22 * dt)); else P.walkV.copy(P.wantV);
   P.vel.copy(P.walkV);
   P.moveAmt = lerp(P.moveAmt, mv.length() * (mul > 0.5 ? 1 : 0.3), 1 - Math.exp(-10 * dt));
   const f = fwd(P.attackYaw);
@@ -3462,6 +3469,7 @@ function updatePlayer(dt) {
   }
   P.kv.multiplyScalar(Math.exp(-8 * dt));
   P.pos.addScaledVector(P.vel, dt).addScaledVector(P.kv, dt);
+  if (running && !hub && P.state !== 'dead') windPush(P.pos, dt);
   const out = confine(P.pos, 0.45, running && !hub);
   if (out && P.state !== 'dead') goThrough(out);
 
@@ -3678,7 +3686,7 @@ function makeLancer(boss, x, z, mini) {
   const rig = new Rig(under, s);
   dressKnight(rig, { armor, under, trim, cloth }, boss ? { helm: 'great', plume: cloth, cape: cloth, tabard: 'panel', bulk: 1.05 } : mini ? { helm: 'great', plume: cloth, tabard: 'panel' } : { crest: true, tabard: 'panel' });
   addSpear(rig, tipMat);
-  const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.35, 0.1), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const ringMat = dangerMat();
   const ring = new THREE.Mesh(ringGeo, ringMat); ring.position.y = 0.03; ring.visible = false; rig.root.add(ring);
   const lineMat = ringMat.clone();
   const line = new THREE.Mesh(lineGeo, lineMat); line.position.y = 0.03; line.visible = false; rig.root.add(line);
@@ -4025,7 +4033,7 @@ const discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
 // ground warning: outline + a fill that grows to the rim as the hit approaches
 function telegraph({ pos, getPos, r, dur, delay = 0, onFire }) {
   const g = new THREE.Group(); g.visible = false; g.scale.setScalar(r); scene.add(g);
-  const rimM = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.35, 0.1), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const rimM = dangerMat();
   const fillM = rimM.clone();
   const rim = new THREE.Mesh(ringGeo, rimM), fill = new THREE.Mesh(discGeo, fillM);
   rim.position.y = 0.04; fill.position.y = 0.035; g.add(rim, fill);
@@ -4193,54 +4201,81 @@ let throneAt = null; // wall ('N' | 'W') the current room's throne stands agains
 function clearRoom() {
   throneAt = null;
   for (const c of [...roomGroup.children]) { roomGroup.remove(c); if (c.isInstancedMesh) { c.dispose(); continue; } c.traverse(o => o.geometry && o.geometry.dispose()); }
-  ICE = [];
+  POOL = [];
   doorMesh = {};
 }
 /* ---------------- regions ----------------
    A run takes place in one region. Rooms, doors and fights are shared; a region only swaps the look (ground, walls,
-   light, weather, scatter) and adds one ground rule. 'keep' = the dungeon, 'snow' = the snowy forest with slippery ice. */
+   light, weather, scatter) and adds one ground rule. 'keep' = the dungeon, 'snow' = the snowy forest with slippery ice,
+   'canyon' = the red canyon with gusts that push, 'coast' = the sunken coast with slow shallows. */
 const REGIONS = {
   keep: { name: '잊힌 성채', enter: '던전 입구', rule: '',
     bg: 0x0d0f15, haze: [0.05, 0.035, 0.025], grade: [1.06, 0.99, 0.88], hemi: [0x8a96b8, 0x0c0d10, 0.65], sun: [0xc4d2ff, 1.4], rough: 0.78, metal: 0.15 },
   snow: { name: '눈 덮인 숲', enter: '눈 덮인 숲', rule: '푸른 얼음 위에서는 미끄러집니다',
-    bg: 0x1a2436, haze: [0.05, 0.075, 0.13], grade: [0.95, 1, 1.07], hemi: [0x9fb4e0, 0x2c3850, 0.7], sun: [0xffdcc0, 1.25], rough: 0.95, metal: 0 }
+    bg: 0x1a2436, haze: [0.05, 0.075, 0.13], grade: [0.95, 1, 1.07], hemi: [0x9fb4e0, 0x2c3850, 0.7], sun: [0xffdcc0, 1.25], rough: 0.95, metal: 0 },
+  canyon: { name: '붉은 협곡', enter: '붉은 협곡', rule: '돌풍이 불면 바람 방향으로 밀려납니다',
+    bg: 0x35190f, haze: [0.15, 0.065, 0.035], grade: [1.03, 0.99, 0.94], hemi: [0xc8bcc4, 0x50382c, 0.7], sun: [0xffdcb4, 1.45], rough: 1, metal: 0 },
+  coast: { name: '가라앉은 해안', enter: '가라앉은 해안', rule: '물속에서는 걸음이 느려집니다 · 구르기는 그대로',
+    bg: 0x16303a, haze: [0.07, 0.13, 0.14], grade: [0.97, 1.02, 1], hemi: [0xa8ccd0, 0x2c4436, 0.7], sun: [0xfff0cc, 1.3], rough: 0.95, metal: 0 }
 };
 const REGION_IDS = Object.keys(REGIONS);
 let regionId = 'keep'; try { const r = localStorage.getItem('arcLancerRegion'); if (REGIONS[r]) regionId = r; } catch (e) {}
-const inSnow = () => !!RUN && RUN.region === 'snow';
+const inRegion = id => !!RUN && RUN.region === id, outdoors = () => !!RUN && RUN.region !== 'keep';
 const pixTex = (S, draw, rep) => { const t = cnv(S, S, draw); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; return t; };
-// snow: wide uneven drifts in close tones, dithered where they meet, with a few glints
-function makeSnowTex() {
-  const S = 512, tones = ['#8092b0', '#889ab7', '#90a2be', '#98aac5'], lat = {};
+// wide uneven patches in four close tones, dithered where they meet. bend(v, x, y, noise) may reshape the pattern, extra() draws on top
+function makeGroundTex(tones, specks, bend, extra) {
+  const S = 512, lat = {};
   // value noise that wraps at the texture's edge
   const L = (n, i, j) => lat[n + '|' + (i + n) % n + '|' + (j + n) % n] ??= Math.random();
   const N = (n, x, y) => { const u = x / S * n, v = y / S * n, i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, a = f * f * (3 - 2 * f), b = g * g * (3 - 2 * g); return lerp(lerp(L(n, i, j), L(n, i + 1, j), a), lerp(L(n, i, j + 1), L(n, i + 1, j + 1), a), b); };
   return pixTex(S, g => {
     const im = g.createImageData(S, S), rgb = tones.map(t => [1, 3, 5].map(i => parseInt(t.slice(i, i + 2), 16)));
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const v = N(5, x, y) * 0.55 + N(13, x, y) * 0.3 + N(34, x, y) * 0.15, d = [0, 2, 3, 1][(x & 1) + (y & 1) * 2] / 4 - 0.375;
+      let v = N(5, x, y) * 0.55 + N(13, x, y) * 0.3 + N(34, x, y) * 0.15; const d = [0, 2, 3, 1][(x & 1) + (y & 1) * 2] / 4 - 0.375;
+      if (bend) v = bend(v, x / S, y / S, N(8, x, y));
       const c = rgb[clamp(Math.floor((v - 0.5) * 7 + 2 + d * 0.8), 0, 3)], i = (y * S + x) * 4;
       im.data[i] = c[0]; im.data[i + 1] = c[1]; im.data[i + 2] = c[2]; im.data[i + 3] = 255;
     }
     g.putImageData(im, 0, 0);
-    for (let n = 0; n < 420; n++) { g.fillStyle = n % 3 ? '#b4c5da' : '#7486a4'; g.fillRect(Math.random() * S | 0, Math.random() * S | 0, n % 4 ? 1 : 2, 1); }
+    for (let n = 0; n < 420; n++) { g.fillStyle = specks[n % 3 ? 0 : 1]; g.fillRect(Math.random() * S | 0, Math.random() * S | 0, n % 4 ? 1 : 2, 1); }
+    if (extra) extra(g, S);
   }, 10);
 }
-const GROUND_TEX = { keep: ground.material.map, snow: makeSnowTex() };
+const GROUND_MAKE = {
+  snow: () => makeGroundTex(['#8092b0', '#889ab7', '#90a2be', '#98aac5'], ['#b4c5da', '#7486a4']),
+  // sand combed into ripples by the wind, with dry cracks
+  canyon: () => makeGroundTex(['#86664f', '#8f6f57', '#98785f', '#a28268'], ['#c0a080', '#70503c'], (v, x, y, n) => v + Math.sin((x + y * 2) * 88 * Math.PI / 4 + n * 9) * 0.07 * n, (g, S) => {
+    g.fillStyle = '#684a38';
+    for (let n = 0; n < 9; n++) { let x = Math.random() * S, y = Math.random() * S, a = rand(0, 6.28); for (let k = 0; k < 34; k++) { if (k % 6 === 0) a += rand(-0.9, 0.9); x += Math.cos(a); y += Math.sin(a); g.fillRect((x + S) % S | 0, (y + S) % S | 0, 1, 1); } }
+  }),
+  // turf with short blades picked out
+  coast: () => makeGroundTex(['#4d6a4c', '#557352', '#5e7c58', '#68865e'], ['#86a06c', '#42603f'], null, (g, S) => {
+    for (let n = 0; n < 1500; n++) { g.fillStyle = n % 2 ? '#7b9868' : '#46643f'; g.fillRect(Math.random() * S | 0, Math.random() * S | 0, 1, 2 + (n % 3 === 0)); }
+  })
+};
+const GROUND_TEX = { keep: ground.material.map }; // the others are drawn on the first visit
 let themeOn = 'keep';
 function applyTheme(id) {
   if (themeOn === id) return; themeOn = id;
   const T = REGIONS[id], m = ground.material;
-  document.body.classList.toggle('bright', id === 'snow');
-  m.map = GROUND_TEX[id]; m.roughness = T.rough; m.metalness = T.metal;
+  document.body.classList.toggle('bright', id !== 'keep');
+  m.map = GROUND_TEX[id] ??= GROUND_MAKE[id](); m.roughness = T.rough; m.metalness = T.metal;
   scene.background.set(T.bg); scene.fog.color.set(T.bg);
   fxMat.uniforms.haze.value.set(...T.haze); fxMat.uniforms.grade.value.set(...T.grade);
   hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2];
   sun.color.set(T.sun[0]); sun.intensity = T.sun[1];
 }
-/* snow forest pieces: one vertex-coloured material for rock, trees and shrubs */
+/* outdoor pieces: one vertex-coloured material for rock, trees and shrubs */
 const natureMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.25 });
 const snowOutMat = new THREE.MeshStandardMaterial({ color: 0x53627e, roughness: 1, envMapIntensity: 0.2 });
+const sandOutMat = new THREE.MeshStandardMaterial({ color: 0x634434, roughness: 1, envMapIntensity: 0.2 });
+// shallow water: short drawn wave strokes that drift (updateWeather moves the map)
+const waterMat = new THREE.MeshStandardMaterial({ map: pixTex(128, (g, S) => {
+  g.fillStyle = '#356f7a'; g.fillRect(0, 0, S, S);
+  for (let n = 0; n < 70; n++) { g.fillStyle = n % 2 ? '#3c7985' : '#2f6570'; const x = Math.random() * S | 0, y = Math.random() * S | 0, l = 8 + Math.random() * 18 | 0; for (let k = 0; k < l; k++) g.fillRect((x + k) % S, (y + Math.round(Math.sin(k * 0.4) * 1.2) + S) % S, 1, 2); }
+  for (let n = 0; n < 16; n++) { g.fillStyle = n % 3 ? '#5c9ba2' : '#8fc4c4'; const x = Math.random() * S | 0, y = Math.random() * S | 0, l = 5 + Math.random() * 9 | 0; for (let k = 0; k < l; k++) g.fillRect((x + k) % S, (y + Math.round(Math.sin(k * 0.5) * 1.2) + S) % S, 1, 1); }
+}, 0.25), roughness: 0.35, metalness: 0, envMapIntensity: 0.5 });
+const foamMat = new THREE.MeshStandardMaterial({ color: 0x9dbfb4, roughness: 1, envMapIntensity: 0.2 });
 const iceMat = new THREE.MeshStandardMaterial({ map: pixTex(128, (g, S) => {
   g.fillStyle = '#5f8fae'; g.fillRect(0, 0, S, S);
   for (let n = 0; n < 90; n++) { g.fillStyle = n % 2 ? '#6b9bb8' : '#5686a6'; const x = Math.random() * S | 0, y = Math.random() * S | 0, l = 4 + Math.random() * 12 | 0; for (let k = 0; k < l; k++) g.fillRect((x + k) % S, (y + k) % S, 2, 1); } // sheen
@@ -4269,7 +4304,7 @@ function paintMerge(parts) {
   o.computeVertexNormals(); return o;
 }
 const flatC = hex => { const c = new THREE.Color(hex); return (q, n, h) => _vc.copy(c).multiplyScalar(0.88 + h * 0.24); };
-const rockC = hex => { const c = new THREE.Color(hex); return (q, n, h) => n.y > 0.55 ? _vc.copy(SNOW_C).multiplyScalar(0.92 + h * 0.12) : _vc.copy(c).multiplyScalar(0.72 + h * 0.5); };
+const rockC = (hex, top = SNOW_C) => { const c = new THREE.Color(hex); return (q, n, h) => n.y > 0.55 ? _vc.copy(top).multiplyScalar(0.92 + h * 0.12) : _vc.copy(c).multiplyScalar(0.72 + h * 0.5); };
 function firGeo(tiers, r0, h0) {
   const parts = [[new THREE.CylinderGeometry(0.07, 0.11, 0.6, 5).translate(0, 0.3, 0), flatC(0x3f3028)]], green = new THREE.Color(0x2c4a48);
   for (let i = 0; i < tiers; i++) {
@@ -4291,27 +4326,91 @@ function bareGeo() {
   for (let i = 0; i < 7; i++) { const l = 0.95 - i * 0.09; parts.push([new THREE.CylinderGeometry(0.012, 0.035, l, 4).translate(0, l / 2, 0).rotateZ(0.95).rotateY(i * 2.4).translate(0, 0.95 + i * 0.2, 0), (q, n, h) => n.y > 0.45 ? _vc.copy(SNOW_C) : _vc.set(0x4b3d38).multiplyScalar(0.8 + h * 0.4)]); }
   return paintMerge(parts);
 }
-function boulderGeo() {
+function boulderGeo(paint = rockC(0x5c6272)) {
   const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;
   for (let j = 0; j < p.count; j++) { const x = p.getX(j), y = p.getY(j), z = p.getZ(j), s = 0.78 + hash3(x, y, z) * 0.4; p.setXYZ(j, x * s, y * s * 0.8, z * s); }
-  return paintMerge([[g, rockC(0x5c6272)]]);
+  return paintMerge([[g, paint]]);
 }
 function shrubGeo() {
   const parts = [];
   for (let i = 0; i < 6; i++) parts.push([new THREE.CylinderGeometry(0.008, 0.016, 0.42, 3).translate(0, 0.21, 0).rotateZ(0.25 + (i % 3) * 0.22).rotateY(i * 1.05), (q, n, h) => q.y > 0.3 ? _vc.copy(SNOW_C) : _vc.set(0x6a4c3c).multiplyScalar(0.8 + h * 0.4)]);
   return paintMerge(parts);
 }
-let NATURE = null; // made on the first visit
-const nature = () => NATURE || (NATURE = { fir: firGeo(4, 0.95, 1.25), firS: firGeo(3, 0.62, 0.85), bare: bareGeo(), rock: boulderGeo(), shrub: shrubGeo() });
+/* red canyon: layered rock, cacti, dry brush */
+const SAND_C = new THREE.Color(0xb08a68), MOSS_C = new THREE.Color(0x5f7d4a);
+const STRATA = [0x74402f, 0x8c5039, 0xa06248, 0x7c4534, 0xae7658, 0x925640].map(c => new THREE.Color(c));
+const strataC = (step = 0.4) => (q, n, h) => n.y > 0.6 ? _vc.copy(SAND_C).multiplyScalar(0.9 + h * 0.14) : _vc.copy(STRATA[Math.floor(Math.max(0, q.y + (h - 0.5) * 0.1) / step) % STRATA.length]).multiplyScalar(0.8 + h * 0.3);
+// a weathered pillar: stacked slabs, pinched here and there
+function pillarGeo(n, r0) {
+  const parts = []; let y = 0;
+  for (let i = 0; i < n; i++) {
+    const h = 0.34 + hash3(i, n, 1) * 0.4, r = r0 * (1 - i / n * 0.45) * (0.82 + hash3(i, n, 2) * 0.4), g = new THREE.CylinderGeometry(r * 0.93, r, h, 8, 1), p = g.attributes.position;
+    for (let j = 0; j < p.count; j++) { const x = p.getX(j), z = p.getZ(j), s = 0.86 + hash3(x, i, z) * 0.28; p.setXYZ(j, x * s, p.getY(j), z * s); }
+    g.rotateY(i * 0.9).translate((hash3(i, 3, n) - 0.5) * 0.16, y + h / 2, (hash3(i, 5, n) - 0.5) * 0.16); y += h * 0.96;
+    const c = STRATA[i % STRATA.length]; parts.push([g, (q, nn, hh) => _vc.copy(nn.y > 0.6 ? SAND_C : c).multiplyScalar(0.82 + hh * 0.3)]);
+  }
+  return paintMerge(parts);
+}
+// cactus skin: ribs read as alternating light and dark faces
+const cactC = (q, n, h) => _vc.set(Math.round((Math.atan2(n.x, n.z) + 3.2) * 1.6) % 2 ? 0x4f7343 : 0x3b5a38).multiplyScalar(0.9 + h * 0.2);
+function cactusGeo() {
+  const limb = (r, l, x, y, z) => [new THREE.CapsuleGeometry(r, l, 2, 8).translate(x, y, z), cactC], bend = (l, x, y) => [new THREE.CapsuleGeometry(0.085, l, 2, 7).rotateZ(Math.PI / 2).translate(x, y, 0), cactC];
+  return paintMerge([limb(0.16, 1.7, 0, 1, 0), bend(0.26, 0.26, 0.95), limb(0.09, 0.5, 0.45, 1.25, 0), bend(0.22, -0.24, 0.72), limb(0.085, 0.36, -0.4, 0.94, 0)]);
+}
+function barrelCactusGeo() {
+  return paintMerge([[new THREE.SphereGeometry(0.3, 10, 6).scale(1, 1.05, 1).translate(0, 0.24, 0), cactC], ...[0, 1, 2].map(i => [new THREE.IcosahedronGeometry(0.06, 0).translate(Math.cos(i * 2.1) * 0.09, 0.56, Math.sin(i * 2.1) * 0.09), flatC(0xd0567a)])]);
+}
+function bladesGeo(n, h, r, colors, tip) {
+  const parts = [];
+  for (let i = 0; i < n; i++) {
+    const l = h * (0.65 + hash3(i, n, 7) * 0.5), tilt = 0.12 + hash3(i, 4, n) * 0.45, c = flatC(colors[i % colors.length]);
+    parts.push([new THREE.CylinderGeometry(r * 0.35, r, l, 3).translate(0, l / 2, 0).rotateZ(tilt).rotateY(i * 2.4), c]);
+    if (tip && i % 2) parts.push([new THREE.CylinderGeometry(r * 2.4, r * 2.4, 0.16, 5).translate(0, l, 0).rotateZ(tilt).rotateY(i * 2.4), flatC(tip)]);
+  }
+  return paintMerge(parts);
+}
+/* sunken coast: wind-bent trees, broken columns of a drowned town, mossy rocks, reeds */
+const mossC = hex => { const c = new THREE.Color(hex); return (q, n, h) => n.y > 0.5 || n.y > 0.1 && h > 0.86 ? _vc.copy(MOSS_C).multiplyScalar(0.8 + h * 0.35) : _vc.copy(c).multiplyScalar(0.75 + h * 0.45); };
+function broadGeo() {
+  const parts = [[new THREE.CylinderGeometry(0.07, 0.15, 1.5, 6).translate(0, 0.75, 0).rotateZ(-0.16), flatC(0x54443a)]], dark = new THREE.Color(0x31553f), lit = new THREE.Color(0x6d8f52);
+  for (const [x, y, z, r] of [[0.3, 1.75, 0, 0.75], [0.85, 1.6, 0.25, 0.5], [-0.25, 1.5, 0.3, 0.5], [0.35, 1.55, -0.5, 0.52], [0.6, 2.15, -0.05, 0.45]]) {
+    const g = new THREE.IcosahedronGeometry(r, 1), p = g.attributes.position;
+    for (let j = 0; j < p.count; j++) { const a = p.getX(j), b = p.getY(j), c = p.getZ(j), s = 0.82 + hash3(a, b, c) * 0.36; p.setXYZ(j, a * s, b * s * 0.75, c * s); }
+    parts.push([g.translate(x, y, z), (q, n, h) => _vc.copy(dark).lerp(lit, clamp(n.y * 0.6 + 0.25 + (h - 0.5) * 0.4, 0, 1))]);
+  }
+  return paintMerge(parts);
+}
+function columnGeo(h) {
+  const stone = mossC(0x8f968c), shaft = new THREE.CylinderGeometry(0.3, 0.34, h, 10, 3), p = shaft.attributes.position;
+  for (let j = 0; j < p.count; j++) if (p.getY(j) > h / 2 - 0.01) p.setY(j, p.getY(j) - hash3(p.getX(j), 1, p.getZ(j)) * 0.45); // snapped top
+  return paintMerge([[new THREE.BoxGeometry(0.95, 0.2, 0.95).translate(0, 0.1, 0), stone], [new THREE.CylinderGeometry(0.4, 0.44, 0.16, 10).translate(0, 0.28, 0), stone], [shaft.translate(0, 0.34 + h / 2, 0), stone]]);
+}
+const KIND = {
+  fir: () => firGeo(4, 0.95, 1.25), firS: () => firGeo(3, 0.62, 0.85), bare: bareGeo, rock: () => boulderGeo(), shrub: shrubGeo,
+  pillar: () => pillarGeo(7, 0.85), pillarS: () => pillarGeo(4, 0.6), cactus: cactusGeo, barrel: barrelCactusGeo, redrock: () => boulderGeo(rockC(0x8a442e, SAND_C)), brush: () => bladesGeo(9, 0.42, 0.016, [0x9c6f42, 0xb98a55, 0x7d5535]),
+  broad: broadGeo, column: () => columnGeo(1.7), stump: () => columnGeo(0.5), moss: () => boulderGeo(mossC(0x6b7470)), reed: () => bladesGeo(8, 0.95, 0.02, [0x6f8f4e, 0x86a05c, 0x587a46], 0x6a4a34), tuft: () => bladesGeo(9, 0.34, 0.022, [0x7fa05c, 0x6b8d50, 0x93b06a])
+};
+const NATURE = {}; // each piece is made when first placed
+/* where the pieces go, as [kind, share, size from, size to]: on the cliffs, beyond the front edge, along the foot of the cliffs, on the floor */
+const DECOR = {
+  snow: { wall: rockC(0x565d70), dense: 0.8, floor: 0.16,
+    top: [['fir', 0.6, 0.8, 1.2], ['firS', 0.28, 0.8, 1.2], ['bare', 0.12, 0.8, 1.2]], foot: [['firS', 0.3, 0.3, 0.45], ['rock', 0.7, 0.3, 0.5]], ground: [['shrub', 0.65, 0.7, 1.2], ['rock', 0.35, 0.1, 0.22]] },
+  canyon: { wall: strataC(), dense: 0.34, floor: 0.15,
+    top: [['pillar', 0.34, 0.8, 1.5], ['pillarS', 0.2, 0.7, 1.2], ['cactus', 0.22, 0.7, 1.1], ['redrock', 0.24, 0.3, 0.8]],
+    foot: [['redrock', 0.72, 0.22, 0.5], ['barrel', 0.12, 0.8, 1.2], ['cactus', 0.16, 0.5, 0.8]], ground: [['brush', 0.6, 0.7, 1.2], ['redrock', 0.28, 0.08, 0.22], ['barrel', 0.12, 0.6, 0.9]] },
+  coast: { wall: mossC(0x66706c), dense: 0.5, floor: 0.3,
+    top: [['broad', 0.62, 0.8, 1.25], ['moss', 0.2, 0.3, 0.7], ['column', 0.18, 0.8, 1.1]], front: [['moss', 0.55, 0.3, 0.9], ['column', 0.25, 0.8, 1.2], ['stump', 0.2, 0.8, 1.1]],
+    foot: [['moss', 0.62, 0.22, 0.5], ['stump', 0.13, 0.7, 0.9], ['reed', 0.25, 0.7, 1.1]], ground: [['tuft', 0.75, 0.7, 1.3], ['moss', 0.15, 0.08, 0.2], ['reed', 0.1, 0.6, 0.9]] }
+};
 // list of [x, y, z, size, turn] → one draw call
 function scatter(kind, list, shadow = true) {
   if (!list.length) return;
-  const m = new THREE.InstancedMesh(nature()[kind], natureMat, list.length), o = new THREE.Object3D();
+  const m = new THREE.InstancedMesh(NATURE[kind] ??= KIND[kind](), natureMat, list.length), o = new THREE.Object3D();
   list.forEach(([x, y, z, s, ry], i) => { o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
   m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false; m.userData.shared = true; roomGroup.add(m);
 }
-// a block of cliff from (x0,z0) to (x1,z1): craggy sides, snow on top. Sides never bulge out past the block, so the room keeps its size
-function cliff(x0, z0, x1, z1, h) {
+// a block of cliff from (x0,z0) to (x1,z1): craggy sides. Sides never bulge out past the block, so the room keeps its size
+function cliff(x0, z0, x1, z1, h, paint) {
   const w = x1 - x0, d = z1 - z0, seg = l => Math.max(1, Math.round(l / 0.6)), g = new THREE.BoxGeometry(w, h, d, seg(w), seg(h), seg(d)), p = g.attributes.position;
   for (let j = 0; j < p.count; j++) {
     let x = p.getX(j), y = p.getY(j) + h / 2, z = p.getZ(j); const wx = x + (x0 + x1) / 2, wz = z + (z0 + z1) / 2;
@@ -4321,55 +4420,58 @@ function cliff(x0, z0, x1, z1, h) {
     if (y > h - 0.01) y += (a - 0.5) * 0.3; else if (y > 0.01) y += (b - 0.5) * 0.25;
     p.setXYZ(j, x + (x0 + x1) / 2, y, z + (z0 + z1) / 2);
   }
-  const m = new THREE.Mesh(paintMerge([[g, rockC(0x565d70)]]), natureMat); m.castShadow = m.receiveShadow = true; roomGroup.add(m);
+  const m = new THREE.Mesh(paintMerge([[g, paint]]), natureMat); m.castShadow = m.receiveShadow = true; roomGroup.add(m);
 }
-/* ice: wobbly round sheets. The same outline is used for the drawing and for the slipping */
-let ICE = [];
-const iceR = (c, a) => c.r * (1 + 0.14 * Math.sin(a * 2 + c.p) + 0.08 * Math.sin(a * 3 + c.p * 2.3));
-function onIce(p) { for (const c of ICE) { const dx = p.x - c.x, dz = p.z - c.z; if (Math.hypot(dx, dz) < iceR(c, Math.atan2(dz, dx))) return true; } return false; }
-function layIce(r) {
+/* wobbly round sheets of ice or water. The same outline is used for the drawing and for the rule */
+let POOL = [];
+const poolR = (c, a) => c.r * (1 + 0.14 * Math.sin(a * 2 + c.p) + 0.08 * Math.sin(a * 3 + c.p * 2.3));
+function inPool(p) { for (const c of POOL) { const dx = p.x - c.x, dz = p.z - c.z; if (Math.hypot(dx, dz) < poolR(c, Math.atan2(dz, dx))) return true; } return false; }
+function layPools(r) {
+  const sea = RUN.region === 'coast', lo = sea ? 1.9 : 1.5, hi = sea ? 3 : 2.3;
   const n = r.type === 'start' ? 1 : r.type === 'boss' ? 4 : 3;
-  for (let t = 0; ICE.length < n && t < 60; t++) {
-    const c = { x: rand(-r.hw + 2.6, r.hw - 2.6), z: rand(-r.hd + 2.6, r.hd - 2.6), r: rand(1.5, 2.3), p: rand(0, 6) };
-    if (Math.hypot(c.x, c.z) < (r.type === 'start' ? 3.4 : 0) || ICE.some(o => Math.hypot(o.x - c.x, o.z - c.z) < o.r + c.r + 1.2)) continue;
-    ICE.push(c);
-    for (const [k, mat, y] of [[0.14, iceRimMat, 0.005], [0, iceMat, 0.008]]) {
+  for (let t = 0; POOL.length < n && t < 60; t++) {
+    const c = { x: rand(-r.hw + hi + 0.3, r.hw - hi - 0.3), z: rand(-r.hd + hi + 0.3, r.hd - hi - 0.3), r: rand(lo, hi), p: rand(0, 6) };
+    if (Math.hypot(c.x, c.z) < (r.type === 'start' ? hi + 1.1 : 0) || POOL.some(o => Math.hypot(o.x - c.x, o.z - c.z) < o.r + c.r + 1.2)) continue;
+    POOL.push(c);
+    for (const [k, mat, y] of [[0.14, sea ? foamMat : iceRimMat, 0.005], [0, sea ? waterMat : iceMat, 0.008]]) {
       const sh = new THREE.Shape();
-      for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2, R = iceR(c, a) + k * (0.6 + hash3(i, c.x, c.z)); sh[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R, -Math.sin(a) * R); }
+      for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2, R = poolR(c, a) + k * (0.6 + hash3(i, c.x, c.z)); sh[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R, -Math.sin(a) * R); }
       const g = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2), uv = g.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + c.x, uv.getY(i) - c.z); // every sheet shows another part of the crack pattern
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + c.x, uv.getY(i) - c.z); // every sheet shows another part of the pattern
       const m = new THREE.Mesh(g, mat); m.position.set(c.x, y, c.z); m.receiveShadow = true; roomGroup.add(m);
     }
   }
 }
-// the forest around a room: cliffs with firs on top behind it (N, W), low snowbanks and treetops in front (S, E)
-function buildSnow(r) {
-  const { hw, hd } = r, D = DOOR_W / 2, H = OPT.pixel ? BACK_WALL_H : WALL_H, X = hw + 14, Z = hd + 14, back = 8;
+// the land around a room: cliffs behind it (N, W) with things growing on top, low banks and open land in front (S, E)
+function buildOutdoor(r) {
+  const { hw, hd } = r, D = DOOR_W / 2, H = OPT.pixel ? BACK_WALL_H : WALL_H, X = hw + 14, Z = hd + 14, back = 8, dc = DECOR[RUN.region];
   const N = r.doors.N ? [[-hw - back, -D], [D, X]] : [[-hw - back, X]], W = r.doors.W ? [[-hd, -D], [D, Z]] : [[-hd, Z]];
-  for (const [a, b] of N) cliff(a, -hd - back, b, -hd, H);
-  for (const [a, b] of W) cliff(-hw - back, a, -hw, b, H);
+  for (const [a, b] of N) cliff(a, -hd - back, b, -hd, H, dc.wall);
+  for (const [a, b] of W) cliff(-hw - back, a, -hw, b, H, dc.wall);
   const S = r.doors.S ? [[-hw, -D], [D, hw + 1]] : [[-hw, hw + 1]], E = r.doors.E ? [[-hd, -D], [D, hd]] : [[-hd, hd]];
-  for (const [a, b] of S) cliff(a, hd, b, hd + 1, 0.55);
-  for (const [a, b] of E) cliff(hw, a, hw + 1, b, 0.55);
-  layIce(r);
+  for (const [a, b] of S) cliff(a, hd, b, hd + 1, 0.55, dc.wall);
+  for (const [a, b] of E) cliff(hw, a, hw + 1, b, 0.55, dc.wall);
+  if (RUN.region !== 'canyon') layPools(r);
   if (!OPT.pixel) return;
-  const fir = [], firS = [], bare = [], rock = [], shrub = [], turn = () => rand(0, 6.28);
-  const tree = (x, y, z, s = 1) => { const k = Math.random(); (k < 0.6 ? fir : k < 0.88 ? firS : bare).push([x, y, z, rand(0.8, 1.2) * s, turn()]); };
-  const gapN = x => r.doors.N && Math.abs(x) < D + 0.8, gapW = z => r.doors.W && Math.abs(z) < D + 0.8;
-  for (let x = -hw - 7; x < X - 1; x += 1.25) for (let z = 1; z < back - 0.5; z += 1.6) { const px = x + rand(-0.5, 0.5); if (Math.random() < 0.8 && !gapN(px)) tree(px, H - 0.1, -hd - z - rand(0, 0.7)); }
-  for (let z = -hd + 0.5; z < Z - 1; z += 1.25) for (let x = 1; x < back - 0.5; x += 1.6) { const pz = z + rand(-0.5, 0.5); if (Math.random() < 0.8 && !gapW(pz)) tree(-hw - x - rand(0, 0.7), H - 0.1, pz); }
-  // in front: far enough down that no tree covers the fighting ground
-  for (let x = -hw; x < hw + 12; x += 1.7) for (let z = 5.5; z < 13; z += 1.9) if (Math.random() < 0.7 && !(r.doors.S && Math.abs(x) < D + 1)) tree(x + rand(-0.6, 0.6), 0, hd + z + rand(-0.6, 0.6));
-  for (let z = -hd; z < hd + 4; z += 1.7) for (let x = 5.5; x < 13; x += 1.9) if (Math.random() < 0.7 && !(r.doors.E && Math.abs(z) < D + 1)) tree(hw + x + rand(-0.6, 0.6), 0, z + rand(-0.6, 0.6));
+  const lists = {}, put = (set, x, y, z) => { let k = Math.random(), e = set[0]; for (e of set) if ((k -= e[1]) < 0) break; (lists[e[0]] ??= []).push([x, y, z, rand(e[2], e[3]), rand(0, 6.28)]); };
+  const gapN = x => r.doors.N && Math.abs(x) < D + 0.8, gapW = z => r.doors.W && Math.abs(z) < D + 0.8, j = () => rand(-0.5, 0.5);
+  for (let x = -hw - 7; x < X - 1; x += 1.25) for (let z = 1; z < back - 0.5; z += 1.6) { const px = x + j(); if (Math.random() < dc.dense && !gapN(px)) put(dc.top, px, H - 0.1, -hd - z - rand(0, 0.7)); }
+  for (let z = -hd + 0.5; z < Z - 1; z += 1.25) for (let x = 1; x < back - 0.5; x += 1.6) { const pz = z + j(); if (Math.random() < dc.dense && !gapW(pz)) put(dc.top, -hw - x - rand(0, 0.7), H - 0.1, pz); }
+  // in front: far enough down that nothing covers the fighting ground
+  const front = dc.front || dc.top, fp = dc.dense * 0.87;
+  for (let x = -hw; x < hw + 12; x += 1.7) for (let z = 5.5; z < 13; z += 1.9) if (Math.random() < fp && !(r.doors.S && Math.abs(x) < D + 1)) put(front, x + j(), 0, hd + z + j());
+  for (let z = -hd; z < hd + 4; z += 1.7) for (let x = 5.5; x < 13; x += 1.9) if (Math.random() < fp && !(r.doors.E && Math.abs(z) < D + 1)) put(front, hw + x + j(), 0, z + j());
   // along the foot of the cliffs and the edges of the room
-  for (let x = -hw + 0.6; x < hw; x += rand(0.9, 2)) if (!gapN(x)) (Math.random() < 0.3 ? firS : rock).push([x, 0, -hd + rand(0.05, 0.25), Math.random() < 0.5 ? 0.35 : rand(0.3, 0.5), turn()]);
-  for (let z = -hd + 0.9; z < hd; z += rand(0.9, 2)) if (!gapW(z)) (Math.random() < 0.3 ? firS : rock).push([-hw + rand(0.05, 0.25), 0, z, Math.random() < 0.5 ? 0.35 : rand(0.3, 0.5), turn()]);
-  for (let i = 0, n = Math.round(hw * hd * 0.16); i < n; i++) {
+  for (let x = -hw + 0.6; x < hw; x += rand(0.9, 2)) if (!gapN(x)) put(dc.foot, x, 0, -hd + rand(0.05, 0.25));
+  for (let z = -hd + 0.9; z < hd; z += rand(0.9, 2)) if (!gapW(z)) put(dc.foot, -hw + rand(0.05, 0.25), 0, z);
+  for (let i = 0, n = Math.round(hw * hd * dc.floor); i < n; i++) {
     const x = rand(-hw + 0.4, hw - 0.4), z = rand(-hd + 0.4, hd - 0.4);
-    if (Math.abs(x) < hw * 0.6 && Math.abs(z) < hd * 0.6 || onIce({ x, z })) continue;
-    if (Math.random() < 0.65) shrub.push([x, 0, z, rand(0.7, 1.2), turn()]); else rock.push([x, 0, z, rand(0.1, 0.22), turn()]);
+    if (Math.abs(x) < hw * 0.6 && Math.abs(z) < hd * 0.6 || inPool({ x, z })) continue;
+    put(dc.ground, x, 0, z);
   }
-  scatter('fir', fir); scatter('firS', firS); scatter('bare', bare); scatter('rock', rock); scatter('shrub', shrub, false);
+  // reeds stand in clumps on the banks of the pools
+  if (RUN.region === 'coast') for (const c of POOL) { const a0 = rand(0, 6.28); for (let i = 0; i < 7; i++) { const a = a0 + (i > 4 ? 2.6 : 0) + i * 0.24, R = poolR(c, a) + rand(0, 0.25); put([['reed', 1, 0.5, 0.85]], c.x + Math.cos(a) * R, 0, c.z + Math.sin(a) * R); } }
+  for (const k in lists) scatter(k, lists[k], !['shrub', 'brush', 'tuft'].includes(k));
   placeTorches(r, 0.5);
   if (SC.barrel && r.type === 'boss') dressWalls(r);
 }
@@ -4379,7 +4481,7 @@ const flakes = new THREE.Points(new THREE.BufferGeometry().setAttribute('positio
   new THREE.PointsMaterial({ color: 0xe6eefb, size: 3, sizeAttenuation: false, transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
 flakes.frustumCulled = false; flakes.visible = false; scene.add(flakes);
 function updateSnow(dt) {
-  flakes.visible = inSnow() && !!RUN.room && !ED.open; if (!flakes.visible) return;
+  flakes.visible = inRegion('snow') && !!RUN.room && !ED.open; if (!flakes.visible) return;
   const p = flakes.geometry.attributes.position, A = p.array, mod = (v, m) => ((v % m) + m) % m, o = [camTarget.x - 15, 0, camTarget.z - 15];
   for (let i = 0; i < FLAKES; i++) {
     const sp = 0.7 + (i % 7) * 0.12, j = i * 3;
@@ -4387,6 +4489,65 @@ function updateSnow(dt) {
     for (let k = 0; k < 3; k++) A[j + k] = o[k] + mod(A[j + k] - o[k], FBOX[k]);
   }
   p.needsUpdate = true;
+}
+/* gusts (red canyon): calm → the sand speeds up as a warning → a push along the wind. Only the player is pushed, like the ice */
+const GUST = { calm: [6.5, 9.5], warn: 1.3, blow: 2.2, push: 3.1 };
+const WIND = { phase: 'calm', t: 5, k: 0.15, dir: new V3(1, 0, 0), told: 0 };
+const resetWind = () => { WIND.phase = 'calm'; WIND.t = 5; WIND.k = 0.15; };
+const SANDS = 240, sandPos = Float32Array.from({ length: SANDS * 3 }, (_, i) => Math.random() * FBOX[i % 3]);
+const sandLines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(SANDS * 6), 3)),
+  new THREE.LineBasicMaterial({ color: 0xe6b184, transparent: true, opacity: 0.4, depthWrite: false, fog: false }));
+sandLines.frustumCulled = false; sandLines.visible = false; scene.add(sandLines);
+// soft drifting clouds: pale mist over the coast, dust in the canyon that thickens with a gust
+const mistTex = cnv(64, 32, (g, w, h) => { g.scale(1, 0.5); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,.4)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
+const mist = new THREE.Group(); mist.visible = false; scene.add(mist);
+for (let i = 0; i < 8; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, color: 0xc4dcd8, transparent: true, opacity: 0.12, depthWrite: false, depthTest: false, fog: false })); m.scale.set(rand(9, 14), rand(2.4, 4), 1); m.position.set(rand(0, 34), 0.8, rand(0, 34)); mist.add(m); }
+function updateClouds(dt) {
+  const dust = inRegion('canyon'); mist.visible = (dust || inRegion('coast')) && !!RUN.room && !ED.open; if (!mist.visible) return;
+  const mod = (v, m) => ((v % m) + m) % m, v = dust ? 1 + WIND.k * 13 : 0, ox = camTarget.x - 17, oz = camTarget.z - 17;
+  mist.children.forEach((m, i) => {
+    m.material.color.set(dust ? 0xd2a880 : 0xc4dcd8); m.material.opacity = dust ? 0.03 + WIND.k * 0.2 : 0.12;
+    m.position.x = ox + mod(m.position.x + (dust ? WIND.dir.x * v : 0.35 + i * 0.05) * dt - ox, 34); m.position.z = oz + mod(m.position.z + (dust ? WIND.dir.z * v : 0.12) * dt - oz, 34);
+  });
+}
+function updateWind(dt) {
+  sandLines.visible = inRegion('canyon') && !!RUN.room && !ED.open; if (!sandLines.visible) return;
+  const W = WIND;
+  if (running && P.state !== 'dead') W.t -= dt;
+  if (W.t <= 0) {
+    if (W.phase === 'calm') {
+      W.phase = 'warn'; W.t = GUST.warn; const a = -Math.PI / 4 + rand(-0.6, 0.6) + (Math.random() < 0.5 ? Math.PI : 0); W.dir.set(Math.cos(a), 0, Math.sin(a)); // mostly sideways on screen: steep streaks read as rain
+      Snd.whoosh(0, 3.6, 260, 900, 0.22); if (RUN.gusts = (RUN.gusts || 0) + 1, RUN.gusts <= 2) toast('돌풍이 불어옵니다');
+    } else if (W.phase === 'warn') { W.phase = 'blow'; W.t = GUST.blow; }
+    else { W.phase = 'calm'; W.t = rand(...GUST.calm); }
+  }
+  W.k = lerp(W.k, W.phase === 'blow' ? 1 : W.phase === 'warn' ? 0.45 : 0.12, 1 - Math.exp(-5 * dt));
+  const p = sandLines.geometry.attributes.position, A = p.array, mod = (v, m) => ((v % m) + m) % m, ox = camTarget.x - 15, oz = camTarget.z - 15, sp = 2 + W.k * 20, len = 0.08 + W.k * 1.5;
+  for (let i = 0; i < SANDS; i++) {
+    const j = i * 3, q = i * 6, v = sp * (0.7 + (i % 7) * 0.1);
+    sandPos[j] = ox + mod(sandPos[j] + W.dir.x * v * dt - ox, 30); sandPos[j + 2] = oz + mod(sandPos[j + 2] + W.dir.z * v * dt - oz, 30);
+    const x = sandPos[j], z = sandPos[j + 2], y = 0.06 + (i % 3 ? sandPos[j + 1] * 0.22 : sandPos[j + 1] * 0.6) + Math.sin(time * 2 + i) * 0.05;
+    A[q] = x; A[q + 1] = y; A[q + 2] = z; A[q + 3] = x - W.dir.x * len; A[q + 4] = y; A[q + 5] = z - W.dir.z * len;
+  }
+  p.needsUpdate = true; sandLines.material.opacity = 0.3 + W.k * 0.4;
+}
+// the push itself. It never carries anyone out through an open door
+function windPush(p, dt) {
+  if (WIND.phase !== 'blow' || !RUN || !RUN.room || !inRegion('canyon')) return;
+  const r = RUN.room, v = GUST.push * clamp(WIND.k * 1.3 - 0.3, 0, 1) * dt, nx = p.x + WIND.dir.x * v, nz = p.z + WIND.dir.z * v;
+  if (Math.abs(nx) < r.hw - 0.6 || Math.abs(nx) < Math.abs(p.x)) p.x = nx;
+  if (Math.abs(nz) < r.hd - 0.6 || Math.abs(nz) < Math.abs(p.z)) p.z = nz;
+}
+/* sunken coast: drifting water, rings around wading feet */
+const RIPPLES = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 22).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xbfe0dc, transparent: true, opacity: 0, depthWrite: false })); m.visible = false; m.userData.t = 9; scene.add(m); return m; });
+let ripT = 0, ripI = 0;
+function updateSea(dt) {
+  const on = inRegion('coast') && !!RUN.room && !ED.open;
+  for (const m of RIPPLES) { const t = m.userData.t += dt; m.visible = on && t < 0.8; if (m.visible) { m.scale.setScalar(0.25 + t * 0.95); m.material.opacity = 0.55 * (1 - t / 0.8); } }
+  if (!on) return;
+  waterMat.map.offset.set(Math.sin(time * 0.35) * 0.06 + time * 0.012, time * 0.02);
+  ripT -= dt;
+  if (P.wade && ripT <= 0) { ripT = P.vel.lengthSq() > 0.5 ? 0.2 : 0.75; const m = RIPPLES[ripI++ % RIPPLES.length]; m.position.set(P.pos.x, 0.02, P.pos.z); m.userData.t = 0; }
 }
 /* ---- iso dressing: brick back walls, wall torches (light, smoke, embers), floor clutter ---- */
 const BACK_WALL_H = 2.4;
@@ -4488,7 +4649,7 @@ function dressWalls(r) {
   // the wall that holds the throne stays clear of clutter
   const throneWall = r.type !== 'boss' ? null : r.doors.N || r.doors.E ? 'W' : 'N';
   for (const wall of ['N', 'W']) {
-    if (wall === throneWall || inSnow()) continue; // outdoors only the throne is brought in
+    if (wall === throneWall || outdoors()) continue; // outdoors only the throne is brought in
     const face = wall === 'N' ? 0 : Math.PI / 2; // model fronts (+z) turned into the room
     for (const [x, z] of along(wall, Math.round((wall === 'N' ? hw : hd) * 0.35))) {
       const k = Math.random();
@@ -4507,9 +4668,11 @@ function dressWalls(r) {
 }
 function buildRoom(r) {
   clearRoom(); applyTheme(RUN.region);
-  const snow = inSnow(), outMat = snow ? snowOutMat : voidMat;
+  const open = outdoors(), outMat = { snow: snowOutMat, canyon: sandOutMat, coast: waterMat }[RUN.region] || voidMat; resetWind();
   const { hw, hd } = r, BIG = 90;
-  const flat = (w, d, x, z, m, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m); o.position.set(x, y, z); roomGroup.add(o); return o; };
+  const flat = (w, d, x, z, m, y) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m); o.position.set(x, y, z); roomGroup.add(o);
+    if (m === waterMat) { const p = o.geometry.attributes.position, uv = o.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) + x, -p.getZ(i) - z); }
+    return o; };
   flat(BIG * 2 + hw * 2, BIG, 0, -hd - BIG / 2, outMat, 0.012); flat(BIG * 2 + hw * 2, BIG, 0, hd + BIG / 2, outMat, 0.012);
   flat(BIG, hd * 2, -hw - BIG / 2, 0, outMat, 0.012); flat(BIG, hd * 2, hw + BIG / 2, 0, outMat, 0.012);
   let wh = WALL_H;
@@ -4522,11 +4685,11 @@ function buildRoom(r) {
     const off = horiz ? (s === 'N' ? -hd - WALL_T / 2 : hd + WALL_T / 2) : (s === 'W' ? -hw - WALL_T / 2 : hw + WALL_T / 2);
     const parts = r.doors[s] ? [[-L, -DOOR_W / 2], [DOOR_W / 2, L]] : [[-L, L]];
     wh = OPT.pixel && (s === 'N' || s === 'W') ? BACK_WALL_H : WALL_H;
-    if (r.doors[s] && wh > WALL_H && !snow) { // lintel over the doorway
+    if (r.doors[s] && wh > WALL_H && !open) { // lintel over the doorway
       const li = new THREE.Mesh(new THREE.BoxGeometry(horiz ? DOOR_W : WALL_T, wh - 1.6, horiz ? WALL_T : DOOR_W), brickMat);
       li.position.set(horiz ? 0 : off, 1.6 + (wh - 1.6) / 2, horiz ? off : 0); li.castShadow = true; roomGroup.add(li);
     }
-    if (!snow) for (const [a, b] of parts) horiz ? box(b - a, WALL_T, (a + b) / 2, off) : box(WALL_T, b - a, off, (a + b) / 2);
+    if (!open) for (const [a, b] of parts) horiz ? box(b - a, WALL_T, (a + b) / 2, off) : box(WALL_T, b - a, off, (a + b) / 2);
     if (!r.doors[s]) continue;
     const g = new THREE.Group(); g.position.set(horiz ? 0 : off, 0, horiz ? off : 0); g.rotation.y = horiz ? 0 : Math.PI / 2; roomGroup.add(g);
     const bars = new THREE.Group(); g.add(bars);
@@ -4539,7 +4702,7 @@ function buildRoom(r) {
     doorMesh[s] = { bars, glow };
   }
   if (!OPT.pixel) for (const t of TORCH) t.g.visible = false;
-  if (snow) buildSnow(r); else if (OPT.pixel) dressRoom(r);
+  if (open) buildOutdoor(r); else if (OPT.pixel) dressRoom(r);
 }
 function buildRoomIfAny() { if (RUN && RUN.room) buildRoom(RUN.room); }
 // 'open' once the room is clear; the boss door stays 'seal'ed while any mid-boss lives
@@ -4955,6 +5118,7 @@ function skinNative(r, fresh, hurtNew) {
 }
 function animatePlayer(dt) {
   const g = PM, r = g.rig; g.root.position.copy(P.pos); g.root.rotation.y = P.facing;
+  P.sink = lerp(P.sink || 0, P.wade ? 0.16 : 0, 0.2); g.root.position.y -= P.sink; // feet under the water
   const fresh = r.sid !== P.sid; r.sid = P.sid;
   const hurtNew = r.hurtSeen !== P.hurtId; r.hurtSeen = P.hurtId;
   const once = (name, speed, from = 0, fade = 0.06) => r.play(name, { loop: false, speed, from, fade, restart: fresh });
@@ -5655,7 +5819,7 @@ function frame(now) {
   if (P.state === 'dead' && deadTimer > 0) { deadTimer -= rdt; if (deadTimer <= 0) showGameOver(); }
   updateFX(dt);
   updateTorches(rdt);
-  updateSnow(dt);
+  updateSnow(dt); updateWind(dt); updateClouds(dt); updateSea(dt);
   updateSparks(hitstop > 0 ? rdt * 0.15 : dt);
   updateHub(dt);
   animatePlayer(dt);
@@ -5667,7 +5831,7 @@ function frame(now) {
   if (!noRender) renderFrame();
 }
 requestAnimationFrame(frame);
-if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impactCut, OPT, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE, pickRegion, onIce, get ICE() { return ICE; }, buildRoomIfAny, showVictory, toTitle,
+if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impactCut, OPT, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE, pickRegion, inPool, get POOL() { return POOL; }, WIND, GUST, buildRoomIfAny, showVictory, toTitle,
   // six bodies side by side in a relaxed stance: x positions are returned for framing
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);

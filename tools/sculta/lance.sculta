@@ -1,0 +1,6 @@
+# ArcLancer 랜스 — 손잡이 앞 방패(vamplate) + 원뿔 창날 + 빛나는 끝
+shaft = cone(0.05, 0.032, 1.3) | move(0,0,0.65) | mat("navy", color=(0.18,0.21,0.27), metallic=0.3)
+vamplate = cone(0.18, 0.045, 0.24) | move(0,0,0.12) | mat("steel", color=(0.75,0.8,0.88), metallic=0.85, roughness=0.3)
+ring = torus(0.06, 0.02, segs=12, rings=6, at=(0,0,1.28)) | mat("trim", color=(0.35,0.82,0.63), metallic=0.5)
+tip = cone(0.08, 0.0, 0.45, segs=4) | move(0,0,1.5) | mat("arc", color=(0.56,0.94,1.0), emissive=(0.56,0.94,1.0), emissive_strength=2.0)
+grip = cyl(0.035, 0.3, segs=8, z0=-0.3) | mat("leather", color=(0.24,0.16,0.11))

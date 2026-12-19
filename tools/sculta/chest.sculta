@@ -1,0 +1,4 @@
+body = box(0.9, 0.6, 0.48, z0=0) | mat("oak", color=(0.48,0.23,0.13))
+lid = cyl(0.3, 0.9, segs=12, axis=x, at=(0,0,0.48)) | intersect(box(1,0.7,0.4, z0=0.48)) | mat("oak2", color=(0.54,0.27,0.16))
+bands = box(0.06, 0.64, 0.52, z0=-0.01, at=[(-0.3,0,0),(0.3,0,0)]) | mat("iron", color=(0.22,0.22,0.27), metallic=0.6)
+lock = box(0.14, 0.06, 0.16, at=(0,-0.31,0.44)) | mat("gold", color=(0.95,0.8,0.35), metallic=0.8)

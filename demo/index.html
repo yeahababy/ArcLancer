@@ -56,6 +56,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
     <button id="b-weap">무기 다시 뽑기</button>
     <button id="b-intro">보스 등장 연출</button>
   </div>
+  <div class="grp" role="group" aria-label="모델 출처"><span>모델</span>
+    <button id="b-sc" aria-pressed="true">Sculta 모델</button>
+  </div>
 </header>
 <div id="stage">
   <canvas id="c"></canvas>
@@ -75,7 +78,7 @@ import * as SU from 'three/addons/utils/SkeletonUtils.js';
 {
 const $ = id => document.getElementById(id);
 const V3 = THREE.Vector3, lerp = (a, b, t) => a + (b - a) * t;
-const S = { view: 'iso', px: 2, stage: 6 };
+const S = { view: 'iso', px: 2, stage: 6, sc: true };
 try { Object.assign(S, JSON.parse(localStorage.getItem('arcViewDemo') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('arcViewDemo', JSON.stringify(S)); } catch (e) {} };
 
@@ -168,6 +171,27 @@ scene.add(sun, sun.target);
 let seed = 7;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const pick = a => a[Math.floor(rnd() * a.length)];
+
+/* ---------- Sculta models: written as one-line shapes (tools/sculta), exported to GLB ---------- */
+const SC = {};
+async function loadSculta() {
+  const { default: pack } = await import('./assets/sculta_props.js');
+  for (const [name, b64] of Object.entries(pack)) {
+    const s = atob(b64), bin = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bin[i] = s.charCodeAt(i);
+    const g = await new GLTFLoader().parseAsync(bin.buffer, '');
+    // swap PBR for the demo's 3-step toon look; glowing parts stay unlit
+    g.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const m = o.material, glow = m.emissive && m.emissive.getHex() !== 0;
+      o.material = glow ? new THREE.MeshBasicMaterial({ color: m.emissive.clone().multiplyScalar(1.15) }) : toon(m.color.getHex());
+      o.castShadow = o.receiveShadow = !glow;
+    });
+    SC[name] = g.scene;
+  }
+}
+const scModel = (name, s = 1) => { const g = new THREE.Group(), m = SC[name].clone(true); m.scale.setScalar(s); g.add(m); return g; };
+const useSc = name => S.sc && SC[name];
 const R = 8; // room half-size in tiles
 
 const box = (w, h, d, c, x, y, z, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(c, o)); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m; };
@@ -261,6 +285,7 @@ function buildRoom() {
     for (let n = 0; n < 60; n++) {
       const i = Math.floor(rnd() * (R * 2 - 2)) - R + 1, j = Math.floor(rnd() * (R * 2 - 2)) - R + 1;
       if (Math.abs(i + 0.5 - 0.5) < 2.2 && j > -4) continue;
+      if (Math.abs(i) < 2 && j < -5) continue; // keep the throne spot clear
       if (j >= 5) continue;
       const k = i + ',' + j; if (!used.has(k)) { used.add(k); return [i + 0.5, j + 0.5]; }
     }
@@ -268,14 +293,19 @@ function buildRoom() {
   };
   const makers = {
     pillar: (x, z) => { const g = new THREE.Group(); g.add(box(0.9, 0.3, 0.9, 0x5a5f70, 0, 0.15, 0), cyl(0.3, 0.34, 2.6, 0x666b7d, 0, 1.6, 0, 8), box(0.9, 0.3, 0.9, 0x5a5f70, 0, 3, 0)); return g; },
+    shield: (x, z) => { const g = scModel('shield', 0.9); g.children[0].position.y = 0.4; g.children[0].rotation.x = -0.25; g.rotation.y = pick([0, Math.PI / 2, -Math.PI / 2]); return g; },
+    brazier: (x, z) => { const g = scModel('brazier', 1.1); const L = new THREE.PointLight(0xff8a3a, 4, 4, 1.8); L.position.y = 1.0; g.add(L); return g; },
     crate: (x, z) => { const s = 0.55 + rnd() * 0.3, g = new THREE.Group(); g.add(box(s, s, s, pick([0x7a5232, 0x6b4729, 0x85603a]), 0, s / 2, 0)); g.add(box(s * 1.02, s * 0.14, s * 1.02, 0x4a3020, 0, s * 0.5, 0)); if (rnd() < 0.4) g.add(box(s * 0.7, s * 0.7, s * 0.7, 0x7a5232, 0.05, s + s * 0.35, 0.05)); g.rotation.y = rnd() * 0.6; return g; },
-    barrel: (x, z) => { const g = new THREE.Group(); g.add(cyl(0.3, 0.3, 0.8, 0x6e4a2c, 0, 0.4, 0), cyl(0.32, 0.32, 0.07, 0x3a3a40, 0, 0.18, 0), cyl(0.32, 0.32, 0.07, 0x3a3a40, 0, 0.62, 0)); return g; },
-    chest: (x, z) => { const g = new THREE.Group(); g.add(box(0.9, 0.5, 0.6, 0x7a3b22, 0, 0.25, 0), box(0.92, 0.22, 0.62, 0x8a4528, 0, 0.6, 0), box(0.94, 0.06, 0.1, 0xe0b040, 0, 0.5, 0.27), box(0.12, 0.16, 0.06, 0xf3cf5a, 0, 0.44, 0.32)); g.rotation.y = pick([0, Math.PI / 2, -Math.PI / 2]); return g; },
+    barrel: (x, z) => { if (useSc('barrel')) { const g = scModel('barrel'); g.rotation.y = rnd() * 3; return g; } const g = new THREE.Group(); g.add(cyl(0.3, 0.3, 0.8, 0x6e4a2c, 0, 0.4, 0), cyl(0.32, 0.32, 0.07, 0x3a3a40, 0, 0.18, 0), cyl(0.32, 0.32, 0.07, 0x3a3a40, 0, 0.62, 0)); return g; },
+    chest: (x, z) => { if (useSc('chest')) { const g = scModel('chest'); g.rotation.y = pick([0, Math.PI / 2, -Math.PI / 2]); return g; } const g = new THREE.Group(); g.add(box(0.9, 0.5, 0.6, 0x7a3b22, 0, 0.25, 0), box(0.92, 0.22, 0.62, 0x8a4528, 0, 0.6, 0), box(0.94, 0.06, 0.1, 0xe0b040, 0, 0.5, 0.27), box(0.12, 0.16, 0.06, 0xf3cf5a, 0, 0.44, 0.32)); g.rotation.y = pick([0, Math.PI / 2, -Math.PI / 2]); return g; },
     gold: (x, z) => { const g = new THREE.Group(); for (let n = 0; n < 7; n++) g.add(cyl(0.08, 0.08, 0.03, 0xf0c040, (rnd() - 0.5) * 0.6, 0.02 + rnd() * 0.06, (rnd() - 0.5) * 0.6, 8)); return g; },
     rock: (x, z) => { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2 + rnd() * 0.25, 0), toon(0x555a66)); m.position.y = 0.12; m.rotation.set(rnd() * 3, rnd() * 3, 0); m.castShadow = true; return m; },
   };
   const plan = ['pillar', 'pillar', 'pillar', 'pillar', 'chest', 'chest', 'gold', 'gold', 'gold', ...Array(6).fill('crate'), ...Array(5).fill('barrel'), ...Array(8).fill('rock')];
+  if (useSc('shield')) plan.push('shield', 'shield', 'shield', 'brazier', 'brazier');
   for (const kind of plan) { const p = free(); if (!p) break; const o = makers[kind](); o.position.x += p[0]; o.position.z += p[1]; room.add(o); }
+  // the boss sits in front of a throne against the north wall
+  if (useSc('throne')) { const t = scModel('throne', 1.25); t.position.set(0.5, 0, -R + 0.95); room.add(t); }
 }
 
 /* ---------- smoke and embers from the torches (step 6) ---------- */
@@ -302,7 +332,12 @@ function stepParts(dt, on) {
 }
 
 /* ---------- weapons generated from parts ---------- */
-function makeWeapon() {
+function makeWeapon(want) {
+  // with Sculta on, half the rolls come from the Sculta weapons
+  if (S.sc && SC.sword && (want || rnd() < 0.5)) {
+    const kind = want || pick(['sword', 'axe', 'lance']), g = scModel(kind);
+    g.userData.kind = 'sculta-' + kind; return g;
+  }
   const g = new THREE.Group(), kind = pick(['sword', 'spear', 'axe', 'lance']);
   const metal = pick([0xc9d1dc, 0xb8a888, 0x9aa7b8, 0x7fd6ff]), trim = pick([0xe0b040, 0x8a2a2c, 0x3a3a48, 0x5ad1a0]);
   const add = (m, y) => { m.position.y = y; m.castShadow = true; g.add(m); };
@@ -431,19 +466,22 @@ document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { playT = 
 $('v-iso').onclick = () => setView('iso'); $('v-top').onclick = () => setView('top');
 document.querySelectorAll('[data-px]').forEach(b => b.onclick = () => setPx(+b.dataset.px));
 $('b-props').onclick = () => { seed = (Math.random() * 1e9) | 0; buildRoom(); setStage(S.stage); };
+$('b-sc').onclick = () => { S.sc = !S.sc; save(); $('b-sc').setAttribute('aria-pressed', S.sc); buildRoom(); setStage(S.stage); if (hero) hero.setWeapon(makeWeapon(S.sc ? 'lance' : null)); };
+$('b-sc').setAttribute('aria-pressed', S.sc);
 $('b-weap').onclick = () => { if (hero) hero.setWeapon(makeWeapon()); };
 let intro = 0;
 $('b-intro').onclick = () => { intro = 4.2; };
 setView(S.view); setPx(S.px);
 
 /* ---------- boot ---------- */
+try { await loadSculta(); } catch (e) { console.warn('Sculta 모델을 못 불러왔어요', e); }
 buildRoom(); setStage(S.stage || 6);
 let hero = null, boss = null; const foes = [];
 try {
   KN = await loadB64('./assets/knight.glb.js');
   for (const a of KN.animations) CLIP[a.name] = a;
   hero = makeChar({ body: 0xf1efe8, joint: 0x3b5c8f, armor: 0xf1efe8, hair: 0x2a1d16, s: 1 });
-  hero.setWeapon(makeWeapon());
+  hero.setWeapon(makeWeapon(S.sc ? 'lance' : null));
   boss = makeChar({ body: 0x2b2d35, joint: 0x1b1c22, armor: 0x3c3f4a, crest: 0xb3202a, s: 1.35 });
   boss.setWeapon((() => { seed = 99; const w = makeWeapon(); return w; })());
   boss.root.position.set(0.5, 0, -5.4); boss.play('CombatIdle');

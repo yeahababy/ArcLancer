@@ -1,0 +1,4 @@
+# 화로 — 불은 게임에서 코드로 얹음(깜빡임)
+legs = box(0.05, 0.05, 0.6, z0=0, at=[(0.18,0,0),(-0.09,0.156,0),(-0.09,-0.156,0)]) | mat("iron", color=(0.22,0.22,0.27), metallic=0.6)
+bowl = cone(0.16, 0.32, 0.22, segs=8) | move(0,0,0.66) | shell(0.03, open_top=true) | mat("bronze", color=(0.55,0.38,0.2), metallic=0.7)
+coals = cyl(0.27, 0.05, segs=8, z0=0.68) | mat("coal", color=(0.9,0.35,0.1), emissive=(1.0,0.4,0.1), emissive_strength=1.5)

@@ -538,9 +538,9 @@ function resize() {
    shadows (AO), depth haze, a soft miniature blur at the top and bottom, glow from bright pixels and a warm grade.
    The last pass blows it up with hard pixel edges, sliding by the camera's leftover sub-texel so motion stays smooth. */
 const ISO_UP = new V3(0, 1, 0);
-const ISO = { yaw: Math.PI / 4, pitch: Math.atan(1 / Math.SQRT2), dist: 40, vh: 12 };
+const ISO = { yaw: Math.PI / 4, pitch: Math.atan(1 / Math.SQRT2), dist: 40, vh: 10.5 };
 const isoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 90);
-const PIX = { px: 2, lw: 2, lh: 2, u: 0.05, off: new THREE.Vector2(), rtS: null, rtF: null };
+const PIX = { ss: 2, px: 2, lw: 2, lh: 2, u: 0.05, off: new THREE.Vector2(), rtS: null, rtF: null };
 const _isoDir = new V3(Math.sin(ISO.yaw) * Math.cos(ISO.pitch), Math.sin(ISO.pitch), Math.cos(ISO.yaw) * Math.cos(ISO.pitch));
 const _isoR = new V3(), _isoU = new V3(), _isoF = new V3();
 isoCam.position.copy(_isoDir).multiplyScalar(ISO.dist); isoCam.lookAt(0, 0, 0); isoCam.updateMatrixWorld();
@@ -557,7 +557,7 @@ const fxMat = new THREE.ShaderMaterial({
       float b = smoothstep(0.3, 0.5, abs(vUv.y - 0.47)) * 1.6;
       if (b > 0.05) { vec3 s = c; for (int i = 0; i < 8; i++) { float a = float(i) * 0.785; s += C(vec2(cos(a), sin(a)) * b); } c = s / 9.; }
       float far = max(max(D(vec2(1.,0.)), D(vec2(-1.,0.))), max(D(vec2(0.,1.)), D(vec2(0.,-1.)))) - d;
-      c = mix(c, c * 0.3, step(0.22 * w, far) * (1. - min(b, 1.)) * step(d, 0.999));
+      c = mix(c, c * 0.35, step(0.5 * w, far) * (1. - min(b, 1.)) * step(d, 0.999));
       if (d < 0.999) {
         float ao = 0.;
         for (int i = 0; i < 8; i++) { float a = float(i) * 0.785 + 0.39; float dz = d - D(vec2(cos(a), sin(a)) * 3.); ao += (dz > 0.12 * w && dz < 1.1 * w) ? 1. : 0.; }
@@ -588,11 +588,15 @@ const upMat = new THREE.ShaderMaterial({
 const fxScene = new THREE.Scene(), upScene = new THREE.Scene(), quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 fxScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fxMat)); upScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), upMat));
 function pixResize() {
+  // one pixel = 3 device pixels on retina screens (1.5 CSS px), 2 elsewhere: always a whole number of device pixels
+  PIX.px = renderer.getPixelRatio() === 2 ? 1.5 : 2;
   const W = innerWidth, H = innerHeight, px = PIX.px;
   PIX.lw = Math.ceil(W / px) + 4; PIX.lh = Math.ceil(H / px) + 4;
   for (const k of ['rtS', 'rtF']) PIX[k]?.dispose();
   const o = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
-  PIX.rtS = new THREE.WebGLRenderTarget(PIX.lw, PIX.lh, { ...o, depthTexture: new THREE.DepthTexture(PIX.lw, PIX.lh) });
+  // the scene is drawn at twice the pixel grid; read at each pixel's centre with linear filtering, which averages 2x2
+  const sw = PIX.lw * PIX.ss, sh = PIX.lh * PIX.ss;
+  PIX.rtS = new THREE.WebGLRenderTarget(sw, sh, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthTexture: new THREE.DepthTexture(sw, sh) });
   PIX.rtF = new THREE.WebGLRenderTarget(PIX.lw, PIX.lh, o);
   fxMat.uniforms.tC.value = PIX.rtS.texture; fxMat.uniforms.tD.value = PIX.rtS.depthTexture; fxMat.uniforms.res.value.set(PIX.lw, PIX.lh);
   upMat.uniforms.tC.value = PIX.rtF.texture; upMat.uniforms.res.value.set(PIX.lw, PIX.lh);
@@ -608,7 +612,9 @@ function placeIso(target, vh) {
   isoCam.updateMatrixWorld();
   PIX.off.set(tr - sr, tu - su);
 }
+const isoKey = new THREE.DirectionalLight(0xfff0dc, 0); scene.add(isoKey, isoKey.target);
 function pixRender() {
+  isoKey.intensity = 0.55; isoKey.position.copy(isoCam.position); isoKey.target.position.copy(isoCam.position).addScaledVector(_isoDir, -ISO.dist);
   upMat.uniforms.scale.value = renderer.getPixelRatio() * PIX.px;
   fxMat.uniforms.glow.value = bloom.strength / 0.6; fxMat.uniforms.gth.value = bloom.threshold;
   const fog = scene.fog, fn = fog.near, ff = fog.far; fog.near = ISO.dist + 8; fog.far = ISO.dist + 34;
@@ -616,6 +622,7 @@ function pixRender() {
   fog.near = fn; fog.far = ff;
   renderer.setRenderTarget(PIX.rtF); renderer.render(fxScene, quadCam);
   renderer.setRenderTarget(null); renderer.render(upScene, quadCam);
+  isoKey.intensity = 0;
 }
 function renderFrame() {
   if (camera === isoCam) pixRender(); else { renderPass.camera = camera; composer.render(); }
@@ -3920,10 +3927,10 @@ function dressRoom(r) {
   for (const z of [-hd * 0.55, hd * 0.55]) if (!(r.doors.W && Math.abs(z) < DOOR_W / 2 + 0.6)) spots.push([-hw + 0.12, z, 1]);
   TORCH.forEach((t, i) => { const sp = spots[i]; t.g.visible = !!sp; t.fl.visible = !!sp; t.L.visible = true; if (sp) t.g.position.set(sp[0], 1.55, sp[1]); });
   // floor clutter, kept off the middle where the fighting happens
-  const n = Math.round(hw * hd * 0.5);
+  const n = Math.round(hw * hd * 0.12);
   for (let i = 0; i < n; i++) {
     const x = rand(-hw + 0.4, hw - 0.4), z = rand(-hd + 0.4, hd - 0.4);
-    if (Math.abs(x) < hw * 0.55 && Math.abs(z) < hd * 0.55 && Math.random() < 0.8) continue;
+    if (Math.abs(x) < hw * 0.6 && Math.abs(z) < hd * 0.6) continue;
     const k = Math.random();
     if (k < 0.45) for (let m = 0; m < 3; m++) { const t = add(new THREE.BoxGeometry(0.04, rand(0.1, 0.22), 0.04), CLUT.grass[m], x + rand(-0.08, 0.08), 0.07, z + rand(-0.08, 0.08)); t.rotation.z = rand(-0.3, 0.3); }
     else if (k < 0.65) add(new THREE.DodecahedronGeometry(rand(0.08, 0.2), 0), CLUT.stone, x, 0.06, z).rotation.set(rand(0, 3), rand(0, 3), 0);

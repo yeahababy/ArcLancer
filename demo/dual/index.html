@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>듀얼블레이드 3D 시안</title>
+<meta name="claude:search" content="픽셀 액션 게임의 쌍검 캐릭터 시안. 위에서 비스듬히 내려다보는 돌바닥 무대에서 캐릭터를 움직이고 베기 세 번 연속 공격과 돌진을 해 본다. 붉은 스카프, 검은 단발, 쌍검.">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:#1b1d2a;color:#f4eee6;font:16px/1.5 'Apple SD Gothic Neo','Malgun Gothic',sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;touch-action:none}
+#bar{position:absolute;left:16px;right:16px;bottom:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:inherit;min-height:44px;padding:8px 18px;color:#f4eee6;background:#2b2d3d;border:2px solid #0c0d15;cursor:pointer}
+button:hover{background:#3a3c50}button:focus-visible{outline:2px solid #fff}button[aria-pressed=true]{background:#a8262c}
+#tip{margin:0 0 0 8px;color:#c9c7d4}#load{position:absolute;inset:0;display:grid;place-items:center}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script></head>
+<body><canvas id="c"></canvas><div id="load">캐릭터를 불러오는 중</div>
+<div id="bar"><button id="atk">베기</button><button id="dash">돌진</button><button id="zoom" aria-pressed="false">확대</button><p id="tip">이동: WASD·방향키 또는 바닥 누르기 / 베기: J / 돌진: 스페이스</p></div>
+<script type="module">
+import * as THREE from 'three';
+import { buildDual, loadB64, mirrorClip } from './model.js';
+const $ = i => document.getElementById(i), V = (x, y, z) => new THREE.Vector3(x, y, z);
+const out = $('c'), ctx = out.getContext('2d'), gl = document.createElement('canvas');
+const R = new THREE.WebGLRenderer({ canvas: gl, antialias: false, preserveDrawingBuffer: true }); R.setPixelRatio(1); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x1b1d2a);
+scene.add(new THREE.HemisphereLight(0xe8ecff, 0x8a86a8, 1.7)); const sun = new THREE.DirectionalLight(0xfff0dc, 2.3); sun.position.set(-2, 7, 4); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 }); scene.add(sun, sun.target);
+// 바닥: 본 게임 성채 느낌의 돌 타일
+{ const n = 15, g = new THREE.BoxGeometry(.97, .2, .97), m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial(), n * n), M = new THREE.Matrix4(), c = new THREE.Color(); let k = 0, r = 7; for (let x = 0; x < n; x++) for (let z = 0; z < n; z++) { r = (r * 16807) % 2147483647; const f = r / 2147483647; M.setPosition(x - n / 2 + .5, -.1 - (f > .9 ? .03 : 0), z - n / 2 + .5); m.setMatrixAt(k, M); m.setColorAt(k++, c.setHSL(.64, .16, .13 + f * .045)) } m.receiveShadow = true; scene.add(m) }
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 60), dir = V(1, Math.SQRT2 * Math.tan(Math.atan(1 / Math.SQRT2)), 1).normalize(), SS = 2; let px = 2, lw = 0, lh = 0, big = false;
+function size() { const W = innerWidth, H = innerHeight; px = big ? 5 : 2; lw = Math.ceil(W / px); lh = Math.ceil(H / px); out.width = lw; out.height = lh; R.setSize(lw * SS, lh * SS, false); const u = 10.5 / 450; Object.assign(cam, { left: -lw * u / 2, right: lw * u / 2, top: lh * u / 2, bottom: -lh * u / 2 }); cam.updateProjectionMatrix() }
+addEventListener('resize', size); size();
+
+const [hero, lib] = await Promise.all(['hero_f', 'knight'].map(n => loadB64(`./${n}.glb.js`).catch(() => loadB64(`../../assets/${n}.glb.js`))));
+const D = await buildDual(hero, './face.png'), P = new THREE.Group(); P.add(D.root); scene.add(P); D.line.value = .011; D.bones.Head.scale.setScalar(1.22);
+const snap = []; D.root.traverse(o => o.isBone && snap.push([o, o.position.clone(), o.quaternion.clone()])); const rest = () => snap.forEach(([o, p, q]) => { o.position.copy(p); o.quaternion.copy(q) });
+const C = {}; lib.animations.forEach(c => C[c.name] = new THREE.AnimationClip(c.name, c.duration, c.tracks.filter(t => !t.name.startsWith('Head.scale'))));
+for (const n of ['SlashA', 'SlashB']) C[n + '_M'] = mirrorClip(D.root, D.bones, C[n], rest);
+const mx = new THREE.AnimationMixer(D.root); let cur = null, name = '';
+function play(n, { fade = .12, loop = true, speed = 1 } = {}) { if (name === n && loop) return; const a = mx.clipAction(C[n]); a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce); a.clampWhenFinished = true; a.timeScale = speed; if (cur && cur !== a) a.crossFadeFrom(cur, fade); a.play(); cur = a; name = n }
+// 칼날 궤적
+const N = 18, trails = D.swords.map(() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 6), 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(N * 8), 4)); const I = []; for (let i = 0; i < N - 1; i++) I.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setIndex(I); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false })); m.frustumCulled = false; scene.add(m); return { m, h: [] } });
+const combo = [['SlashA', 1.7, .42, [1, 0]], ['SlashA_M', 1.7, .42, [0, 1]], ['SlashC', 1.5, .6, [1, 1]]]; let step = 0, act = 0, hot = 0, queue = false, dashT = 0, on = [0, 0], yaw = .6;
+function attack() { if (act > .12) { queue = true; return } const [n, s, t, h] = combo[step]; step = (step + 1) % 3; play(n, { loop: false, speed: s, fade: .06 }); act = t; hot = t; on = h }
+function dash() { if (dashT > 0) return; play('Dash', { loop: false, fade: .05, speed: 1.4 }); dashT = .28; act = .3 }
+const K = {}, ARW = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD' };
+addEventListener('keydown', e => { const k = ARW[e.code] || e.code; if (/^(Key[WASDJ]|Space)$/.test(k) && !(k === 'Space' && e.target.tagName === 'BUTTON')) e.preventDefault(); else return; if (!e.repeat) { if (k === 'KeyJ') attack(); if (k === 'Space') dash() } K[k] = 1 }); addEventListener('keyup', e => K[ARW[e.code] || e.code] = 0); addEventListener('blur', () => { for (const k in K) K[k] = 0 });
+let goal = null; const ray = new THREE.Raycaster(), pl = new THREE.Plane(V(0, 1, 0), 0), to = e => { ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }, cam); goal = ray.ray.intersectPlane(pl, V(0, 0, 0)) };
+out.addEventListener('pointerdown', e => { out.setPointerCapture(e.pointerId); to(e) }); out.addEventListener('pointermove', e => e.buttons && to(e));
+$('atk').onclick = attack; $('dash').onclick = dash; $('zoom').onclick = () => { big = !big; $('zoom').setAttribute('aria-pressed', big); size() };
+const vel = V(0, 0, 0), mv = V(0, 0, 0), tmp = V(0, 0, 0);
+function tick(dt) {
+  const x = (K.KeyD || 0) - (K.KeyA || 0), y = (K.KeyS || 0) - (K.KeyW || 0); mv.set(x + y, 0, y - x);
+  if (x || y) goal = null; else if (goal) { mv.copy(goal).sub(P.position); mv.y = 0; if (mv.length() < .12) { mv.set(0, 0, 0); goal = null } } if (mv.lengthSq()) mv.normalize();
+  act -= dt; dashT -= dt; hot -= dt; if (queue && act <= .12) { queue = false; act = 0; attack() }
+  if (mv.lengthSq() && act <= 0) { const a = Math.atan2(mv.x, mv.z); yaw += Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)) * Math.min(1, dt * 14) }
+  if (dashT > 0) vel.set(Math.sin(yaw) * 9, 0, Math.cos(yaw) * 9); else vel.lerp(tmp.copy(mv).multiplyScalar(act > 0 ? .6 : 4.2), Math.min(1, dt * 12));
+  P.position.addScaledVector(vel, dt); P.position.x = THREE.MathUtils.clamp(P.position.x, -6.5, 6.5); P.position.z = THREE.MathUtils.clamp(P.position.z, -6.5, 6.5); P.rotation.y = yaw;
+  if (act <= 0) { if (vel.length() > .8) { play('Jog', { speed: 1.25 }) } else play('CombatIdle', { fade: .18 }); if (act < -.5) step = 0 }
+  for (let half = 0; half < 2; half++) { mx.update(dt / 2); if (act <= 0) D.bones.Head.rotateX(-.36); P.updateMatrixWorld(true); D.swords.forEach((s, k) => trails[k].h.unshift([s.base.getWorldPosition(V(0, 0, 0)), s.tip.getWorldPosition(V(0, 0, 0))])) } D.sway(dt);
+  trails.forEach((t, k) => { t.h.length = Math.min(t.h.length, N); t.m.visible = hot > 0 && !!on[k]; const p = t.m.geometry.attributes.position, c = t.m.geometry.attributes.color; for (let i = 0; i < N; i++) { const q = t.h[Math.min(i, t.h.length - 1)], f = Math.max(0, 1 - i / (N - 1)) ** 1.4; p.setXYZ(i * 2, q[0].x, q[0].y, q[0].z); p.setXYZ(i * 2 + 1, q[1].x, q[1].y, q[1].z); c.setXYZW(i * 2, .55, .01, .03, f * .25); c.setXYZW(i * 2 + 1, 1, .1 + f * .35, .08 + f * .25, f * .95) } p.needsUpdate = c.needsUpdate = true });
+}
+function draw() { const u = 10.5 / 450; tmp.set(P.position.x, .85, P.position.z); cam.position.copy(tmp).addScaledVector(dir, 20); cam.lookAt(tmp); cam.updateMatrixWorld(); const rx = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 0), uy = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 1), a = tmp.dot(rx), b = tmp.dot(uy); cam.position.addScaledVector(rx, Math.round(a / u) * u - a).addScaledVector(uy, Math.round(b / u) * u - b); sun.position.set(P.position.x - 2, 7, P.position.z + 4); sun.target.position.copy(P.position); R.render(scene, cam); ctx.imageSmoothingEnabled = true; ctx.drawImage(gl, 0, 0, lw, lh) }
+play('CombatIdle'); mx.update(0); P.updateMatrixWorld(true); D.sway(0, true); $('load').remove();
+let last = performance.now(), auto = true; function loop(now) { if (auto) { tick(Math.min(.05, (now - last) / 1000)); draw() } last = now; requestAnimationFrame(loop) } requestAnimationFrame(loop);
+window.__dual = { tick: (n, dt = 1 / 60) => { auto = false; for (let i = 0; i < n; i++) tick(dt); draw() }, K, attack, dash, face: a => yaw = a, zoom: () => $('zoom').click(), tris: D.tris };
+</script></body></html>

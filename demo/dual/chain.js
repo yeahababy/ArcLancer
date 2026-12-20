@@ -98,9 +98,9 @@ export const buildChain = async (gltf, data) => { const D = await buildBody(gltf
       if (phase !== 'throw') { phase = 'throw'; th = Math.PI / 2 + Math.ceil((ang + .3 - Math.PI / 2) / (Math.PI * 2)) * Math.PI * 2;
         B.spine_03.getWorldPosition(E); E.y -= .05 * hs.y; E.addScaledVector(fw, (1.8 + power * .8) * hs.y) }
       if (t < .09) { const u = ease(t, 0, .09); orbit(rp, ang + (th - ang) * u, rad); fly = Math.max(fly, u); pinR = 1; S1.copy(T) }
-      else if (t < .3) { const u = ease(t, .09, .3), k = 1 - (1 - u) ** 2.2; T.lerpVectors(S1, E, k); d.copy(fw).applyAxisAngle(rt, -u * Math.PI * 4); aim(T, d, rt); fly = 1; pinR = Math.max(0, pinR - dt * 25) }
+      else if (t < .3) { const u = ease(t, .09, .3), k = 1 - (1 - u) ** 2.2; T.lerpVectors(S1, E, k); d.copy(fw); aim(T, d, rt); fly = 1; pinR = Math.max(0, pinR - dt * 25) }
       else if (t < .38) { d.copy(fw); aim(E, d, rt); fly = 1; pinR = 0 }
-      else { const u = ease(t, .38, .6), k = u * u; heldPose(); M4.compose(hp, hq, hs); T.copy(tl).applyMatrix4(M4); T.lerpVectors(E, T, k); d.copy(fw).negate().applyAxisAngle(rt, u * Math.PI * 3); aim(T, d, rt); fly = 1 - ease(t, .52, .62); pinR = 0 }
+      else { const u = ease(t, .38, .6), k = u * u; heldPose(); M4.compose(hp, hq, hs); T.copy(tl).applyMatrix4(M4); T.lerpVectors(E, T, k); d.copy(fw); aim(T, d, rt); fly = 1 - ease(t, .52, .62); pinR = 0 }
     } else { phase = ''; fly = Math.max(0, fly - dt * 6); pinR = Math.min(pinR, fly); }
     apply() };
 

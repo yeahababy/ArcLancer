@@ -69,6 +69,6 @@ npx serve .
 
 ## 링크 (올린 계정으로 로그인해야 열림)
 
-- 플레이: https://claude.ai/artifact/5YBfQMDp3YxnaSV39mjc3y (index.html + assets의 .js 파일)
+- 플레이: https://claude.ai/artifact/5YBfQMDp3YxnaSV39mjc3y (index.html + assets의 .js 파일 + 새 직업용 demo/dual 모듈)
 - 새 직업 3D: https://claude.ai/artifact/MxfFTJk7JEU7cr53G2njF1 (demo/dual 전체 + hero_f.glb.js, knight.glb.js)
 - 새 직업 5명 표정: https://claude.ai/artifact/7KWLJxwzYfbaz55BgudP2n (demo/cast 전체)

@@ -2,7 +2,7 @@
 // 좌표는 미터 단위 (+z 앞, +x 캐릭터의 왼쪽), 몸은 팔을 내린 A자 자세
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildBlade } from './weapon-dual.js';
+import { buildBlade, charge } from './weapon-dual.js';
 
 export const V = (x, y, z) => new THREE.Vector3(x, y, z), ss = THREE.MathUtils.smoothstep;
 
@@ -100,9 +100,9 @@ const J = { pelvis: [0, .865, .02], spine_01: [0, .97, .03], spine_02: [0, 1.07,
 const JL = { clavicle: [.03, 1.33, .01], upperarm: [.145, 1.32, -.01], lowerarm: [.215, 1.1, -.012], hand: [.277, .93, .003], thigh: [.1, .87, .025], calf: [.125, .5, .02], foot: [.18, .12, -.015], ball: [.188, .03, .1], ball_leaf: [.19, .03, .17] };
 // 시그니처 쌍검 (weapon-dual.js). 오른손은 바로, 왼손은 거꾸로 쥠
 const dualSwords = B => ['r', 'l'].map(sd => {
-  const s = sd === 'l' ? 1 : -1, { g, sway } = buildBlade(-s), hb = B['hand_' + sd]; hb.updateWorldMatrix(true, false);
+  const s = sd === 'l' ? 1 : -1, { g, sway, power } = buildBlade(-s), hb = B['hand_' + sd]; hb.updateWorldMatrix(true, false);
   const m = new THREE.Matrix4().makeRotationX(Math.PI / 2 * -s).setPosition(s * .725, 1.385, -.035).premultiply(hb.matrixWorld.clone().invert()); m.decompose(g.position, g.quaternion, g.scale); hb.add(g);
-  const tip = new THREE.Object3D(), base = new THREE.Object3D(); tip.position.y = .9; base.position.y = .22; g.add(tip, base); return { g, tip, base, sway } });
+  const tip = new THREE.Object3D(), base = new THREE.Object3D(); tip.position.y = .9; base.position.y = .22; g.add(tip, base); return { g, tip, base, sway, power } });
 export const spineW = (y, h = [.92, 1.02, 1.13, 1.24]) => { const k = ['pelvis', 'spine_01', 'spine_02', 'spine_03'].map((n, i) => [n, h[i]]); for (let i = 0; i < 3; i++) if (y < k[i + 1][1]) { const t = ss(y, k[i][1], k[i + 1][1]); return [[k[i][0], 1 - t], [k[i + 1][0], t]] } return [['spine_03', 1]] };
 // 몸통과 팔을 가르는 경계 (높이별 x)
 const EDGE = [[1.3, .135], [1.08, .145], [1, .19], [.92, .222], [.8, .24], [.7, .25]], edge = y => { if (y >= 1.3) return .135; for (let i = 0; i < 5; i++) if (y >= EDGE[i + 1][0]) { const [a, b] = [EDGE[i], EDGE[i + 1]], t = (a[0] - y) / (a[0] - b[0]); return a[1] + (b[1] - a[1]) * t } return 9 };
@@ -115,4 +115,6 @@ const dualWeight = ({ along, fing, chainW, color }) => { const red = i => { cons
     if (y > .795) { const t = (1 - ss(y, .8, .97)) * .8, l = ss(p.x, -.08, .08); return [['pelvis', 1 - t], ['thigh_l', t * l], ['thigh_r', t * (1 - l)]] }
     const k = 1 - ss(y, .44, .57), f = 1 - ss(y, .1, .18), b = ss(p.z, .06, .11) * f, h = ss(y, .7, .795) * .15; return [['pelvis', h], ['thigh' + s, (1 - h) * (1 - k)], ['calf' + s, k * (1 - f)], ['foot' + s, f * (1 - b)], ['ball' + s, b]] }; };
 const tail = s => ({ parent: 'spine_03', pts: [[s * .07, 1.37, -.075], [s * .15, 1.3, -.11], [s * .23, 1.24, -.16], [s * .32, 1.2, -.21], [s * .37, 1.12, -.26]], hang: i => [-s * [.25, .3, .2, .05, 0][i], -1, i < 2 ? -.45 : -.1] });
-export const buildDual = (gltf, data) => buildBody(gltf, data, { J, JL, weapons: dualSwords, chains: [tail(-1), tail(1)], weight: dualWeight });
+export const buildDual = async (gltf, data) => { const D = await buildBody(gltf, data, { J, JL, weapons: dualSwords, chains: [tail(-1), tail(1)], weight: dualWeight });
+  // 힘 모으기(weapon_charge 02): 코어가 하얗게, 칼날 테두리가 밝아지고 붉은 번개
+  D.power = (k, dt) => { charge(k); D.swords.forEach(w => w.power(k, dt)) }; return D };

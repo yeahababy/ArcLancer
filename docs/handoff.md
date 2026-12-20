@@ -20,7 +20,7 @@ npx serve .
 |---|---|---|---|---|
 | 창술사 | 완료 (12/20 새 옷으로 다시) | 받음 | 완료 (12/20 새 옷, `spear2_h25.glb`) | 3연타, 돌진, 힘 모으기. 서 있을 땐 매듭 아래를 잡음 |
 | 듀얼블레이드 | 완료 | 받음 (12/20 5장 다 받음: 다각도·세부·힘 모을 때·쥔 모습) | 완료 | 4연타, 돌진, 힘 모으기(시안: 낮게 당겼다가 X자 베기) |
-| 체인서 | 완료 | 없음 | GLB 필요 | 없음 |
+| 체인서 | 완료 | 받음 (12/20 사슬낫 5장) | 완료 (12/20, `chain_h25.glb`: 원본 98만 삼각형을 5만으로 줄임) | 3연타(낫 베기, 되베기, 사슬 놓고 돌며 휘두르기), 돌진, 힘 모으기(머리 위로 추 돌리기). 사슬은 줄 흔들림 |
 | 파쇄자 | 완료 | 없음 | GLB 필요 | 없음 |
 | 절단사 | 완료 | 없음 | GLB 필요 | 없음 |
 
@@ -29,8 +29,8 @@ npx serve .
 | 위치 | 내용 |
 |---|---|
 | `reference/art/<직업>/` | 일러스트 원본 크기 JPG (3면도 `turnaround`, 전신, 상반신, 표정, 무기). 직업: spear, dual, chain, crusher, cutter |
-| `reference/tripo/` | 트리포에서 받은 GLB (창술사, 듀얼블레이드) |
-| `demo/dual/` | 3D 시안. `model.js` 공용 뼈대 연결, `spear.js` 창술사 설정, `motions.js`·`spear-motions.js` 동작, `weapon-*.js` 무기 |
+| `reference/tripo/` | 트리포에서 받은 GLB (창술사, 듀얼블레이드, 체인서) |
+| `demo/dual/` | 3D 시안. `model.js` 공용 뼈대 연결, `spear.js` 창술사·`chain.js` 체인서 설정, `motions.js`·`spear-motions.js` 동작, `weapon-*.js` 무기 |
 | `demo/cast/` | 표정 모음과 임시 대사 (`cast.js`) |
 | `tools/portraits/` | `cast.mjs` 표정 자르기, `*-bake.html` GLB에서 한 명 떼어 `*body.js` 만들기 |
 | `docs/characters.md`, `docs/cores.md` | 성격·외형, 코어 속성 |
@@ -40,7 +40,8 @@ npx serve .
 ## 새 직업 3D 만드는 순서
 
 1. `reference/art/<직업>/turnaround.jpg`를 트리포에 올림. 설정: HD 모델, H2.5, 텍스처 2K, 울트라 메시 끔, PBR 끔, 폴리곤 50,000, 자동 리깅 없이 GLB로 내보냄.
-2. GLB를 `reference/tripo/`에 넣고 `spear-bake.html`을 본떠 앞모습 한 명만 떼어 냄. 이 페이지의 `view(각도, 높이, 반폭)`로 0.1m 격자를 깔고 찍어서 관절 위치를 잼.
+2. 삼각형이 15만 개를 넘으면 `npx @gltf-transform/cli simplify 원본.glb 출력.glb --ratio 0.05 --error 0.001`로 줄임 (체인서는 폴리곤 설정이 빠져 98만 개로 나옴).
+   GLB를 `reference/tripo/`에 넣고 `spear-bake.html`을 본떠 앞모습 한 명만 떼어 냄. 이 페이지의 `view(각도, 높이, 반폭)`로 0.1m 격자를 깔고 찍어서 관절 위치를 잼.
 3. 관절 위치를 재서 `spear.js`처럼 설정 파일을 만들고 동작을 추가.
 4. `demo/dual/index.html`의 `CLS`에 한 줄 추가.
 
@@ -55,7 +56,7 @@ npx serve .
 
 - 창술사·듀얼블레이드를 본 게임에 시험용으로 넣고 피해량·타격 판정 붙이기
 - 듀얼블레이드를 3연타로 줄일지 결정
-- 체인서·파쇄자·절단사의 GLB와 무기 그림 받기
+- 파쇄자·절단사의 GLB와 무기 그림 받기
 - 출시 전 트리포 무료 결과물의 상업 이용 조건 확인 (대안: TRELLIS.2, MIT)
 
 ## 링크 (올린 계정으로 로그인해야 열림)

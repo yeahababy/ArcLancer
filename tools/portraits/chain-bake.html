@@ -1,0 +1,18 @@
+<!-- 체인서 트리포 3면도 모델(원본 98만 삼각형 → gltf-transform simplify 0.05로 약 5만)에서 앞모습 한 명만 떼어 demo/dual/chain-body.js 내용(window.out)을 만드는 페이지. 저장소 루트를 서버로 띄워 열기 -->
+<body style="margin:0"><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script><script type="module">
+import * as T from 'three';import{GLTFLoader}from'three/addons/loaders/GLTFLoader.js';
+const g=await new GLTFLoader().loadAsync('/reference/tripo/chain_h25.glb');const m=g.scene.getObjectByProperty('isMesh',true);m.updateMatrixWorld(true);
+const G=m.geometry.clone().applyMatrix4(m.matrixWorld),p=G.attributes.position,id=[...G.index.array],I=[];for(let i=0;i<id.length;i+=3)if(p.getX(id[i])<-.14)I.push(id[i],id[i+1],id[i+2]);
+let b=[9,9,9,-9,-9,-9];for(const i of I){const v=[p.getX(i),p.getY(i),p.getZ(i)];v.forEach((q,k)=>{b[k]=Math.min(b[k],q);b[k+3]=Math.max(b[k+3],q)})}
+G.setIndex(I);const s=1.7/(b[4]-b[1]);let fx=0,fz=0,fn=0;for(const i of I)if(p.getY(i)<b[1]+.03){fx+=p.getX(i);fz+=p.getZ(i);fn++}fx/=fn;
+G.translate(-fx,-b[1],0);G.scale(s,s,s);
+window.info={b,s,fx,fz:fz/fn,tris:I.length/3};
+const mp=m.material.map,map=new Map(),P=[],N=[],U=[],X=[];const n=G.attributes.normal,u=G.attributes.uv;for(const i of I){if(!map.has(i)){map.set(i,map.size);P.push(p.getX(i),p.getY(i),p.getZ(i));N.push(n.getX(i),n.getY(i),n.getZ(i));U.push(u.getX(i),u.getY(i))}X.push(map.get(i))}
+const b64=a=>{const b=new Uint8Array(a.buffer);let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s)};
+const c=document.createElement('canvas');c.width=c.height=2048;c.getContext('2d').drawImage(mp.image,0,0,2048,2048);
+window.out={pos:b64(new Float32Array(P)),nrm:b64(new Float32Array(N)),uv:b64(new Float32Array(U)),idx:b64(new Uint32Array(X)),flipY:mp.flipY,tex:c.toDataURL('image/jpeg',.9)};
+// 확인용 화면: 빨간 격자는 .1m, 굵은 선은 .5m
+const r2=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r2.setSize(1000,1000);document.body.append(r2.domElement);const s2=new T.Scene();s2.background=new T.Color(0x8090a0);
+const G2=G.clone();G2.setIndex(I);s2.add(new T.Mesh(G2,new T.MeshBasicMaterial({map:mp,side:2})));
+const L=[];for(let i=-10;i<=20;i++){const a=i/10;L.push(-1,a,0,1,a,0);if(i<=10)L.push(a,0,0,a,2,0)}const lg=new T.BufferGeometry();lg.setAttribute('position',new T.Float32BufferAttribute(L,3));const ln=new T.LineSegments(lg,new T.LineBasicMaterial({color:0xff3030,transparent:true,opacity:.45,depthTest:false}));s2.add(ln);
+window.view=(a,y=.92,h=.95)=>{const k=new T.OrthographicCamera(-h,h,h,-h,-10,10);k.position.set(Math.sin(a),y,Math.cos(a));k.lookAt(0,y,0);ln.rotation.y=a;r2.render(s2,k)};window.ok=1</script>

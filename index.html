@@ -412,7 +412,7 @@ body.bright .keys{color:var(--ink)}
     <div class="pad" data-act="charge" data-slot="1">관통</div>
     <div class="pad" data-act="throw" data-slot="0">투척</div>
     <div class="pad" data-act="ult" data-slot="2">섬광</div>
-    <div class="pad" data-act="dash">회피</div>
+    <div class="pad" data-act="dash">돌진</div>
     <div class="pad" data-act="run">달리기</div>
   </div>
 </div>
@@ -2653,21 +2653,23 @@ let USE_SKIN = null;
    Five classes share the moveset (3-hit sweep, pierce, throw, flash strike, roll); they differ in the weapon in hand
    (and the one thrown as the wheel) and in their numbers: spd scales attack animations and timings, dmg scales every
    blow, hp is max health, def cuts incoming damage. Every weapon is built along +z from the grip, like the spear. */
+// the five new classes (demo/dual): each is her own heroine with her own body, weapon and moves. reach / arc = the
+// basic attack's range (m) and half-angle (rad)
 const CLASSES = {
-  lancer: { name: '창술사', weapon: 'spear', spd: 1.2, dmg: 0.8, hp: 100, def: 0, desc: '창을 적극 활용 · 빠른 공격 속도, 약한 데미지' },
-  mage: { name: '마법사', weapon: 'wand', spd: 1.0, dmg: 1.0, hp: 90, def: 0, desc: '완드로 때리는 물리 마법사 · 균형형' },
-  warrior: { name: '전사', weapon: 'hammer', spd: 0.72, dmg: 1.65, hp: 110, def: 0.1, desc: '무거운 망치 · 파괴적인 데미지, 느린 공격 속도' },
-  archer: { name: '궁수', weapon: 'bow', spd: 1.1, dmg: 0.95, hp: 90, def: 0, desc: '활로 때리는 물리 궁수 · 빠른 연타' },
-  tank: { name: '탱커', weapon: 'shield', spd: 1.0, dmg: 1.0, hp: 160, def: 0.3, desc: '방패로 때림 · 높은 체력과 방어력, 평균 공격' }
+  spear: { name: '창술사', weapon: 'spear', hits: 8, spd: 1.2, dmg: 0.8, hp: 100, def: 0, reach: 3.4, arc: 0.8, desc: '긴 창 8연타 · 빠르고 멀리 닿지만 한 방은 약함' },
+  dual: { name: '듀얼블레이드', weapon: 'dual', hits: 4, spd: 1.3, dmg: 0.75, hp: 90, def: 0, reach: 2.7, arc: 1.3, desc: '쌍검 4연타 · 가장 빠른 연타, 짧은 거리' },
+  chain: { name: '체인서', weapon: 'chain', hits: 3, spd: 1.0, dmg: 0.95, hp: 95, def: 0, reach: 3.9, arc: 1.4, desc: '사슬낫 3연타 · 넓고 멀리 휘두름, 힘 모아 던지기' },
+  crusher: { name: '파쇄자', weapon: 'crusher', hits: 3, spd: 0.75, dmg: 1.6, hp: 125, def: 0.15, reach: 3.1, arc: 1.3, desc: '대형 해머 3연타 · 느리지만 파괴적, 튼튼함' },
+  cutter: { name: '절단사', weapon: 'cutter', hits: 4, spd: 0.95, dmg: 1.1, hp: 105, def: 0.05, reach: 3.1, arc: 1.0, desc: '대형 가위 4연타 · 벌려 찌르고 싹둑, 균형형' }
 };
 // Q / E / R per class: [action, name, short pad label, description, hold?]. Classes without their own set yet use SKILLS_BASE
 const SKILLS_BASE = [
-  ['throw', '회전 투척', '투척', '무기를 바퀴처럼 굴려 던지기 · 적을 갈아내고 돌아옴'],
-  ['charge', '관통 찌르기', '관통', '힘을 모았다가 일직선으로 길게 관통', true],
+  ['straight', '돌파', '돌파', '무기를 내지르며 앞으로 돌진 · 적이 있으면 꿰뚫고 등 뒤로 이동'],
+  ['charge', '힘 모으기', '모으기', '누르는 동안 힘을 모았다가 떼면 크게 내지름', true],
   ['ult', '섬광 일섬', '섬광', '적 앞으로 순간이동해 두 번 베기']
 ];
 const SKILLS = {
-  lancer: [
+  spear: [
     ['throw', '스핀스피어', '스핀', '창을 던져 10번 회전 · 낮은 확률로 밀쳐냄 · 창이 돌아올 때까지 이동 속도 절반, 받는 피해 110%'],
     ['straight', '스트레이트', '찌르기', '창을 내지르며 앞으로 돌진 · 적이 있으면 꿰뚫고 등 뒤로 이동'],
     ['full', '풀차지', '풀차지', '최대 3초 힘 모으기 · 맞아도 안 풀림 · 모으는 동안 받는 피해 110% · 대기 30초', true]
@@ -2676,18 +2678,18 @@ const SKILLS = {
 const skillSet = () => SKILLS[classId] || SKILLS_BASE;
 function renderKeys() {
   const S = skillSet(), K = ['Q', 'E', 'R'];
-  $('keys').innerHTML = '<span><kbd>WASD</kbd><kbd>방향키</kbd>이동</span><span><kbd>좌클릭</kbd><kbd>F</kbd>3연격</span>'
+  $('keys').innerHTML = '<span><kbd>WASD</kbd><kbd>방향키</kbd>이동</span><span><kbd>좌클릭</kbd><kbd>F</kbd>' + CLS.hits + '연격</span>'
     + S.map((s, i) => `<span><kbd>${K[i]}${s[4] ? ' 길게' : ''}</kbd>${s[1]}</span>`).join('')
     + '<span><kbd>Space</kbd>회피</span><span><kbd>Shift</kbd>달리기</span><span><kbd>ESC</kbd>메뉴</span>';
-  $('ovCtl').innerHTML = '<dt><kbd>WASD</kbd> <kbd>방향키</kbd></dt><dd>이동 · 방향키로 움직이면 가까운 적을 자동 조준</dd><dt><kbd>좌클릭</kbd> <kbd>F</kbd></dt><dd>가로 휩쓸기 3연격</dd>'
+  $('ovCtl').innerHTML = '<dt><kbd>WASD</kbd> <kbd>방향키</kbd></dt><dd>이동 · 방향키로 움직이면 가까운 적을 자동 조준</dd><dt><kbd>좌클릭</kbd> <kbd>F</kbd></dt><dd>기본 공격 ' + CLS.hits + '연격</dd>'
     + S.map((s, i) => `<dt><kbd>${K[i]}</kbd>${s[4] ? ' 길게' : ''}</dt><dd><b>${s[1]}</b> · ${s[3]}</dd>`).join('')
-    + '<dt><kbd>Space</kbd> <kbd>Shift</kbd></dt><dd>회피(구르는 동안 무적) · 누르고 있으면 달리기</dd>';
+    + '<dt><kbd>Space</kbd> <kbd>Shift</kbd></dt><dd>돌진(1.6m, 지나는 동안 무적) · 누르고 있으면 달리기</dd>';
   document.querySelectorAll('.pad[data-slot]').forEach(p => { p.textContent = S[p.dataset.slot][2]; });
   $('ultName').textContent = S[2][1];
 }
-let classId = 'lancer'; try { const c = localStorage.getItem('arcLancerClass'); if (CLASSES[c]) classId = c; } catch (e) {}
+let classId = 'spear'; try { const c = localStorage.getItem('arcLancerClass'); if (CLASSES[c]) classId = c; } catch (e) {}
 let CLS = CLASSES[classId];
-const ATK_STATES = new Set(['sweep1', 'sweep2', 'sweep3', 'thrust', 'pierce', 'throw', 'straight', 'smash']);
+const ATK_STATES = new Set(['sweep1', 'sweep2', 'sweep3', 'thrust', 'pierce', 'throw', 'straight', 'smash', 'combo']);
 const atkMul = () => ATK_STATES.has(P.state) ? CLS.spd : 1;
 const matWood = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.7, metalness: 0.05 });
 const matSteel = new THREE.MeshStandardMaterial({ color: 0x6d7078, roughness: 0.32, metalness: 0.9, envMapIntensity: 0.8 });
@@ -2732,13 +2734,58 @@ function pickClass(id) {
   if (!CLASSES[id]) return;
   classId = id; CLS = CLASSES[id]; try { localStorage.setItem('arcLancerClass', id); } catch (e) {}
   PM = buildPlayer(PM.look, PM); renderClassPick(); renderKeys();
+  if (!CLASS_READY[id]) loadClassBody(id).then(b => { if (b && classId === id) PM = buildPlayer(PM.look, PM); });
   const b = document.querySelector(`[data-cls="${id}"]`); if (b) b.focus();
 }
+/* ---- new-class bodies (demo/dual/game-class.js): loaded on demand, one body per class kept for reuse ----
+   The rig object stands in for the old Rig where the game touches it (root, bones, mats.body, play, update). */
+const CLASS_BODY = {}, CLASS_READY = {}, CLASS_RIG = {};
+let classMod = null;
+function loadClassBody(id) {
+  if (CLASS_READY[id]) return Promise.resolve(CLASS_READY[id]);
+  return CLASS_BODY[id] ||= (classMod ||= import('./demo/dual/game-class.js')).then(m => m.makeClassBody(id))
+    .then(b => (CLASS_READY[id] = b)).catch(err => { console.warn('class body load failed', id, err); delete CLASS_BODY[id]; return null; });
+}
+function makeClassRig(b) {
+  let r = CLASS_RIG[b.id];
+  if (!r) {
+    const { D, C } = b, root = new THREE.Group(); root.add(D.root);
+    const mx = new THREE.AnimationMixer(D.root);
+    r = CLASS_RIG[b.id] = {
+      cls: b, D, C, mv: b.c.moves, mx, root, cur: null, curName: '', power: 0, grip: 1, swayT: 0,
+      bones: { spine_03: D.bones.spine_03, hand_r: D.bones.hand_r, Head: D.bones.Head },
+      mats: { body: new THREE.MeshStandardMaterial({ emissive: new THREE.Color() }), hairs: {} }, // blink target (unused)
+      // loop clips keep playing; a one-shot restarts only when asked (a new state) or when it isn't the one playing
+      play(n, { fade = 0.12, loop = true, speed = 1, restart = false } = {}) {
+        if (!C[n]) return;
+        if (r.curName === n && !restart) { r.cur.timeScale = speed; return; }
+        const a = mx.clipAction(C[n]); a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce); a.clampWhenFinished = true; a.timeScale = speed;
+        if (r.cur && r.cur !== a) a.crossFadeFrom(r.cur, fade); a.play(); r.cur = a; r.curName = n;
+      },
+      // the clip in four steps, as in the demo: the weapons (blade opening, the thrown sickle, the chain) follow each step
+      update(dt) {
+        for (let s = 0; s < 4; s++) { mx.update(dt / 4); root.updateMatrixWorld(true); D.pre?.(r.curName, r.cur ? r.cur.time : 0, dt / 4, r.power, r.curName); }
+      }
+    };
+  }
+  r.cur = null; r.curName = ''; r.mx.stopAllAction(); r.play('Stand'); r.mx.update(0); r.root.updateMatrixWorld(true); r.D.sway(0, true);
+  return r;
+}
+function buildClassPlayer(b, old) {
+  const rig = makeClassRig(b), D = rig.D, w = D.swords[0];
+  const hold = new THREE.Object3D(); // stands in for the old weapon holder: its visibility is copied to the weapons each frame
+  const chest = rig.chest ||= (() => { const c = new THREE.Object3D(); c.position.set(0, 0.05, 0.25); D.bones.spine_03.add(c); return c; })();
+  const tipLight = rig.tipLight ||= (() => { const l = new THREE.PointLight(0xff8040, 3, 6, 2); w.tip.add(l); return l; })();
+  scene.add(rig.root);
+  if (old) { rig.root.position.copy(old.root.position); rig.root.rotation.y = old.root.rotation.y; }
+  return { look: old ? old.look : LOOK, armed: true, rig, root: rig.root, spear: hold, tip: new THREE.Object3D(), tipAnchor: w.tip, midAnchor: w.base, tipLight, chest, trail: old ? old.trail : new Trail() };
+}
 function buildPlayer(look, old = null) {
-  if (old) { scene.remove(old.root); if (old.rig.vrm) old.rig.root.remove(old.rig.vrm.vrm.scene); disposeRig(old.rig); }
+  if (old) { scene.remove(old.root); if (old.rig.cls) old.rig.mx.stopAllAction(); else { if (old.rig.vrm) old.rig.root.remove(old.rig.vrm.vrm.scene); disposeRig(old.rig); } }
+  if (CLASS_READY[classId]) return buildClassPlayer(CLASS_READY[classId], old);
   if (look && look.v === 2 && !SKIN_BODIES[look.char]) look = null; // heroine not loaded (yet): the mannequin
   const rig = USE_SKIN && look && look.v === 2 ? makeSkinRig(look.char, look) : USE_VRM && VRM_BODY ? makeVrmRig() : look ? makeHeroRig(look) : makeMannequinRig();
-  const w = addSpear(rig, matTip, matShaftP, CLS.weapon); w.hold.visible = !!look;
+  const w = addSpear(rig, matTip, matShaftP, 'spear'); w.hold.visible = !!look;
   const chest = new THREE.Object3D(); chest.position.set(0, 0.05, 0.25); rig.bones.spine_03.add(chest);
   const tipLight = new THREE.PointLight(0xff8040, 3, 6, 2); tipLight.position.z = w.tipZ - 0.15; w.spear.add(tipLight);
   scene.add(rig.root);
@@ -2772,6 +2819,8 @@ let PM = buildPlayer(null); // the saved heroine replaces this once her model ha
   }
   catch (err) { console.warn('heroine load failed', err); }
 }
+// the chosen class's own body replaces the stand-in as soon as it is ready (the start button waits for it)
+loadClassBody(classId).then(b => { if (b && classId === b.id && !PM.rig.cls) PM = buildPlayer(PM.look, PM); });
 // apply a look to the player, rebuilding only what changed: colours in place, hair swapped, body rebuilt
 function applyLook(look) {
   const prev = PM.look;
@@ -2872,7 +2921,7 @@ function canAct(a) {
   if ((a === 'ult' || a === 'full') && P.ultCd > 0) return false;
   if (P.state === 'idle') return true;
   if (charging()) return false;
-  const c = CANCEL[P.state]; return c !== undefined && P.t >= c;
+  const c = P.state === 'combo' ? PM.rig.cls?.c.moves[P.combo]?.cut?.[1] : CANCEL[P.state]; return c !== undefined && P.t >= c;
 }
 function act(a) {
   if (!running || paused) return;
@@ -2891,7 +2940,16 @@ function doAction(a) {
   if (charging()) stopCharge();
   if (keyAim()) targetYaw = autoYaw(a === 'throw' ? 14 : 9) ?? targetYaw; // keyboard: turn to the target as the attack starts
   P.facing = targetYaw; P.attackYaw = P.facing;
-  if (a === 'light') {
+  const NC = PM.rig.cls;
+  if (a === 'light' && NC) {
+    // a new class: her own combo; each blow lands in the middle of the clip's cutting window
+    const L = NC.c.combo, step = P.chainTimer > 0 ? P.chain % L.length : 0, n = L[step], M = NC.c.moves[n];
+    P.chain = step + 1; P.combo = n; P.lunge = NC.c.step[n] || 3;
+    setState('combo', M.len || 0.4); P.chainTimer = (M.len || 0.4) / CLS.spd + 0.45;
+    const last = step === L.length - 1;
+    Snd.servo(0, last ? 0.8 : 1.05, last ? 1.3 : 1); Snd.whoosh(0.04, 0.2, 450 + step * 40, last ? 3400 : 2900, last ? 0.34 : 0.27);
+    if (last) Snd.crackle(0.06, 0.15, 0.06);
+  } else if (a === 'light') {
     const step = P.chainTimer > 0 ? P.chain % 3 : 0;
     P.chain = step + 1;
     const s = ['sweep1', 'sweep2', 'sweep3'][step];
@@ -2910,7 +2968,7 @@ function doAction(a) {
     const mv = getMove();
     P.relDir.copy(mv.lengthSq() > 0.01 ? mv.normalize() : fwd(P.facing));
     P.facing = Math.atan2(P.relDir.x, P.relDir.z); // the roll is a forward roll: face where it goes
-    setState('dash', DUR.dash); P.inv = 0.34; P.dashCd = 0.5;
+    setState('dash', NC ? 0.3 : DUR.dash); P.inv = NC ? 0.22 : 0.34; P.dashCd = 0.5; // a new class dashes (1.6 m in 0.12 s) instead of rolling
     Snd.whoosh(0, 0.18, 1200, 400, 0.22); Snd.servo(0, 1.4, 0.6);
     smokeFX(P.pos.clone().setY(0.2), 3, 0.3, 0.9);
   } else if (a === 'straight') {
@@ -3088,8 +3146,7 @@ function throwWheel() {
   const root = new THREE.Group();
   const spin = new THREE.Group(); spin.position.y = 1.5; root.add(spin);
   // the class weapon flies as the wheel, spinning about its middle
-  const WK = makeWeapon(CLS.weapon, CLS.weapon === 'spear' ? 0.6 : 0); spin.add(WK.mesh);
-  if (CLS.weapon !== 'spear') WK.mesh.position.z = -WK.tipZ / 2;
+  const WK = makeWeapon('spear', 0.6); spin.add(WK.mesh);
   const arcs = [];
   for (let i = 0; i < 2; i++) {
     const m = arcMaterial(ORANGE, HOT, PINK); m.uniforms.uProg.value = 1;
@@ -3102,7 +3159,7 @@ function throwWheel() {
   root.position.copy(start); root.rotation.y = P.attackYaw; scene.add(root);
   const side = new V3(dir.z, 0, -dir.x);
   const lanes = [-0.13, 0.13].map(o => { const a = start.clone().addScaledVector(side, o); return { a, h: scorchFX(a, a.clone().addScaledVector(dir, 0.1), 0.2, 3.5, true), o }; });
-  wheel = { root, spin, arcs, light, pos: start.clone(), dir, side, phase: 'out', t: 0, ang: 0, tick: 0, lanes, snd: Snd.grind(), contact: 0, grindDur: 0.35, ten: classId === 'lancer', turn: 0 };
+  wheel = { root, spin, arcs, light, pos: start.clone(), dir, side, phase: 'out', t: 0, ang: 0, tick: 0, lanes, snd: Snd.grind(), contact: 0, grindDur: 0.35, ten: classId === 'spear', turn: 0 };
   P.spearOut = true; PM.spear.visible = false;
   Snd.whoosh(0, 0.25, 600, 2400, 0.3);
 }
@@ -3262,7 +3319,7 @@ let touchRun = false;
 const SPRINT_MUL = 1.6;
 // sprinting: Shift held (or the mobile 달리기 toggle) while moving and not attacking
 const sprinting = () => P.state === 'idle' && running && !hub && !ED.open && (keys.ShiftLeft || keys.ShiftRight || touchRun) && getMove().lengthSq() > 0.04;
-const SPEED_MUL = { getup: 0, nod: 0, idle: 1, charge: 0.32, sweep1: 0.3, sweep2: 0.3, sweep3: 0.15, pierce: 0, thrust: 0.2, throw: 0.3, ult: 0, dash: 0, dead: 0, straight: 0, full: 0, smash: 0 };
+const SPEED_MUL = { getup: 0, nod: 0, idle: 1, charge: 0.32, combo: 0.15, sweep1: 0.3, sweep2: 0.3, sweep3: 0.15, pierce: 0, thrust: 0.2, throw: 0.3, ult: 0, dash: 0, dead: 0, straight: 0, full: 0, smash: 0 };
 function nearestEnemy(maxD) {
   let best = null, bd = maxD;
   for (const e of enemies) { if (gone(e)) continue; const d = e.pos.distanceTo(P.pos); if (d < bd) { bd = d; best = e; } }
@@ -3328,6 +3385,19 @@ function updatePlayer(dt) {
   const f = fwd(P.attackYaw);
 
   switch (st) {
+    case 'combo': {
+      // a step forward that dies out, then the blow at the middle of the cut: a cone for swings, a line for stabs
+      P.vel.addScaledVector(f, P.lunge); P.lunge *= Math.exp(-12 * dt);
+      const NC = PM.rig.cls, M = NC && NC.c.moves[P.combo];
+      if (M && !P.hitDone && P.t >= (M.cut[0] + M.cut[1]) / 2) {
+        P.hitDone = true;
+        const L = NC.c.combo, last = P.combo === L[L.length - 1], dmg = last ? 20 : 11, pw = last ? 9 : 5;
+        if (M.stab) { const n = attackLine(P.pos, f, CLS.reach + 0.5, 0.55, dmg, pw); if (!n) streakFX(P.pos.clone().addScaledVector(f, 0.6).setY(1.1), f, CLS.reach - 0.4, 0.25, 0.18); }
+        else attackCone(CLS.reach, CLS.arc, dmg, pw);
+        if (last) { shake = Math.min(1.1, shake + 0.15); smokeFX(P.pos.clone().addScaledVector(f, 1.2).setY(0.2), 3, 0.4, 0.9); }
+      }
+      break;
+    }
     case 'sweep1': case 'sweep2': case 'sweep3': {
       const big = st === 'sweep3', hitAt = HIT_AT[st];
       if (P.t > hitAt - 0.05 && P.t < hitAt + 0.05) P.vel.addScaledVector(f, big ? 5 : 3.5);
@@ -3461,7 +3531,8 @@ function updatePlayer(dt) {
       break;
     }
     case 'dash': {
-      P.vel.copy(P.relDir).multiplyScalar(P.t < 0.32 ? 10 : 3);
+      if (PM.rig.cls) P.vel.copy(P.relDir).multiplyScalar(P.t < 0.12 ? 13 : P.t < 0.2 ? 2.5 : 0);
+      else P.vel.copy(P.relDir).multiplyScalar(P.t < 0.32 ? 10 : 3);
       if (P.slip) P.walkV.copy(P.relDir).multiplyScalar(6); // a roll on ice slides on
       if (Math.random() < 0.5) emitSpark(P.pos.x, 0.05, P.pos.z, rand(-1, 1), rand(1, 2), rand(-1, 1), 0.25, 0.5);
       break;
@@ -4220,7 +4291,7 @@ const REGIONS = {
     bg: 0x1a2436, haze: [0.05, 0.075, 0.13], grade: [0.95, 1, 1.07], hemi: [0x9fb4e0, 0x2c3850, 0.7], sun: [0xffdcc0, 1.25], rough: 0.95, metal: 0 },
   canyon: { name: '붉은 협곡', enter: '붉은 협곡', rule: '돌풍이 불면 바람 방향으로 밀려납니다',
     bg: 0x35190f, haze: [0.15, 0.065, 0.035], grade: [1.03, 0.99, 0.94], hemi: [0xc8bcc4, 0x50382c, 0.7], sun: [0xffdcb4, 1.45], rough: 1, metal: 0 },
-  coast: { name: '가라앉은 해안', enter: '가라앉은 해안', rule: '물속에서는 걸음이 느려집니다 · 구르기는 그대로',
+  coast: { name: '가라앉은 해안', enter: '가라앉은 해안', rule: '물속에서는 걸음이 느려집니다 · 돌진은 그대로',
     bg: 0x16303a, haze: [0.07, 0.13, 0.14], grade: [0.97, 1.02, 1], hemi: [0xa8ccd0, 0x2c4436, 0.7], sun: [0xfff0cc, 1.3], rough: 0.95, metal: 0 }
 };
 const REGION_IDS = Object.keys(REGIONS);
@@ -4817,7 +4888,7 @@ let moving = false;
 function goThrough(s) {
   if (moving) return; moving = true;
   $('fade').classList.add('on');
-  setTimeout(() => { enterRoom(RUN.room.doors[s], OPP[s]); $('fade').classList.remove('on'); moving = false; }, 200);
+  setTimeout(() => { if (RUN) enterRoom(RUN.room.doors[s], OPP[s]); /* quit to the title mid-fade: nowhere to go */ $('fade').classList.remove('on'); moving = false; }, 200);
 }
 function clearArena() {
   for (const e of enemies) disposeEnemy(e);
@@ -5144,7 +5215,7 @@ function updateWaves(dt) {
 /* ---------------- animation ---------------- */
 // each skill lights the spear in its own color and leaves a ribbon trail
 const SKILL_COL = {
-  sweep1: [3.0, 1.1, 0.3], sweep2: [3.0, 1.1, 0.3], sweep3: [3.4, 1.4, 0.45], thrust: [3.0, 1.2, 0.4],
+  combo: [3.0, 1.1, 0.3], sweep1: [3.0, 1.1, 0.3], sweep2: [3.0, 1.1, 0.3], sweep3: [3.4, 1.4, 0.45], thrust: [3.0, 1.2, 0.4],
   charge: [2.8, 1.2, 0.5], pierce: [2.4, 1.2, 3.4], throw: [3.2, 0.9, 1.7], straight: [3.0, 1.2, 0.4], full: [2.8, 1.2, 0.5], smash: [2.4, 1.2, 3.4], ult: [2.0, 0.8, 3.8]
 };
 const TRAIL_ON = s => s === 'sweep1' || s === 'sweep2' || s === 'sweep3' || s === 'thrust' || s === 'pierce' || s === 'straight' || s === 'smash' || (s === 'ult' && P.t > 0.4) || (s === 'throw' && P.t < 0.34);
@@ -5180,11 +5251,62 @@ function skinNative(r, fresh, hurtNew) {
   } else if (!want && K.mode) playNative(r, null, { fade: K.mode === 'roll' ? 0.1 : 0.22 });
   K.mode = want;
 }
+// a new class: game state → her clips (the knight's base clips fitted to her body + her own moves)
+function animateClass(dt, fresh, hurtNew) {
+  const g = PM, r = g.rig, D = r.D, c = r.cls.c, L = c.combo, st = P.state;
+  const once = (n, speed = 1, fade = 0.05) => r.play(n, { loop: false, speed, fade, restart: fresh });
+  switch (st) {
+    case 'idle': {
+      const v = (P.slip ? P.wantV : P.vel).length();
+      if (P.hurtT > 0) r.play('HitChest', { loop: false, fade: 0.05, restart: hurtNew });
+      else if (v > 0.8) r.play('Run2', { speed: P.sprint ? 1.7 : 1.3, fade: 0.15 });
+      else if (P.chainTimer > -1.2 && r.fought) r.play('Idle2', { fade: 0.18 });
+      else { r.fought = false; r.play('Stand', { fade: 0.3 }); }
+      break;
+    }
+    case 'getup': once('GetUp', 1.15, 0.02); break;
+    case 'nod': once('Nod', 1.1, 0.25); break;
+    case 'combo': once(P.combo); break;
+    case 'dash': once('Dash2', 1, 0.04); break;
+    case 'charge': case 'full': r.play('Charge', { fade: 0.12 }); break;
+    case 'pierce': case 'smash': once('Burst', 1, 0.03); break;
+    case 'thrust': once(L[0], 1.2); break;
+    case 'straight': once('Dash2', 0.9, 0.04); break;
+    case 'throw': once(L[0], 0.9); break;
+    case 'ult': if (P.t < 0.32) r.play('Charge', { fade: 0.08 }); else if (P.t < 0.62) r.play(L[L.length - 2], { loop: false, fade: 0.04 }); else r.play(L[L.length - 1], { loop: false, fade: 0.04 }); break;
+    case 'dead': r.play('Death', { loop: false, fade: 0.15 }); break;
+  }
+  if (st !== 'idle' && st !== 'dead') r.fought = true;
+  // charge glow on the weapon; the burst keeps the level it was let go at
+  r.power = charging() ? P.charge : P.relLevel || 0;
+  D.power?.(charging() ? 0.25 + 0.75 * P.charge : (st === 'pierce' || st === 'smash') && P.t < 0.25 ? P.relLevel || 0 : 0, dt);
+  // spear: held lower down the shaft only while standing; chain: the left hand lets go during the wide swings
+  r.grip += ((r.curName === 'Stand' ? 1 : 0) - r.grip) * Math.min(1, dt * 9); D.swords.forEach(w => w.slide?.(r.grip));
+  { const m = c.moves[r.curName], t = r.cur ? r.cur.time : 0; D.hold?.(m && m.free && t > m.free[0] && t < m.free[1] ? 0 : 1); }
+  r.update(dt * atkMul());
+  D.sway(dt, false, st === 'idle' ? Math.min(1, P.vel.length() / 3) : 1);
+  // tassels hang down
+  r.swayT += dt;
+  D.swords.forEach(w => w.sway?.forEach(([p, q], i) => { _ta.set(0, -1, 0).applyQuaternion(w.g.getWorldQuaternion(_cq).invert()); const a = Math.atan2(_ta.x, -_ta.y) * Math.min(1, Math.hypot(_ta.x, _ta.y) * 1.5); p.rotation.z += Math.atan2(Math.sin(a - p.rotation.z), Math.cos(a - p.rotation.z)) * Math.min(1, dt * 9); q.rotation.z = Math.sin(r.swayT * 2.3 + i) * 0.1; }));
+  const show = g.armed && !ED.open && !P.spearOut; D.swords.forEach(w => { w.g.visible = show; });
+  // the trail runs along the blade while it cuts
+  const M = c.moves[r.curName], t = r.cur ? r.cur.time : 0, cutting = M && M.cut && t > M.cut[0] && t < M.cut[1] && st !== 'idle' && st !== 'charge' && st !== 'full';
+  const col = SKILL_COL[st];
+  if (col) { glow = Math.min(1, glow + dt * 12); _gc.setRGB(col[0], col[1], col[2]); g.trail.col.set(col[0], col[1], col[2]); } else glow = Math.max(0, glow - dt * 3);
+  g.root.updateMatrixWorld(true);
+  g.trail.update(g.tipAnchor.getWorldPosition(_ta), g.midAnchor.getWorldPosition(_tb), show && !!cutting);
+  const ch = charging() ? P.charge : 0;
+  // the weapon sits close to the body (unlike the old 2.5 m spear), so its light only shows while charging, faintly
+  g.tipLight.intensity = show ? ch * 1.2 + Math.random() * ch * 0.4 : 0;
+  g.tipLight.color.set(0xff8040).lerp(_gn.copy(_gc).multiplyScalar(1 / Math.max(0.001, _gc.r, _gc.g, _gc.b)), glow);
+}
+const _cq = new THREE.Quaternion();
 function animatePlayer(dt) {
   const g = PM, r = g.rig; g.root.position.copy(P.pos); g.root.rotation.y = P.facing;
   P.sink = lerp(P.sink || 0, P.wade ? 0.16 : 0, 0.2); g.root.position.y -= P.sink; // feet under the water
   const fresh = r.sid !== P.sid; r.sid = P.sid;
   const hurtNew = r.hurtSeen !== P.hurtId; r.hurtSeen = P.hurtId;
+  if (r.cls) { animateClass(dt, fresh, hurtNew); return; }
   const once = (name, speed, from = 0, fade = 0.06) => r.play(name, { loop: false, speed, from, fade, restart: fresh });
   switch (P.state) {
     case 'idle':
@@ -5731,7 +5853,8 @@ function renderClassPick() {
 // title screen: one button per loaded heroine; picking one swaps the figure in the background
 function renderHeroPick() {
   const box = $('heroPick'), list = HEROINES.filter(h => SKIN_BODIES[h.id]);
-  box.hidden = list.length < 2; box.replaceChildren();
+  box.hidden = true; box.replaceChildren(); // each new class is her own heroine: the class picker chooses the body
+  if (box.hidden) return;
   for (const h of list) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = h.name;
     b.setAttribute('aria-pressed', String(h.id === heroPick));
@@ -5749,8 +5872,14 @@ refreshTitle();
 
 // drop every live effect (incl. a pending boss drop) so a restart or quit starts clean
 function clearFX() { for (const f of FX) f.dispose && f.dispose(); FX.length = 0; slowmo = 0; letterbox = 0; hitstop = 0; }
-$('startBtn').addEventListener('click', () => {
+$('startBtn').addEventListener('click', async () => {
   Snd.init();
+  // the class body may still be loading: wait for it so the run starts with the right heroine
+  if (!PM.rig.cls) {
+    const b = $('startBtn'), txt = b.textContent; b.disabled = true; b.textContent = '불러오는 중';
+    const body = await loadClassBody(classId); b.disabled = false; b.textContent = txt;
+    if (body && !PM.rig.cls) PM = buildPlayer(PM.look, PM);
+  }
   $('overlay').hidden = true;
   startRun();
 });
@@ -5855,7 +5984,7 @@ function showGameOver() {
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   $('ovEyebrow').textContent = '쓰러짐 · 전투 기록';
   $('ovTitle').innerHTML = 'SYSTEM<br><em>DOWN</em>';
-  $('ovText').textContent = '원정이 끝났습니다. 다음 원정은 새로 만들어진 던전의 입구부터 시작합니다. 붉은 원은 회피(구르기)로 피하세요.';
+  $('ovText').textContent = '원정이 끝났습니다. 다음 원정은 새로 만들어진 던전의 입구부터 시작합니다. 붉은 원은 돌진(Space)으로 피하세요.';
   $('ovCtl').hidden = true; $('ovResult').hidden = false;
   $('rWave').textContent = wave; $('rScore').textContent = score.toLocaleString('ko-KR'); $('rBest').textContent = best.toLocaleString('ko-KR');
   $('startBtn').textContent = '새 원정';
@@ -5900,7 +6029,7 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);
     r.play('Idle', { from: 0.4 }); r.update(0.016); return x0 + i * gap;
-  }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterRoom, roomCleared, confine, rollTier, CARD_POOL, revealCard, pickClass, get CLS() { return CLS; }, get CARDS() { return CARDS; }, get cardOpen() { return cardOpen; },
+  }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterRoom, roomCleared, confine, rollTier, CARD_POOL, revealCard, pickClass, loadClassBody, skillDown, skillUp, get CLS() { return CLS; }, get CARDS() { return CARDS; }, get cardOpen() { return cardOpen; },
   // headless runs get no animation frames: advance the game by n fixed 60 fps steps
   tick: n => { const was = noRender; noRender = true; for (let i = 0; i < n; i++) frame(last + 1000 / 60); noRender = was; },
   setRender: on => { noRender = !on; },

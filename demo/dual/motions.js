@@ -83,7 +83,12 @@ export function bakeMotions(D, C, MV = MOVES) {
     ['spine_01', 'spine_02', 'spine_03'].forEach((n, i) => setW(B[n], S.clone().multiply(lean(p.lean * (.55 + i * .22))).multiply(rot(Y, p.yaw + p.twist * (i + 1) / 3)).multiply(W[n].q)));
     const hy = (p.yaw + p.twist) * .35; setW(B.neck_01, S.clone().multiply(rot(Y, hy)).multiply(lean(p.lean * .3)).multiply(W.neck_01.q)); setW(B.Head, S.clone().multiply(rot(Y, hy * .7)).multiply(lean(-.28)).multiply(W.Head.q));
     arms(p, S);
-    for (const [s, f, sg] of [['l', p.FL, 1], ['r', p.FR, -1]]) { const fw = V(Math.sin(f[2]) + sg * .12, .05, Math.cos(f[2])).applyQuaternion(S); limb('thigh_' + s, 'calf_' + s, 'foot_' + s, V(f[0], W.foot_l.p.y + f[3], f[1]).applyQuaternion(S), fw, V(0, 0, 1)); setW(B['foot_' + s], S.clone().multiply(rot(Y, f[2])).multiply(rot(X, f[3] * 4)).multiply(W['foot_' + s].q)) }
+    // 다리: 발이 몸 뒤로 멀리 가면(런지 뒷발) 발볼을 바닥에 둔 채 뒤꿈치를 들어 올림 (평평하게 두면 정강이가 발등 쪽으로 너무 숙어 발목이 뭉개지고, 다리가 모자라서)
+    for (const [s, f, sg] of [['l', p.FL, 1], ['r', p.FR, -1]]) { const fw = V(Math.sin(f[2]) + sg * .12, .05, Math.cos(f[2])).applyQuaternion(S), Fq = S.clone().multiply(rot(Y, f[2])).multiply(rot(X, f[3] * 4)), T0 = V(f[0], W.foot_l.p.y + f[3], f[1]).applyQuaternion(S);
+      const bb = B['ball_' + s], toe = bb && W['ball_' + s].p.clone().sub(W['foot_' + s].p), ball = toe && T0.clone().add(toe.clone().applyQuaternion(Fq)), fwd = a => V(0, 0, 1).applyQuaternion(Fq.clone().multiply(rot(X, a))); let a = 0;
+      for (; ; a += .08) { const T = toe && a ? ball.clone().sub(toe.clone().applyQuaternion(Fq.clone().multiply(rot(X, a)))) : T0; limb('thigh_' + s, 'calf_' + s, 'foot_' + s, T, fw, V(0, 0, 1));
+        const ft = wp(B['foot_' + s]), shin = wp(B['calf_' + s]).sub(ft).normalize(); if (!toe || f[3] > .03 || a >= 1.1 || (ft.distanceTo(T) < .01 && shin.dot(fwd(a)) < .5)) break }
+      setW(B['foot_' + s], Fq.clone().multiply(rot(X, a)).multiply(W['foot_' + s].q)); if (a && bb) setW(bb, Fq.clone().multiply(W['ball_' + s].q)) }
     hold() }
   const mixv = (a, b, t) => typeof a === 'number' ? a + (b - a) * t : a.map((v, i) => v + (b[i] - v) * t), F = ['hip', 'yaw', 'lean', 'twist', 'spin', 'R', 'L', 'FL', 'FR'];
   const out = {};

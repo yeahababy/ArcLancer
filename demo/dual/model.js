@@ -58,15 +58,32 @@ export async function buildBody(gltf, data, cfg) {
     for (let i = 0; i < n; i++) { const w = fn(V(P.getX(i), P.getY(i), P.getZ(i)), i).filter(q => q[1] > 1e-4).sort((a, b) => b[1] - a[1]).slice(0, 4), t = w.reduce((a, q) => a + q[1], 0); w.forEach(([b, q], k) => { si[i * 4 + k] = ID[b]; sw[i * 4 + k] = q / t }) }
     geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); return [si, sw] };
   const [si, sw] = skinAttr(g, weight);
-  // tear = 높이(m): 그 아래에서 팔에 붙은 점과 몸에 붙은 점을 잇는 삼각형을 지움 (소매 끝이 코트에 붙어 만들어진 모델은 팔을 들면 그 다리가 길게 늘어나서)
-  if (cfg.tear) { const isArm = i => { let s = 0; for (let k = 0; k < 4; k++) if (/arm|hand|index|middle|ring|pinky|thumb/.test(bones[si[i * 4 + k]].name)) s += sw[i * 4 + k]; return s > .5 }, A = g.index.array, keep = [];
-    for (let i = 0; i < A.length; i += 3) { const a = A[i], b = A[i + 1], c = A[i + 2], ar = isArm(a); if ((ar !== isArm(b) || ar !== isArm(c)) && Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) < cfg.tear) continue; keep.push(a, b, c) } g.setIndex(keep) }
+  // patch = { near(p), stain(rgb) }: 손이 코트에 닿은 채 만들어진 모델은 그 자리에 장갑색이 칠해져 있어서, 손이 떠나면 얼룩이 드러남
+  // → near 안의 몸 삼각형 중 얼룩색 점이 하나라도 있으면, 그 자리 텍스처를 주변 옷 색(near 안의 얼룩 아닌 점들의 평균)으로 칠함
+  //   near 안 삼각형은 외곽선도 뺌 (손이 붙어 있던 자리라 메시에 틈이 많아 검은 외곽선 껍질이 금처럼 비쳐서)
+  const noInk = new Set();
+  if (cfg.patch) { const P = V(0, 0, 0), arm = i => { for (let k = 0; k < 4; k++) if (/arm|hand|index|middle|ring|pinky|thumb/.test(bones[si[i * 4 + k]].name) && sw[i * 4 + k] > .5) return true; return false };
+    const near = new Uint8Array(n), bad = new Uint8Array(n), sum = [0, 0, 0]; let cnt = 0;
+    for (let i = 0; i < n; i++) { P.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); if (!cfg.patch.near(P) || arm(i)) continue; near[i] = 1; const c = color(i); if (cfg.patch.stain(c)) bad[i] = 1; else { sum[0] += c[0]; sum[1] += c[1]; sum[2] += c[2]; cnt++ } }
+    const W = tex.image.width, Hh = tex.image.height, c2 = document.createElement('canvas'); c2.width = W; c2.height = Hh; const x2 = c2.getContext('2d'); x2.drawImage(tex.image, 0, 0);
+    const fill = cfg.patch.fill || `rgb(${sum.map(v => v / Math.max(1, cnt) | 0)})`; x2.fillStyle = x2.strokeStyle = fill; x2.lineWidth = 2; x2.lineJoin = 'round';
+    const A = g.index.array, tx = i => { const u = ((uv[i * 2] % 1) + 1) % 1, v = ((uv[i * 2 + 1] % 1) + 1) % 1; return [u * W, (data.flipY ? 1 - v : v) * Hh] };
+    for (let i = 0; i < A.length; i += 3) { const t = [A[i], A[i + 1], A[i + 2]]; if (!t.every(v => near[v])) continue; noInk.add(i); if (!t.some(v => bad[v])) continue; x2.beginPath(); t.map(tx).forEach(([a, b], k) => k ? x2.lineTo(a, b) : x2.moveTo(a, b)); x2.closePath(); x2.fill(); x2.stroke() }
+    tex.image = c2; tex.needsUpdate = true }
+  // tear = 높이(m): 그 아래에서 팔에 붙은 점과 몸에 붙은 점이 섞인 삼각형을 떼어 냄 (소매 끝이 코트에 붙어 만들어진 모델은 팔을 들면 그 다리가 길게 늘어나서)
+  // 지우면 구멍이 나므로, 소수 쪽 꼭짓점을 복제해 다수 쪽 점의 무게를 줌 → 코트 삼각형은 코트에, 소매 삼각형은 팔에 그대로 붙어 감
+  if (cfg.tear) { const isArm = i => { let s = 0; for (let k = 0; k < 4; k++) if (/arm|hand|index|middle|ring|pinky|thumb/.test(bones[si[i * 4 + k]].name)) s += sw[i * 4 + k]; return s > .5 }, A = g.index.array, at = g.attributes, n0 = at.position.count, add = [], dup = new Map(), out = new Uint32Array(A);
+    for (let i = 0; i < A.length; i += 3) { const t = [A[i], A[i + 1], A[i + 2]], f = t.map(isArm); if ((f[0] === f[1] && f[1] === f[2]) || Math.max(...t.map(v => pos[v * 3 + 1])) >= cfg.tear) continue;
+      const maj = f.filter(Boolean).length >= 2, donor = t[f.indexOf(maj)];
+      for (let k = 0; k < 3; k++) if (f[k] !== maj) { const key = t[k] + '_' + donor; let nv = dup.get(key); if (nv === undefined) { nv = n0 + add.length; add.push([t[k], donor]); dup.set(key, nv) } out[i + k] = nv } }
+    for (const [name, a] of Object.entries(at)) { const z = a.itemSize, arr = new a.array.constructor((n0 + add.length) * z); arr.set(a.array); add.forEach(([v, dn], j) => { const src = /^skin/.test(name) ? dn : v; for (let c = 0; c < z; c++) arr[(n0 + j) * z + c] = a.array[src * z + c] }); g.setAttribute(name, new THREE.BufferAttribute(arr, z, a.normalized)) }
+    g.setIndex(new THREE.BufferAttribute(out, 1)) }
   const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: rampTex([185, 225, 255]), side: THREE.DoubleSide }), ink = new THREE.MeshBasicMaterial({ color: 0x14162a, side: THREE.BackSide }), line = { value: .0032 }, gain = { value: 1.35 };
   // 뽑힌 색이 어두워서 게임 조명에 맞게 밝기만 올림
   mat.onBeforeCompile = s => { s.uniforms.gain = gain; s.fragmentShader = 'uniform float gain;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = 1. - pow(1. - min(diffuseColor.rgb, 1.), vec3(gain));') };
   ink.onBeforeCompile = s => { s.uniforms.line = line; s.vertexShader = 'uniform float line;\n' + s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position + normal * line;') };
   // 외곽선은 얇은 스카프 꼬리를 빼고 그림 (접히면 검은 면이 비쳐서)
-  const g2 = g.clone(), tail = i => { for (let k = 0; k < 4; k++) if (sw[i * 4 + k] > .3 && bones[si[i * 4 + k]].name.startsWith('scarf')) return true; return false }, A = g.index.array, keep = []; for (let i = 0; i < A.length; i += 3) if (!tail(A[i]) && !tail(A[i + 1]) && !tail(A[i + 2])) keep.push(A[i], A[i + 1], A[i + 2]); g2.setIndex(keep);
+  const g2 = g.clone(), tail = i => { for (let k = 0; k < 4; k++) if (sw[i * 4 + k] > .3 && bones[si[i * 4 + k]].name.startsWith('scarf')) return true; return false }, A = g.index.array, keep = []; for (let i = 0; i < A.length; i += 3) if (!noInk.has(i) && !tail(A[i]) && !tail(A[i + 1]) && !tail(A[i + 2])) keep.push(A[i], A[i + 1], A[i + 2]); g2.setIndex(keep);
   for (const m of [mat, ink]) { const q = new THREE.SkinnedMesh(m === ink ? g2 : g, m); q.frustumCulled = false; q.castShadow = m === mat; root.add(q); q.updateMatrixWorld(true); q.bind(skel, new THREE.Matrix4()) }
   // 몸 위에 덧입히는 부분 (코트·갑옷)
   const wear = (geo, m, fn, outline = true) => { skinAttr(geo, fn); for (const q of outline ? [m, ink] : [m]) { const k = new THREE.SkinnedMesh(geo, q); k.frustumCulled = false; k.castShadow = q === m; root.add(k); k.updateMatrixWorld(true); k.bind(skel, new THREE.Matrix4()) } };

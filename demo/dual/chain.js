@@ -53,12 +53,19 @@ export const buildChain = async (gltf, data) => { const D = await buildBody(gltf
   const palm = () => B.hand_l.localToWorld(V(0, 0, 0)).lerp(B.middle_01_l.localToWorld(V(0, 0, 0)), .55);
   let hold = 1, want = 1, hi = NP - 1 - TAIL; D.hold = k => want = k; // 1 = 왼손이 사슬을 쥠, 0 = 놓음(크게 휘두를 때). 다시 쥘 때는 천천히
   const ends = () => { sickle.tail.getWorldPosition(a); b.copy(palm()) };
+  // 몸 막이: 사슬과 추가 몸·머리를 뚫지 않도록 뼈 사이에 둥근 기둥을 세우고 밖으로 밀어냄 [뼈, 뼈(또는 위로 띄울 높이), 반지름]
+  const CAP = [['pelvis', 'spine_01', .15], ['spine_01', 'spine_03', .135], ['spine_03', 'neck_01', .12], ['neck_01', 'Head', .065], ['Head', .2, .115], ['thigh_l', 'calf_l', .085], ['thigh_r', 'calf_r', .085]];
+  const caps = CAP.map(() => [V(0, 0, 0), V(0, 0, 0), 0]), ws = V(1, 1, 1), e = V(0, 0, 0);
+  const body = () => { root.getWorldScale(ws); CAP.forEach(([p, q, r], i) => { const c = caps[i]; B[p].getWorldPosition(c[0]); if (typeof q === 'number') c[1].copy(c[0]).y += q * ws.y, c[0].y += .06 * ws.y; else B[q].getWorldPosition(c[1]); c[2] = r * ws.y }) };
+  const push = (p, r) => { for (const [s, t, cr] of caps) { d.copy(t).sub(s); const k = THREE.MathUtils.clamp(e.copy(p).sub(s).dot(d) / (d.lengthSq() || 1), 0, 1); e.copy(s).addScaledVector(d, k); d.copy(p).sub(e); const l = d.length(), m = cr + r; if (l < m) { if (l < 1e-5) d.set(0, 0, 1); else d.multiplyScalar(1 / l); p.copy(e).addScaledVector(d, m) } } };
   function step(h) {
-    ends(); P[0].copy(a); O[0].copy(a);
+    ends(); body(); P[0].copy(a); O[0].copy(a);
     for (let i = 1; i < NP; i++) { const p = P[i], o = O[i]; d.copy(p).sub(o).multiplyScalar(.985); o.copy(p); p.add(d); p.y -= 9.8 * h * h }
     for (let it = 0; it < 12; it++) {
       for (let i = 0; i < NP - 1; i++) { const p = P[i], q = P[i + 1], wa = i === 0 ? 0 : inv[i], wb = inv[i + 1], l = p.distanceTo(q); if (l < 1e-6 || wa + wb === 0) continue; d.copy(q).sub(p).multiplyScalar((l - SEG) / l / (wa + wb)); p.addScaledVector(d, wa); q.addScaledVector(d, -wb) }
       if (hold > 0) P[hi].lerp(b, hold); P[0].copy(a);
+      // 손에 쥔 자리 바로 옆은 손이 몸에 붙어도 따라가도록 막이에서 뺌
+      for (let i = 1; i < NP; i++) if (hold < .5 || Math.abs(i - hi) > 1) push(P[i], i === NP - 1 ? .045 : .012);
       for (const p of P) if (p.y < .03) p.y = .03 }
   }
   function draw() {

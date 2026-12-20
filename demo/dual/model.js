@@ -1,42 +1,30 @@
-// 듀얼블레이드 3D 모델: 그림에서 뽑은 몸(body.js)을 게임 뼈대(hero_f)에 맞춰 붙임
+// 새 직업 3D 모델: 그림에서 뽑은 몸을 게임 뼈대(hero_f)에 맞춰 붙이는 공용 틀 + 듀얼블레이드 설정 (창술사는 spear.js)
 // 좌표는 미터 단위 (+z 앞, +x 캐릭터의 왼쪽), 몸은 팔을 내린 A자 자세
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z), ss = THREE.MathUtils.smoothstep;
+export const V = (x, y, z) => new THREE.Vector3(x, y, z), ss = THREE.MathUtils.smoothstep;
 
 export async function loadB64(mod) {
   const { default: b64 } = await import(mod);
   return new GLTFLoader().parseAsync(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer, '');
 }
-const rampTex = a => { const t = new THREE.DataTexture(new Uint8Array(a), a.length, 1, THREE.RedFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t };
+export const rampTex = a => { const t = new THREE.DataTexture(new Uint8Array(a), a.length, 1, THREE.RedFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t };
 
 
 const raw = (s, T) => new T(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer);
 
-// 몸에서 잰 관절 위치 (왼쪽 기준, 오른쪽은 좌우 대칭)
-const J = { pelvis: [0, .865, .02], spine_01: [0, .97, .03], spine_02: [0, 1.07, .03], spine_03: [0, 1.18, .02], neck_01: [0, 1.365, -.01], Head: [0, 1.43, 0] };
-const JL = { clavicle: [.03, 1.33, .01], upperarm: [.145, 1.32, -.01], lowerarm: [.215, 1.1, -.012], hand: [.277, .93, .003], thigh: [.1, .87, .025], calf: [.125, .5, .02], foot: [.18, .12, -.015], ball: [.188, .03, .1], ball_leaf: [.19, .03, .17] };
-for (const n in JL) for (const s of [1, -1]) J[n + (s > 0 ? '_l' : '_r')] = [JL[n][0] * s, JL[n][1], JL[n][2]];
 const AIM = { upperarm: 'lowerarm', lowerarm: 'hand', thigh: 'calf', calf: 'foot' };
 
-export async function buildDual(gltf, data) {
+export async function buildBody(gltf, data, cfg) {
+  const J = { ...cfg.J }; for (const n in cfg.JL) for (const s of [1, -1]) J[n + (s > 0 ? '_l' : '_r')] = [cfg.JL[n][0] * s, cfg.JL[n][1], cfg.JL[n][2]];
   const root = gltf.scene; root.updateMatrixWorld(true);
   let body; const B = {};
   root.traverse(o => { if (o.isBone) B[o.name] = o; if (o.isSkinnedMesh && o.name.startsWith('Superhero')) body = o });
   const bones = [...body.skeleton.bones]; root.traverse(o => { if (o.isMesh) o.visible = false });
   const ramp = rampTex([150, 205, 255]);
-  // ---------- 쌍검: 오른손은 바로, 왼손은 거꾸로 쥠 ----------
-  const C = { black: 0x25252e, white: 0xf4f4fa, steel: 0xc3c6d2, maroon: 0xa22f45 };
-  const swords = ['r', 'l'].map(sd => {
-    const s = sd === 'l' ? 1 : -1, g = new THREE.Group(), toon = (col, e) => new THREE.MeshToonMaterial({ color: col, gradientMap: ramp, side: THREE.DoubleSide, emissive: e || 0 });
-    const plate = (pts, d, m) => { const G = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), { depth: d, bevelEnabled: false }); G.translate(0, 0, -d / 2); const M = new THREE.Mesh(G, m); g.add(M); return M };
-    plate([[-.035, .1], [.04, .1], [.05, .62], [-.02, .86], [-.04, .6]], .024, toon(C.black)); plate([[.02, .1], [.058, .12], [.068, .62], [-.02, .9], [.03, .6]], .014, toon(C.white, 0x555560));
-    plate([[-.016, .13], [.004, .13], [.008, .56], [-.012, .64]], .034, new THREE.MeshBasicMaterial({ color: 0xff4038 }));
-    plate([[-.07, .07], [.08, .07], [.06, .11], [-.05, .11]], .05, toon(C.steel)); const h = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, .2, 7), toon(C.maroon)); h.position.y = -.02; g.add(h);
-    const m = new THREE.Matrix4().makeRotationX(Math.PI / 2 * (sd === 'l' ? -1 : 1)).setPosition(s * .725, 1.385, -.035), hb = B['hand_' + sd]; hb.updateWorldMatrix(true, false);
-    m.premultiply(hb.matrixWorld.clone().invert()); m.decompose(g.position, g.quaternion, g.scale); hb.add(g);
-    const tip = new THREE.Object3D(); tip.position.set(0, .88, 0); const base = new THREE.Object3D(); base.position.set(0, .25, 0); g.add(tip, base); return { g, tip, base } });
+  // 무기는 뼈대를 돌리기 전 T자 자세의 손 좌표로 붙임
+  const swords = cfg.weapons(B, ramp);
 
   // ---------- 뼈대를 몸에 맞춤: 길이는 몸대로, 방향은 A자 자세로 돌려 붙임 ----------
   const W = {}; root.traverse(o => { if (o.isBone) W[o.name] = { p: o.getWorldPosition(V(0, 0, 0)), q: o.getWorldQuaternion(new THREE.Quaternion()), lq: o.quaternion.clone(), lp: o.position.clone() } });
@@ -48,9 +36,9 @@ export async function buildDual(gltf, data) {
       T[n] = { p, d }; const q = d.clone().multiply(W[n].q); b.updateWorldMatrix(true, false); const pm = b.parent.matrixWorld; b.position.copy(p).applyMatrix4(pm.clone().invert()); b.quaternion.copy(b.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q)); b.updateMatrixWorld(true) }
     b.children.slice().forEach(walk) })(root);
 
-  // 스카프 두 갈래에 뼈를 이어 붙임 (흔들림용)
-  const CH = [-1, 1].map(s => new THREE.CatmullRomCurve3([V(s * .07, 1.37, -.075), V(s * .15, 1.3, -.11), V(s * .23, 1.24, -.16), V(s * .32, 1.2, -.21), V(s * .37, 1.12, -.26)]));
-  const chains = CH.map((c, k) => { const L = []; let par = B.spine_03; for (let i = 0; i < 6; i++) { const b = new THREE.Bone(); b.name = 'scarf' + k + i; par.add(b); b.position.copy(par.worldToLocal(c.getPoint(i / 5))); if (!i) b.quaternion.copy(par.getWorldQuaternion(new THREE.Quaternion()).invert()); b.updateMatrixWorld(true); B[b.name] = b; L.push(b); if (i < 5) bones.push(b); par = b } return L });
+  // 흔들리는 부분(스카프·머리·코트 자락)에 뼈를 이어 붙임. 이름은 모두 scarf+번호
+  const CH = cfg.chains.map(c => new THREE.CatmullRomCurve3(c.pts.map(p => V(...p))));
+  const chains = CH.map((c, k) => { const L = []; let par = B[cfg.chains[k].parent]; for (let i = 0; i < 6; i++) { const b = new THREE.Bone(); b.name = 'scarf' + k + i; par.add(b); b.position.copy(par.worldToLocal(c.getPoint(i / 5))); if (!i) b.quaternion.copy(par.getWorldQuaternion(new THREE.Quaternion()).invert()); b.updateMatrixWorld(true); B[b.name] = b; L.push(b); if (i < 5) bones.push(b); par = b } return L });
   const skel = new THREE.Skeleton(bones), ID = {}; bones.forEach((b, i) => ID[b.name] = i);
 
   // ---------- 몸 ----------
@@ -58,24 +46,17 @@ export async function buildDual(gltf, data) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(raw(data.nrm, Float32Array), 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(raw(data.idx, Uint32Array), 1));
   const tex = await new THREE.TextureLoader().loadAsync(data.tex); tex.flipY = data.flipY; tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
   const cv = document.createElement('canvas'), S = cv.width = cv.height = 1024, cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(tex.image, 0, 0, S, S); const px = cx.getImageData(0, 0, S, S).data;
-  const red = i => { const u = ((uv[i * 2] % 1) + 1) % 1, v = ((uv[i * 2 + 1] % 1) + 1) % 1, o = (Math.min(S - 1, (data.flipY ? 1 - v : v) * S | 0) * S + Math.min(S - 1, u * S | 0)) * 4; return px[o] > 70 && px[o] > px[o + 1] * 2.2 };
-  // 몸통과 팔을 가르는 경계 (높이별 x)
-  const EDGE = [[1.3, .135], [1.08, .145], [1, .19], [.92, .222], [.8, .24], [.7, .25]], edge = y => { if (y >= 1.3) return .135; for (let i = 0; i < 5; i++) if (y >= EDGE[i + 1][0]) { const [a, b] = [EDGE[i], EDGE[i + 1]], t = (a[0] - y) / (a[0] - b[0]); return a[1] + (b[1] - a[1]) * t } return 9 };
+  const color = i => { const u = ((uv[i * 2] % 1) + 1) % 1, v = ((uv[i * 2 + 1] % 1) + 1) % 1, o = (Math.min(S - 1, (data.flipY ? 1 - v : v) * S | 0) * S + Math.min(S - 1, u * S | 0)) * 4; return [px[o], px[o + 1], px[o + 2]] };
   const along = (p, a, b) => { const d = V(...J[b]).sub(V(...J[a])), l = d.length(); return p.clone().sub(V(...J[a])).dot(d) / l };
-  const spineW = y => { const k = [['pelvis', .92], ['spine_01', 1.02], ['spine_02', 1.13], ['spine_03', 1.24]]; for (let i = 0; i < 3; i++) if (y < k[i + 1][1]) { const t = ss(y, k[i][1], k[i + 1][1]); return [[k[i][0], 1 - t], [k[i + 1][0], t]] } return [['spine_03', 1]] };
   // 손가락 마디: 손등을 지나면 가운뎃손가락 뼈를 따라 접힘
   const fing = (p, s) => { const o = T['hand' + s].p, k1 = T['middle_01' + s].p, d = k1.clone().sub(o), l = d.length(), u = p.clone().sub(o).dot(d) / l, l2 = T['middle_02' + s].p.distanceTo(o), a = ss(u, l - .012, l + .012), b = ss(u, l2 - .01, l2 + .012); return [['hand' + s, 1 - a], ['middle_01' + s, a * (1 - b)], ['middle_02' + s, a * b]] };
-  const weight = (p, i) => {
-    const x = Math.abs(p.x), y = p.y, s = p.x > 0 ? '_l' : '_r';
-    if (y > 1.05 && y < 1.4 && (p.z < -.095 || x > .285 || (p.z < -.065 && red(i)))) { const c = p.x < 0 ? 0 : 1; let bt = 0, bd = 9; for (let k = 0; k <= 40; k++) { const d = CH[c].getPoint(k / 40).distanceTo(p); if (d < bd) { bd = d; bt = k / 40 } } const f = Math.min(3.999, Math.max(0, bt * 5 - .5)), j = f | 0, w = [['scarf' + c + j, f - j < 0 ? 1 : 1 - f + j], ['scarf' + c + (j + 1), f - j]], r = ss(bt, 0, .12); return [['spine_03', 1 - r], ...w.map(([b, q]) => [b, q * r])] }
-    if (y > 1.385 && x < .2) { const h = ss(y, 1.4, 1.445), m = 1 - h; return [['Head', h], ['neck_01', m * .5], ['spine_03', m * .5]] }
-    if (y > 1.2 ? x > .09 : x > edge(y)) { const a = y > 1.2 ? ss(x, .095, .175) : 1, e = ss(along(p, 'upperarm' + s, 'lowerarm' + s), .19, .27), h = ss(along(p, 'lowerarm' + s, 'hand' + s), .155, .2); return [['spine_03', (1 - a) * .6], ['clavicle' + s, (1 - a) * .4], ['upperarm' + s, a * (1 - e)], ['lowerarm' + s, a * e * (1 - h)], ...fing(p, s).map(([b, q]) => [b, q * a * e * h])] }
-    if (y > .97) return spineW(y);
-    if (y > .795) { const t = (1 - ss(y, .8, .97)) * .8, l = ss(p.x, -.08, .08); return [['pelvis', 1 - t], ['thigh_l', t * l], ['thigh_r', t * (1 - l)]] }
-    const k = 1 - ss(y, .44, .57), f = 1 - ss(y, .1, .18), b = ss(p.z, .06, .11) * f, h = ss(y, .7, .795) * .15; return [['pelvis', h], ['thigh' + s, (1 - h) * (1 - k)], ['calf' + s, k * (1 - f)], ['foot' + s, f * (1 - b)], ['ball' + s, b]] };
-  const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) { const w = weight(V(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), i).filter(q => q[1] > 1e-4).sort((a, b) => b[1] - a[1]).slice(0, 4), t = w.reduce((a, q) => a + q[1], 0); w.forEach(([b, q], k) => { si[i * 4 + k] = ID[b]; sw[i * 4 + k] = q / t }) }
-  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  // 흔들리는 뼈 k번에 붙이는 비율 (r = 시작 부분 섞임)
+  const chainW = (p, k, root) => { let bt = 0, bd = 9; for (let i = 0; i <= 40; i++) { const d = CH[k].getPoint(i / 40).distanceTo(p); if (d < bd) { bd = d; bt = i / 40 } } const f = Math.min(3.999, Math.max(0, bt * 5 - .5)), j = f | 0, r = ss(bt, 0, .12); return [[root, 1 - r], ['scarf' + k + j, (1 - f + j) * r], ['scarf' + k + (j + 1), (f - j) * r]] };
+  const weight = cfg.weight({ along, fing, chainW, color });
+  const skinAttr = (geo, fn) => { const P = geo.attributes.position, n = P.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { const w = fn(V(P.getX(i), P.getY(i), P.getZ(i)), i).filter(q => q[1] > 1e-4).sort((a, b) => b[1] - a[1]).slice(0, 4), t = w.reduce((a, q) => a + q[1], 0); w.forEach(([b, q], k) => { si[i * 4 + k] = ID[b]; sw[i * 4 + k] = q / t }) }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); return [si, sw] };
+  const [si, sw] = skinAttr(g, weight);
   const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: rampTex([185, 225, 255]), side: THREE.DoubleSide }), ink = new THREE.MeshBasicMaterial({ color: 0x14162a, side: THREE.BackSide }), line = { value: .0032 }, gain = { value: 1.35 };
   // 뽑힌 색이 어두워서 게임 조명에 맞게 밝기만 올림
   mat.onBeforeCompile = s => { s.uniforms.gain = gain; s.fragmentShader = 'uniform float gain;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = 1. - pow(1. - min(diffuseColor.rgb, 1.), vec3(gain));') };
@@ -83,6 +64,9 @@ export async function buildDual(gltf, data) {
   // 외곽선은 얇은 스카프 꼬리를 빼고 그림 (접히면 검은 면이 비쳐서)
   const g2 = g.clone(), tail = i => { for (let k = 0; k < 4; k++) if (sw[i * 4 + k] > .3 && bones[si[i * 4 + k]].name.startsWith('scarf')) return true; return false }, A = g.index.array, keep = []; for (let i = 0; i < A.length; i += 3) if (!tail(A[i]) && !tail(A[i + 1]) && !tail(A[i + 2])) keep.push(A[i], A[i + 1], A[i + 2]); g2.setIndex(keep);
   for (const m of [mat, ink]) { const q = new THREE.SkinnedMesh(m === ink ? g2 : g, m); q.frustumCulled = false; q.castShadow = m === mat; root.add(q); q.updateMatrixWorld(true); q.bind(skel, new THREE.Matrix4()) }
+  // 몸 위에 덧입히는 부분 (코트·갑옷)
+  const wear = (geo, m, fn, outline = true) => { skinAttr(geo, fn); for (const q of outline ? [m, ink] : [m]) { const k = new THREE.SkinnedMesh(geo, q); k.frustumCulled = false; k.castShadow = q === m; root.add(k); k.updateMatrixWorld(true); k.bind(skel, new THREE.Matrix4()) } };
+  cfg.extra?.({ wear, chainW, ramp });
   const tris = g.index.count / 3;
 
   // ---------- 스카프 흔들림 ----------
@@ -96,7 +80,7 @@ export async function buildDual(gltf, data) {
     time += dt; const h = Math.min(dt, 1 / 30) * 60;
     sim.forEach(({ L, pt, old, rest, rq }, k) => { for (let i = 0; i < 5; i++) {
       const b = L[i]; b.quaternion.copy(rq[i]); b.updateMatrixWorld(true);
-      b.getWorldPosition(a); c.copy(rest[i + 1]).applyMatrix4(b.matrixWorld); const len = c.distanceTo(a); hang.set((k ? -1 : 1) * [.25, .3, .2, .05, 0][i], -1, i < 2 ? -.45 : -.1).transformDirection(root.matrixWorld).multiplyScalar(len).add(a); c.lerp(hang, still * .95).sub(a).setLength(len).add(a); const p = pt[i + 1], o = old[i + 1];
+      b.getWorldPosition(a); c.copy(rest[i + 1]).applyMatrix4(b.matrixWorld); const len = c.distanceTo(a); hang.set(...cfg.chains[k].hang(i)).transformDirection(root.matrixWorld).multiplyScalar(len).add(a); c.lerp(hang, still * .95).sub(a).setLength(len).add(a); const p = pt[i + 1], o = old[i + 1];
       if (snap) { p.copy(c); o.copy(c) } else { const vx = (p.x - o.x) * keep, vy = (p.y - o.y) * keep, vz = (p.z - o.z) * keep; o.copy(p); p.x += vx * h + Math.sin(time * 3 + i + k * 2) * air * h; p.y += vy * h - .0035 * wind * h + Math.sin(time * 4.1 + i * .9 + k) * air * h; p.z += vz * h; p.lerp(c, Math.min(1, (.14 - i * .02) * h)) }
       p.sub(a).setLength(len).add(a);
       c.copy(rest[i + 1]).applyMatrix4(b.matrixWorld); q.setFromUnitVectors(c.sub(a).normalize(), p.clone().sub(a).normalize()); b.getWorldQuaternion(wq).premultiply(q); b.parent.getWorldQuaternion(pq); b.quaternion.copy(pq.invert().multiply(wq)); b.updateMatrixWorld(true) } });
@@ -108,3 +92,34 @@ export async function buildDual(gltf, data) {
   const fit = c => new THREE.AnimationClip(c.name, c.duration, c.tracks.filter(t => t.name.endsWith('.quaternion') || t.name === 'pelvis.position').map(t => { if (t.name !== 'pelvis.position') return t; const v = t.values.slice(); for (let i = 0; i < v.length; i++) { const k = 'xyz'[i % 3]; v[i] = r1[k] + (v[i] - r0[k]) * .93 } return new THREE.VectorKeyframeTrack(t.name, t.times, v) }));
   return { root, bones: B, sway, swords, tris, line, gain, mats: { mat, ink }, fit };
 }
+
+// ================= 듀얼블레이드 =================
+// 몸에서 잰 관절 위치 (왼쪽 기준, 오른쪽은 좌우 대칭)
+const J = { pelvis: [0, .865, .02], spine_01: [0, .97, .03], spine_02: [0, 1.07, .03], spine_03: [0, 1.18, .02], neck_01: [0, 1.365, -.01], Head: [0, 1.43, 0] };
+const JL = { clavicle: [.03, 1.33, .01], upperarm: [.145, 1.32, -.01], lowerarm: [.215, 1.1, -.012], hand: [.277, .93, .003], thigh: [.1, .87, .025], calf: [.125, .5, .02], foot: [.18, .12, -.015], ball: [.188, .03, .1], ball_leaf: [.19, .03, .17] };
+// 쌍검: 오른손은 바로, 왼손은 거꾸로 쥠
+const dualSwords = (B, ramp) => {
+  const C = { black: 0x25252e, white: 0xf4f4fa, steel: 0xc3c6d2, maroon: 0xa22f45 };
+  return ['r', 'l'].map(sd => {
+    const s = sd === 'l' ? 1 : -1, g = new THREE.Group(), toon = (col, e) => new THREE.MeshToonMaterial({ color: col, gradientMap: ramp, side: THREE.DoubleSide, emissive: e || 0 });
+    const plate = (pts, d, m) => { const G = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), { depth: d, bevelEnabled: false }); G.translate(0, 0, -d / 2); const M = new THREE.Mesh(G, m); g.add(M); return M };
+    plate([[-.035, .1], [.04, .1], [.05, .62], [-.02, .86], [-.04, .6]], .024, toon(C.black)); plate([[.02, .1], [.058, .12], [.068, .62], [-.02, .9], [.03, .6]], .014, toon(C.white, 0x555560));
+    plate([[-.016, .13], [.004, .13], [.008, .56], [-.012, .64]], .034, new THREE.MeshBasicMaterial({ color: 0xff4038 }));
+    plate([[-.07, .07], [.08, .07], [.06, .11], [-.05, .11]], .05, toon(C.steel)); const h = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, .2, 7), toon(C.maroon)); h.position.y = -.02; g.add(h);
+    const m = new THREE.Matrix4().makeRotationX(Math.PI / 2 * (sd === 'l' ? -1 : 1)).setPosition(s * .725, 1.385, -.035), hb = B['hand_' + sd]; hb.updateWorldMatrix(true, false);
+    m.premultiply(hb.matrixWorld.clone().invert()); m.decompose(g.position, g.quaternion, g.scale); hb.add(g);
+    const tip = new THREE.Object3D(); tip.position.set(0, .88, 0); const base = new THREE.Object3D(); base.position.set(0, .25, 0); g.add(tip, base); return { g, tip, base } });
+};
+export const spineW = (y, h = [.92, 1.02, 1.13, 1.24]) => { const k = ['pelvis', 'spine_01', 'spine_02', 'spine_03'].map((n, i) => [n, h[i]]); for (let i = 0; i < 3; i++) if (y < k[i + 1][1]) { const t = ss(y, k[i][1], k[i + 1][1]); return [[k[i][0], 1 - t], [k[i + 1][0], t]] } return [['spine_03', 1]] };
+// 몸통과 팔을 가르는 경계 (높이별 x)
+const EDGE = [[1.3, .135], [1.08, .145], [1, .19], [.92, .222], [.8, .24], [.7, .25]], edge = y => { if (y >= 1.3) return .135; for (let i = 0; i < 5; i++) if (y >= EDGE[i + 1][0]) { const [a, b] = [EDGE[i], EDGE[i + 1]], t = (a[0] - y) / (a[0] - b[0]); return a[1] + (b[1] - a[1]) * t } return 9 };
+const dualWeight = ({ along, fing, chainW, color }) => { const red = i => { const c = color(i); return c[0] > 70 && c[0] > c[1] * 2.2 }; return (p, i) => {
+    const x = Math.abs(p.x), y = p.y, s = p.x > 0 ? '_l' : '_r';
+    if (y > 1.05 && y < 1.4 && (p.z < -.095 || x > .285 || (p.z < -.065 && red(i)))) return chainW(p, p.x < 0 ? 0 : 1, 'spine_03');
+    if (y > 1.385 && x < .2) { const h = ss(y, 1.4, 1.445), m = 1 - h; return [['Head', h], ['neck_01', m * .5], ['spine_03', m * .5]] }
+    if (y > 1.2 ? x > .09 : x > edge(y)) { const a = y > 1.2 ? ss(x, .095, .175) : 1, e = ss(along(p, 'upperarm' + s, 'lowerarm' + s), .19, .27), h = ss(along(p, 'lowerarm' + s, 'hand' + s), .155, .2); return [['spine_03', (1 - a) * .6], ['clavicle' + s, (1 - a) * .4], ['upperarm' + s, a * (1 - e)], ['lowerarm' + s, a * e * (1 - h)], ...fing(p, s).map(([b, q]) => [b, q * a * e * h])] }
+    if (y > .97) return spineW(y);
+    if (y > .795) { const t = (1 - ss(y, .8, .97)) * .8, l = ss(p.x, -.08, .08); return [['pelvis', 1 - t], ['thigh_l', t * l], ['thigh_r', t * (1 - l)]] }
+    const k = 1 - ss(y, .44, .57), f = 1 - ss(y, .1, .18), b = ss(p.z, .06, .11) * f, h = ss(y, .7, .795) * .15; return [['pelvis', h], ['thigh' + s, (1 - h) * (1 - k)], ['calf' + s, k * (1 - f)], ['foot' + s, f * (1 - b)], ['ball' + s, b]] }; };
+const tail = s => ({ parent: 'spine_03', pts: [[s * .07, 1.37, -.075], [s * .15, 1.3, -.11], [s * .23, 1.24, -.16], [s * .32, 1.2, -.21], [s * .37, 1.12, -.26]], hang: i => [-s * [.25, .3, .2, .05, 0][i], -1, i < 2 ? -.45 : -.1] });
+export const buildDual = (gltf, data) => buildBody(gltf, data, { J, JL, weapons: dualSwords, chains: [tail(-1), tail(1)], weight: dualWeight });

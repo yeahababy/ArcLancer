@@ -22,7 +22,7 @@ export const MOVES = {
   Cut3: { keys: [k(0, { twist: -.4, R: [-1.3, -.2, .41, -1.8, -.1], L: [1, -.1, .4, 1.9, -.1] }), k(.08, { hip: [0, -.22, 0], yaw: -.5, lean: .25, twist: -.5, spin: -.25, R: [-1.5, -.1, .42, -1.9, 0], L: [1.2, -.05, .42, 2, 0], FL: [.12, .14, .1, 0], FR: [-.15, -.14, -.5, 0] }),
     k(.26, { hip: [0, .04, .04], yaw: 0, lean: .12, twist: .1, spin: 3.3, R: [-1.45, .08, .43, -1.7, .05], L: [1.45, .08, .43, 1.9, .05], FL: [.08, .06, 0, .16], FR: [-.08, -.1, 0, .12] }),
     k(.42, { hip: [0, -.22, .05], yaw: .1, lean: .25, twist: .2, spin: 6.1, R: [-1.2, -.1, .43, -1.2, -.1], L: [1.5, -.05, .43, 2.2, -.1], FL: [.16, .2, .2, 0], FR: [-.18, -.18, -.5, 0] }),
-    k(.5, { hip: [0, -.2, .05], yaw: .05, lean: .25, twist: .2, spin: Math.PI * 2, R: [-1.1, -.3, .42, -.9, -.2], L: [1.5, -.2, .42, 2.3, -.2], FL: [.16, .2, .2, 0], FR: [-.18, -.18, -.5, 0] }), k(.68, { spin: Math.PI * 2 })], cut: [.08, .44], on: [1, 1], len: .5 },
+    k(.5, { hip: [0, -.2, .05], yaw: .05, lean: .25, twist: .2, spin: Math.PI * 2, R: [-1.1, -.3, .42, -.9, -.2], L: [1.5, -.2, .42, 2.3, -.2], FL: [.16, .2, .2, 0], FR: [-.18, -.18, -.5, 0] }), k(.68, { spin: Math.PI * 2 })], cut: [.08, .44], on: [1, 1], len: .5, lin: [1, 3] },
   // 4타: 두 칼을 치켜들었다가 X자로 내려침
   Cut4: { keys: [k(0, { hip: [0, -.05, 0], lean: 0, R: [-1, .5, .4, -2, .8], L: [1, .5, .4, 2, .8] }), k(.14, { hip: [0, .06, .02], yaw: -.1, lean: -.16, twist: 0, R: [-1.05, 1, .42, -2.7, .9], L: [1.05, 1, .42, 2.7, .9], FL: [.1, .12, .1, .12], FR: [-.12, -.1, -.3, .03] }),
     k(.26, { hip: [0, -.27, .16], yaw: 0, lean: .5, twist: 0, R: [.45, -.5, .42, .75, -.4], L: [-.45, -.4, .4, -.75, -.35], FL: [.14, .44, .1, 0], FR: [-.16, -.24, -.4, 0] }),
@@ -34,7 +34,7 @@ export const MOVES = {
   Run2: { loop: true, base: 'Jog', lean: .3, R: [-2.2, -.6, .41, -2.6, -.35], L: [2.2, -.6, .41, 2.6, -.35] },
 };
 
-export function bakeMotions(D, C) {
+export function bakeMotions(D, C, MV = MOVES) {
   const { root, bones: B, swords } = D, list = []; root.traverse(o => o.isBone && !o.name.startsWith('scarf') && list.push(o));
   const snap = list.map(o => [o, o.position.clone(), o.quaternion.clone()]), rest = () => { snap.forEach(([o, p, q]) => { o.position.copy(p); o.quaternion.copy(q) }); root.updateMatrixWorld(true) };
   rest(); const W = {}; list.forEach(o => W[o.name] = { p: o.getWorldPosition(V(0, 0, 0)), q: o.getWorldQuaternion(Q()) });
@@ -51,9 +51,22 @@ export function bakeMotions(D, C) {
   grab(C.CombatIdle, 0); const grip = list.filter(o => /index|middle|ring|pinky|thumb/.test(o.name)).map(o => [o, B[o.name.replace(/_l$/, '_r')].quaternion.clone(), /_l$/.test(o.name)]).filter(g => !g[2]); mx.stopAllAction(); rest();
   const mir = {}; grip.forEach(([o, q]) => { // 오른손 모양을 왼손에 좌우로 뒤집어 옮김
     const l = B[o.name.replace(/_r$/, '_l')], par = W[o.parent.name].q, d = par.clone().multiply(q).multiply(W[o.name].q.clone().invert()), m = new THREE.Quaternion(d.x, -d.y, -d.z, d.w); if (l) mir[l.name] = W[l.parent.name].q.clone().invert().multiply(m).multiply(W[l.name].q) });
-  const hold = () => { grip.forEach(([o, q]) => o.quaternion.copy(q)); for (const n in mir) B[n].quaternion.copy(mir[n]) };
+  const free = swords.length === 1; let open = false; const hold = () => { grip.forEach(([o, q]) => o.quaternion.copy(q)); if (!open) for (const n in mir) B[n].quaternion.copy(mir[n]) };
   const swordY = swords.map(s => Y.clone().applyQuaternion(s.g.quaternion));
+  // 긴 무기 하나: 오른손이 잡은 자루 위로 왼손을 올림. L이 숫자면 오른손에서 창끝 쪽으로 떨어진 거리(m), 배열이면 왼손은 빈손
+  const gripAt = swords[0].g.position.clone().applyQuaternion(W.hand_r.q), palm = V(-gripAt.x, gripAt.y, gripAt.z);
+  function polearm(p, S) {
+    const c = wp(B.spine_03).add(V(0, .06, 0)), h = p.R; limb('upperarm_r', 'lowerarm_r', 'hand_r', c.clone().addScaledVector(dir(h[0], h[1]).applyQuaternion(S), h[2]), V(-.7, -.7, -.45).applyQuaternion(S), V(0, 0, -1));
+    const fore = s => B['lowerarm_' + s].getWorldQuaternion(Q()).multiply(W['lowerarm_' + s].q.clone().invert()), ax = dir(h[3], h[4]).applyQuaternion(S);
+    const turn = (s, d) => { const f = fore(s), z = V(0, 0, 1).applyQuaternion(f); return Q().setFromUnitVectors(z, d).multiply(f) };
+    const rq = turn('r', ax); setW(B.hand_r, rq.clone().multiply(W.hand_r.q));
+    if (Array.isArray(p.L)) { const l = p.L; limb('upperarm_l', 'lowerarm_l', 'hand_l', c.clone().addScaledVector(dir(l[0], l[1]).applyQuaternion(S), l[2]), V(.7, -.7, -.45).applyQuaternion(S), V(0, 0, -1)); setW(B.hand_l, fore('l').multiply(W.hand_l.q)); return }
+    const mid = wp(B.hand_r).add(gripAt.clone().applyQuaternion(rq)), sh = wp(B.upperarm_l), reach = (W.upperarm_l.p.distanceTo(W.lowerarm_l.p) + W.lowerarm_l.p.distanceTo(W.hand_l.p)) * .985; let off = palm.clone();
+    // 팔이 닿는 자리까지 자루를 따라 미끄러뜨림
+    for (let n = 0; n < 4; n++) { let best = null, bd = 1e9; for (let q = 0; q <= 60; q++) { const u = p.L - q * .01, t = mid.clone().addScaledVector(ax, u).sub(off), over = Math.max(0, t.distanceTo(sh) - reach); const cost = over * 50 + q * .01 + (Math.abs(u) < .1 ? 1 : 0); if (cost < bd) { bd = cost; best = t } }
+      limb('upperarm_l', 'lowerarm_l', 'hand_l', best, V(.6, -.8, -.2).applyQuaternion(S), V(0, 0, -1)); const z = V(0, 0, 1).applyQuaternion(fore('l')), lq = turn('l', z.dot(ax) < 0 ? ax.clone().negate() : ax); off = palm.clone().applyQuaternion(lq); setW(B.hand_l, lq.multiply(W.hand_l.q)) } }
   function arms(p, S) {
+    if (swords.length === 1) return polearm(p, S);
     ['r', 'l'].forEach((s, i) => { const h = p[i ? 'L' : 'R'], sg = i ? 1 : -1, c = wp(B.spine_03).add(V(0, .06, 0)), t = c.addScaledVector(dir(h[0], h[1]).applyQuaternion(S), h[2]);
       limb('upperarm_' + s, 'lowerarm_' + s, 'hand_' + s, t, V(sg * .7, -.7, -.45).applyQuaternion(S), V(0, 0, -1));
       const b = B['hand_' + s], f = B['lowerarm_' + s].getWorldQuaternion(Q()).multiply(W['lowerarm_' + s].q.clone().invert()).multiply(W['hand_' + s].q), cur = swordY[i].clone().applyQuaternion(f);
@@ -69,11 +82,11 @@ export function bakeMotions(D, C) {
     hold() }
   const mixv = (a, b, t) => typeof a === 'number' ? a + (b - a) * t : a.map((v, i) => v + (b[i] - v) * t), F = ['hip', 'yaw', 'lean', 'twist', 'spin', 'R', 'L', 'FL', 'FR'];
   const out = {};
-  for (const [name, m] of Object.entries(MOVES)) {
-    const dur = m.base ? C[m.base].duration : m.keys.at(-1).t, n = Math.round(dur * 60), T = [], R = {}, P = []; list.forEach(b => R[b.name] = []);
+  for (const [name, m] of Object.entries(MV)) {
+    open = free && Array.isArray(m.L || m.keys[0].L); const dur = m.base ? C[m.base].duration : m.keys.at(-1).t, n = Math.round(dur * 60), T = [], R = {}, P = []; list.forEach(b => R[b.name] = []);
     for (let f = 0; f <= n; f++) { const t = Math.min(dur, f / n * dur); T.push(t);
-      if (m.base) { rest(); grab(C[m.base], Math.min(t, dur - 1e-4)); const sp = B.spine_01.getWorldQuaternion(Q()); setW(B.spine_01, rot(X, m.lean).multiply(sp)); setW(B.neck_01, rot(X, .1).multiply(W.neck_01.q)); setW(B.Head, rot(X, -.28).multiply(W.Head.q)); const b = Math.sin(t / dur * Math.PI * 4) * .07; arms({ R: m.R.map((v, i) => i === 1 ? v + b : v), L: m.L.map((v, i) => i === 1 ? v + b : v) }, Q()); hold() }
-      else { let i = 0; while (i < m.keys.length - 2 && t > m.keys[i + 1].t) i++; const a = m.keys[i], b = m.keys[i + 1], u = (t - a.t) / (b.t - a.t), e = name === 'Cut3' && i > 0 && i < 3 ? u : u * u * (3 - 2 * u), p = {}; F.forEach(x => p[x] = mixv(a[x], b[x], e)); pose(p) }
+      if (m.base) { rest(); grab(C[m.base], Math.min(t, dur - 1e-4)); const sp = B.spine_01.getWorldQuaternion(Q()); setW(B.spine_01, rot(X, m.lean).multiply(sp)); setW(B.neck_01, rot(X, .1).multiply(W.neck_01.q)); setW(B.Head, rot(X, -.28).multiply(W.Head.q)); const b = Math.sin(t / dur * Math.PI * 4) * .07; const bob = h => Array.isArray(h) ? h.map((v, i) => i === 1 ? v + b : v) : h; arms({ R: bob(m.R), L: bob(m.L) }, Q()); hold() }
+      else { let i = 0; while (i < m.keys.length - 2 && t > m.keys[i + 1].t) i++; const a = m.keys[i], b = m.keys[i + 1], u = (t - a.t) / (b.t - a.t), e = m.lin && i >= m.lin[0] && i < m.lin[1] ? u : u * u * (3 - 2 * u), p = {}; F.forEach(x => p[x] = mixv(a[x], b[x], e)); pose(p) }
       list.forEach(b => { const r = R[b.name], q = b.quaternion.clone(), j = r.length; if (j && r[j - 4] * q.x + r[j - 3] * q.y + r[j - 2] * q.z + r[j - 1] * q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w); r.push(q.x, q.y, q.z, q.w) }); P.push(...B.pelvis.position.toArray()) }
     mx.stopAllAction(); out[name] = new THREE.AnimationClip(name, dur, [...list.map(b => new THREE.QuaternionKeyframeTrack(b.name + '.quaternion', T, R[b.name])), new THREE.VectorKeyframeTrack('pelvis.position', T, P)]) }
   mx.uncacheRoot(root); rest(); return out;

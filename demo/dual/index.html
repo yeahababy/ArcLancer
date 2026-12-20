@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>듀얼블레이드 3D 시안</title>
-<meta name="claude:search" content="픽셀 액션 게임의 쌍검 캐릭터 시안. 위에서 비스듬히 내려다보는 돌바닥 무대에서 캐릭터를 움직이고 베기 세 번 연속 공격과 돌진을 해 본다. 붉은 스카프, 검은 단발, 쌍검.">
+<title>새 직업 3D 시안</title>
+<meta name="claude:search" content="픽셀 액션 게임의 새 직업 시안. 창술사와 듀얼블레이드를 골라 돌바닥 무대에서 움직이고 연속 공격과 돌진을 해 본다.">
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}html,body{height:100%}
 body{margin:0;background:#1b1d2a;color:#f4eee6;font:16px/1.5 'Apple SD Gothic Neo','Malgun Gothic',sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
@@ -9,16 +9,17 @@ canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelate
 #bar{position:absolute;left:16px;right:16px;bottom:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 button{font:inherit;min-height:44px;padding:8px 18px;color:#f4eee6;background:#2b2d3d;border:2px solid #0c0d15;cursor:pointer}
 button:hover{background:#3a3c50}button:focus-visible{outline:2px solid #fff}button[aria-pressed=true]{background:#a8262c}
-#tip{margin:0 0 0 8px;color:#c9c7d4}#load{position:absolute;inset:0;display:grid;place-items:center}
+#tip{margin:0 0 0 8px;color:#c9c7d4}[hidden]{display:none!important}#load{position:absolute;inset:0;display:grid;place-items:center}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script></head>
 <body><canvas id="c"></canvas><div id="load">캐릭터를 불러오는 중</div>
-<div id="bar"><button id="atk">베기</button><button id="dash">돌진</button><button id="zoom" aria-pressed="false">확대</button><p id="tip">이동: WASD·방향키 또는 바닥 누르기 / 베기: J / 돌진: 스페이스</p></div>
+<div id="bar"><button id="spear" data-c="spear" aria-pressed="true">창술사</button><button id="dual" data-c="dual" aria-pressed="false">듀얼블레이드</button><button id="atk">공격</button><button id="dash">돌진</button><button id="zoom" aria-pressed="false">확대</button><p id="tip">이동: WASD·방향키 또는 바닥 누르기 / 공격: J / 돌진: 스페이스</p></div>
 <script type="module">
 import * as THREE from 'three';
 import { buildDual, loadB64 } from './model.js';
-import body from './body.js';
-import { bakeMotions, MOVES } from './motions.js';
+import { buildSpear } from './spear.js';
+import { bakeMotions, MOVES as DUAL_MOVES } from './motions.js';
+import { SPEAR_MOVES } from './spear-motions.js';
 const $ = i => document.getElementById(i), V = (x, y, z) => new THREE.Vector3(x, y, z);
 const out = $('c'), ctx = out.getContext('2d'), gl = document.createElement('canvas');
 const R = new THREE.WebGLRenderer({ canvas: gl, antialias: false, preserveDrawingBuffer: true }); R.setPixelRatio(1); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -30,18 +31,26 @@ const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 60), dir = V(1, Math.
 function size() { const W = innerWidth, H = innerHeight; px = big ? 5 : 2; lw = Math.ceil(W / px); lh = Math.ceil(H / px); out.width = lw; out.height = lh; R.setSize(lw * SS, lh * SS, false); const u = 10.5 / 450; Object.assign(cam, { left: -lw * u / 2, right: lw * u / 2, top: lh * u / 2, bottom: -lh * u / 2 }); cam.updateProjectionMatrix() }
 addEventListener('resize', size); size();
 
-const [hero, lib] = await Promise.all(['hero_f', 'knight'].map(n => loadB64(`./${n}.glb.js`).catch(() => loadB64(`../../assets/${n}.glb.js`))));
-const D = await buildDual(hero, body), P = new THREE.Group(); P.add(D.root); scene.add(P); D.line.value = .011; D.bones.Head.scale.setScalar(1.12);
-const C = {}; lib.animations.forEach(c => C[c.name] = D.fit(c));
-Object.assign(C, bakeMotions(D, C));
-const mx = new THREE.AnimationMixer(D.root); let cur = null, name = '';
+const load = () => Promise.all(['hero_f', 'knight'].map(n => loadB64(`./${n}.glb.js`).catch(() => loadB64(`../../assets/${n}.glb.js`))));
+// 직업별 설정: 궤적 색은 [안쪽, 중간, 끝(오래된 부분 → 새 부분)]
+const CLS = {
+  spear: { build: buildSpear, body: () => import('./spear-body.js'), moves: SPEAR_MOVES, combo: ['Cut1', 'Cut2', 'Cut3'], step: { Cut1: 5, Cut2: 3, Cut3: 4.5 }, head: 1.06, col: [[0, .2, .4], [.02, .55, .8], [.2, .8, .95], [.5, .2, .05]], line: [0x45d4e6, 0xe4f4ff] },
+  dual: { build: buildDual, body: () => import('./body.js'), moves: DUAL_MOVES, combo: ['Cut1', 'Cut2', 'Cut3', 'Cut4'], step: { Cut1: 3, Cut2: 3, Cut3: 3, Cut4: 5 }, head: 1.12, col: [[.45, 0, .02], [.85, .01, .03], [1, .25, .2], [0, .6, .55]], line: [0xe04048, 0xf4e4e0] },
+};
+const P = new THREE.Group(); scene.add(P);
+async function make(id) { const c = CLS[id], [[hero, lib], body] = await Promise.all([load(), c.body()]), D = await c.build(hero, body.default); D.line.value = .011; D.bones.Head.scale.setScalar(c.head);
+  const C = {}; lib.animations.forEach(a => C[a.name] = D.fit(a)); Object.assign(C, bakeMotions(D, C, c.moves)); return { c, D, C, mx: new THREE.AnimationMixer(D.root) } }
+const made = {}; let who = null, D, C, mx, MOVES, combo, cur = null, name = '';
 function play(n, { fade = .12, loop = true, speed = 1 } = {}) { if (name === n && loop) return; const a = mx.clipAction(C[n]); a.reset(); a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce); a.clampWhenFinished = true; a.timeScale = speed; if (cur && cur !== a) a.crossFadeFrom(cur, fade); a.play(); cur = a; name = n }
 // 칼날 궤적
-const N = 44, trails = D.swords.map(() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 9), 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(N * 12), 4)); const I = []; for (let i = 0; i < N - 1; i++) for (const o of [0, 1]) { const a = i * 3 + o; I.push(a, a + 1, a + 3, a + 1, a + 4, a + 3) } g.setIndex(I); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false })); m.frustumCulled = false; scene.add(m); return { m, h: [] } });
-const combo = ['Cut1', 'Cut2', 'Cut3', 'Cut4']; let step = 0, act = 0, clock = 9, mvName = 'Cut1', queue = false, dashT = 0, yaw = .6, fought = false;
-function attack() { if (act > .1) { queue = true; return } fought = true; mvName = combo[step]; step = (step + 1) % 4; play(mvName, { loop: false, fade: .05 }); act = MOVES[mvName].len; clock = 0; vel.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(mvName === 'Cut4' ? 5 : 3) }
+const N = 44, trails = [0, 1].map(() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 9), 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(N * 12), 4)); const I = []; for (let i = 0; i < N - 1; i++) for (const o of [0, 1]) { const a = i * 3 + o; I.push(a, a + 1, a + 3, a + 1, a + 4, a + 3) } g.setIndex(I); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, depthWrite: false })); m.frustumCulled = false; scene.add(m); return { m, h: [] } });
+let step = 0, act = 0, clock = 9, mvName = 'Cut1', queue = false, dashT = 0, yaw = .6, fought = false;
+function attack() { if (act > .1) { queue = true; return } fought = true; mvName = combo[step]; step = (step + 1) % combo.length; play(mvName, { loop: false, fade: .05 }); act = MOVES[mvName].len; clock = 0; vel.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(who.c.step[mvName]) }
 // 돌진 속도선: 지나온 자리에 가는 줄이 남았다가 사라짐
-const lines = [[-.2, .3, .9], [.16, .55, 1], [-.08, .85, .8], [.22, 1.1, .6], [-.24, .75, .6]].map(([s, y, l]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(.022, .022, 1), new THREE.MeshBasicMaterial({ color: y > .8 ? 0xe04048 : 0xf4e4e0, transparent: true, depthWrite: false })); m.visible = false; scene.add(m); return { m, s, y, l } }); let dashCd = 0, dashAge = 9, dashYaw = 0; const from = V(0, 0, 0);
+const lines = [[-.2, .3, .9], [.16, .55, 1], [-.08, .85, .8], [.22, 1.1, .6], [-.24, .75, .6]].map(([s, y, l]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(.022, .022, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })); m.visible = false; scene.add(m); return { m, s, y, l } });
+// 찌르기 섬광: 창끝에서 뻗는 길쭉한 빛
+const flash = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: 0xa8f6ff, transparent: true, depthWrite: false })); flash.visible = false; scene.add(flash);
+ let dashCd = 0, dashAge = 9, dashYaw = 0; const from = V(0, 0, 0);
 function dash() { if (dashCd > 0) return; dashCd = .5; queue = false; step = 0; dashAge = 0; dashYaw = yaw; from.copy(P.position); mvName = 'Dash2'; clock = 0; play('Dash2', { loop: false, fade: .04 }); dashT = .12; act = .17 }
 const K = {}, ARW = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD' };
 addEventListener('keydown', e => { const k = ARW[e.code] || e.code; if (/^(Key[WASDJ]|Space)$/.test(k) && !(k === 'Space' && e.target.tagName === 'BUTTON')) e.preventDefault(); else return; if (!e.repeat) { if (k === 'KeyJ') attack(); if (k === 'Space') dash() } K[k] = 1 }); addEventListener('keyup', e => K[ARW[e.code] || e.code] = 0); addEventListener('blur', () => { for (const k in K) K[k] = 0 });
@@ -58,12 +67,19 @@ function tick(dt) {
   P.position.addScaledVector(vel, dt); P.position.x = THREE.MathUtils.clamp(P.position.x, -6.5, 6.5); P.position.z = THREE.MathUtils.clamp(P.position.z, -6.5, 6.5); P.rotation.y = yaw;
   if (act <= 0) { if (vel.length() > .8 && mv.lengthSq()) { play('Run2', { speed: 1.3 }) } else if (act > -1.2 && act < 0 && fought) play('Idle2', { fade: .18 }); else { fought = false; play('Stand', { fade: .3 }) }; if (act < -.2) step = 0 }
   dashAge += dt; lines.forEach(q => { const d = P.position.distanceTo(from) - .3, len = Math.min(1.5, d) * q.l * Math.max(0, 1 - Math.max(0, dashAge - .09) / .12); q.m.visible = dashAge < .21 && len > .05; if (!q.m.visible) return; const sx = Math.cos(dashYaw) * q.s, sz = -Math.sin(dashYaw) * q.s, b = .3 + len / 2; q.m.scale.z = len; q.m.rotation.y = dashYaw; q.m.position.set(P.position.x + sx - Math.sin(dashYaw) * b, q.y, P.position.z + sz - Math.cos(dashYaw) * b); q.m.material.opacity = Math.max(0, .85 - dashAge * 3) });
-  const M = MOVES[mvName]; for (let s = 0; s < 4; s++) { mx.update(dt / 4); clock += dt / 4; P.updateMatrixWorld(true); D.swords.forEach((w, k) => trails[k].h.unshift([w.base.getWorldPosition(V(0, 0, 0)), w.tip.getWorldPosition(V(0, 0, 0)), M.on[k] && clock > M.cut[0] && clock < M.cut[1] ? 1 : 0])) } D.sway(dt, false, act > 0 ? 1 : Math.min(1, vel.length() / 3));
+  const M = MOVES[mvName], col = who.c.col; for (let s = 0; s < 4; s++) { mx.update(dt / 4); clock += dt / 4; P.updateMatrixWorld(true); D.swords.forEach((w, k) => trails[k].h.unshift([w.base.getWorldPosition(V(0, 0, 0)), w.tip.getWorldPosition(V(0, 0, 0)), M.on[k] && clock > M.cut[0] && clock < M.cut[1] ? 1 : 0])) } D.sway(dt, false, act > 0 ? 1 : Math.min(1, vel.length() / 3));
   // 칼끝은 밝고 안쪽으로 갈수록 붉게 사라짐, 오래된 부분은 가늘어짐
-  trails.forEach(t => { t.h.length = Math.min(t.h.length, N); t.m.visible = t.h.some(q => q[2]); const p = t.m.geometry.attributes.position, c = t.m.geometry.attributes.color; for (let i = 0; i < N; i++) { const q = t.h[Math.min(i, t.h.length - 1)], f = Math.max(0, 1 - i / (N - 1)), on = q[2] * Math.sqrt(f); [1 - .8 * f, 1 - .22 * f, 1].forEach((u, j) => { tmp.lerpVectors(q[0], q[1], u); p.setXYZ(i * 3 + j, tmp.x, tmp.y, tmp.z) }); c.setXYZW(i * 3, .45, 0, .02, 0); c.setXYZW(i * 3 + 1, .85, .01, .03, on * .75); c.setXYZW(i * 3 + 2, 1, .25 + f * .6, .2 + f * .55, on) } p.needsUpdate = c.needsUpdate = true });
+  trails.forEach(t => { if (!t.h.length) { t.m.visible = false; return } t.h.length = Math.min(t.h.length, N); t.m.visible = t.h.some(q => q[2]); const p = t.m.geometry.attributes.position, c = t.m.geometry.attributes.color; for (let i = 0; i < N; i++) { const q = t.h[Math.min(i, t.h.length - 1)], f = Math.max(0, 1 - i / (N - 1)), on = q[2] * Math.sqrt(f); [1 - .8 * f, 1 - .22 * f, 1].forEach((u, j) => { tmp.lerpVectors(q[0], q[1], u); p.setXYZ(i * 3 + j, tmp.x, tmp.y, tmp.z) }); c.setXYZW(i * 3, ...col[0], 0); c.setXYZW(i * 3 + 1, ...col[1], on * .75); c.setXYZW(i * 3 + 2, ...col[2].map((v, j) => v + f * col[3][j]), on) } p.needsUpdate = c.needsUpdate = true });
+  const w = D.swords[0], sf = M.stab && act > 0 ? (clock - M.cut[0]) / (M.cut[1] - M.cut[0]) : -1; flash.visible = sf > .2 && sf < 1; if (flash.visible) { w.tip.getWorldPosition(flash.position); tmp.copy(flash.position).sub(w.base.getWorldPosition(V(0, 0, 0))).normalize(); flash.quaternion.setFromUnitVectors(V(0, 0, 1), tmp); flash.position.addScaledVector(tmp, -.1); const q = 1 - sf; flash.scale.set(.09 * q + .01, .09 * q + .01, .75); flash.material.opacity = Math.min(.9, q * 1.6) }
+  // 창의 술 장식은 늘 아래로 처짐
+  w.sway?.forEach(([p, q], i) => { const u = tmp.set(0, 1, 0).applyQuaternion(w.g.getWorldQuaternion(new THREE.Quaternion())).y; p.rotation.z = (1 - u) * -.8 + Math.sin(swayT * 2 + i) * .06; q.rotation.z = Math.sin(swayT * 2.3 + i) * .1 }); swayT += dt;
 }
+let swayT = 0;
+async function pick(id) { document.querySelectorAll('[data-c]').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === id)); want = id; if (!made[id]) { $('load').hidden = false; try { await (made[id] = make(id).then(r => made[id] = r)) } catch (e) { made[id] = null; $('load').textContent = '불러오지 못했어요. 새로고침해 주세요.'; throw e } } const m = await made[id]; if (want !== id) return; $('load').hidden = true;
+  if (who) { who.mx.stopAllAction(); P.remove(who.D.root) } who = m; ({ D, C, mx } = m); MOVES = m.c.moves; combo = m.c.combo; cur = null; name = ''; step = 0; act = 0; fought = false; queue = false; mvName = 'Cut1'; clock = 9; dashT = 0; trails.forEach(t => t.h = []); lines.forEach(q => q.m.material.color.set(m.c.line[q.y > .8 ? 0 : 1])); P.add(D.root); play('Stand'); mx.update(0); P.updateMatrixWorld(true); D.sway(0, true) }
+let want = ''; document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { b.blur(); pick(b.dataset.c) });
 function draw() { const u = 10.5 / 450; tmp.set(P.position.x, .85, P.position.z); cam.position.copy(tmp).addScaledVector(dir, 20); cam.lookAt(tmp); cam.updateMatrixWorld(); const rx = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 0), uy = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 1), a = tmp.dot(rx), b = tmp.dot(uy); cam.position.addScaledVector(rx, Math.round(a / u) * u - a).addScaledVector(uy, Math.round(b / u) * u - b); sun.position.set(P.position.x - 2, 7, P.position.z + 4); sun.target.position.copy(P.position); R.render(scene, cam); ctx.imageSmoothingEnabled = true; ctx.drawImage(gl, 0, 0, lw, lh) }
-play('Stand'); mx.update(0); P.updateMatrixWorld(true); D.sway(0, true); $('load').remove();
+await pick('spear');
 let last = performance.now(), auto = true; function loop(now) { if (auto) { tick(Math.min(.05, (now - last) / 1000)); draw() } last = now; requestAnimationFrame(loop) } requestAnimationFrame(loop);
-window.__dual = { tick: (n, dt = 1 / 60) => { auto = false; for (let i = 0; i < n; i++) tick(dt); draw() }, K, attack, dash, face: a => yaw = a, move: () => mvName, pos: () => P.position.toArray(), tails: () => [0, 1].map(k => D.bones['scarf' + k + 5].getWorldPosition(V(0, 0, 0)).toArray()), zoom: () => $('zoom').click(), tris: D.tris };
+window.__dual = { tick: (n, dt = 1 / 60) => { auto = false; for (let i = 0; i < n; i++) tick(dt); draw() }, K, attack, dash, face: a => yaw = a, move: () => mvName, pos: () => P.position.toArray(), pick, zoom: () => $('zoom').click(), tris: () => D.tris, clips: () => C, D: () => D };
 </script></body></html>

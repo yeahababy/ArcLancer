@@ -68,7 +68,7 @@ function tick(dt) {
   act -= dt; dashT -= dt; dashCd -= dt; $('dash').style.opacity = dashCd > 0 ? .45 : 1; if (queue && act <= .1) { queue = false; act = 0; attack() }
   if (hold() && (charge > 0 || ready())) { charge += dt; mvName = 'Charge'; clock = 9; play('Charge', { fade: .12 }); act = 0 } else if (charge > 0) burst();
   if (mv.lengthSq() && act <= 0) { const a = Math.atan2(mv.x, mv.z); yaw += Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw)) * Math.min(1, dt * 14) }
-  if (dashT > 0) vel.set(Math.sin(yaw) * 11.5, 0, Math.cos(yaw) * 11.5); else if (mvName === 'Dash2' && act > 0 && vel.length() > 3) vel.setLength(3); else vel.lerp(tmp.copy(mv).multiplyScalar(charge > 0 ? .5 : act > 0 ? .6 : 4.2), Math.min(1, dt * 12));
+  if (dashT > 0) vel.set(Math.sin(yaw) * 11.5, 0, Math.cos(yaw) * 11.5); else if (mvName === 'Dash2' && act > 0 && vel.length() > 3) vel.setLength(3); else vel.lerp(tmp.copy(mv).multiplyScalar(charge > 0 ? 0 : act > 0 ? .6 : 4.2), Math.min(1, dt * 12));
   P.position.addScaledVector(vel, dt); P.position.x = THREE.MathUtils.clamp(P.position.x, -6.5, 6.5); P.position.z = THREE.MathUtils.clamp(P.position.z, -6.5, 6.5); P.rotation.y = yaw;
   if (act <= 0 && charge <= 0) { if (vel.length() > .8 && mv.lengthSq()) { play('Run2', { speed: 1.3 }) } else if (act > -1.2 && act < 0 && fought) play('Idle2', { fade: .18 }); else { fought = false; play('Stand', { fade: .3 }) }; if (act < -.2) step = 0 }
   // 창술사: 가만히 서 있을 때만 창을 매듭 아래로 고쳐 잡음

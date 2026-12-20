@@ -2,6 +2,8 @@
 
 에너지 창을 든 갑옷 기사로 대검 기사들을 베는 탑다운 3D 액션 게임. three.js 0.160 (CDN) 단일 HTML.
 
+이어서 작업할 때는 [docs/handoff.md](docs/handoff.md)를 먼저 봅니다.
+
 ## 실행
 
 `index.html`은 three.js를 jsDelivr에서 불러오므로 인터넷 연결이 필요하다. 캐릭터 파일(`assets/knight.glb`)을 fetch로 읽기 때문에 파일을 더블클릭으로 열면 안 되고, 로컬 서버로 띄워야 한다.

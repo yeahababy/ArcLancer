@@ -43,4 +43,10 @@ const extra = ({ wear, chainW, ramp }) => {
 const tail = s => ({ parent: 'pelvis', pts: [[s * .12, 1.02, -.12], [s * .13, .86, -.17], [s * .14, .69, -.215], [s * .145, .52, -.255], [s * .15, .34, -.29]], hang: i => [s * .06, -1, -.22] });
 export const buildSpear = async (gltf, data) => { const D = await buildBody(gltf, data, { J, JL, weapons: lance, weight, extra,
   chains: [{ parent: 'Head', pts: [[.06, 1.73, -.14], [.11, 1.61, -.2], [.16, 1.48, -.215], [.21, 1.36, -.21], [.25, 1.24, -.2]], hang: i => [i < 2 ? .25 : .12, -1, -.22] }, tail(1), tail(-1)] });
-  glow.color.set(0x5ff2fb); edge.emissiveIntensity = .5; return D };
+  glow.color.set(0x5ff2fb); edge.emissiveIntensity = .5;
+  // 힘 모으기(weapon_charge 02): 코어가 하얗게 달아오르고 창날 둘레와 자루를 따라 번개가 튐
+  const N = 54, arc = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xd8fdff }), N), O = new THREE.Object3D(), g = D.swords[0].g, hot = new THREE.Color(0xffffff), cool = new THREE.Color(0x5ff2fb); arc.frustumCulled = false; arc.count = 0; g.add(arc); let wait = 0;
+  const bolts = k => { let n = 0; const seg = (a, b, w) => { O.position.copy(a).add(b).multiplyScalar(.5); O.scale.set(w, a.distanceTo(b) + w, w); O.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize()); O.updateMatrix(); arc.setMatrixAt(n++, O.matrix) }, rnd = r => (Math.random() - .5) * r;
+    for (let j = 0; j < 9; j++) { const shaft = j > 5, d = Math.random() * 6.28, y = shaft ? -.55 + Math.random() * .9 : .58 + Math.random() * .4; let p = V(Math.cos(d) * .05, y, Math.sin(d) * .05); for (let i = 0; i < 6; i++) { const q = p.clone().add(shaft ? V(rnd(.07), .05, rnd(.07)) : V(Math.cos(d) * .07 * k + rnd(.06), rnd(.12), Math.sin(d) * .07 * k + rnd(.06))); seg(p, q, .02 - i * .0022); p = q } }
+    arc.count = n; arc.instanceMatrix.needsUpdate = true };
+  D.power = (k, dt) => { glow.color.lerpColors(cool, hot, k); edge.emissiveIntensity = .5 + k * 1.2; wait -= dt; if (k <= 0) arc.count = 0; else if (wait <= 0) { wait = .05; bolts(.5 + k) } }; return D };

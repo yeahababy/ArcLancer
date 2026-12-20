@@ -2,6 +2,7 @@
 // 좌표는 미터 단위 (+z 앞, +x 캐릭터의 왼쪽), 몸은 팔을 내린 A자 자세
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildBlade } from './weapon-dual.js';
 
 export const V = (x, y, z) => new THREE.Vector3(x, y, z), ss = THREE.MathUtils.smoothstep;
 
@@ -97,19 +98,11 @@ export async function buildBody(gltf, data, cfg) {
 // 몸에서 잰 관절 위치 (왼쪽 기준, 오른쪽은 좌우 대칭)
 const J = { pelvis: [0, .865, .02], spine_01: [0, .97, .03], spine_02: [0, 1.07, .03], spine_03: [0, 1.18, .02], neck_01: [0, 1.365, -.01], Head: [0, 1.43, 0] };
 const JL = { clavicle: [.03, 1.33, .01], upperarm: [.145, 1.32, -.01], lowerarm: [.215, 1.1, -.012], hand: [.277, .93, .003], thigh: [.1, .87, .025], calf: [.125, .5, .02], foot: [.18, .12, -.015], ball: [.188, .03, .1], ball_leaf: [.19, .03, .17] };
-// 쌍검: 오른손은 바로, 왼손은 거꾸로 쥠
-const dualSwords = (B, ramp) => {
-  const C = { black: 0x25252e, white: 0xf4f4fa, steel: 0xc3c6d2, maroon: 0xa22f45 };
-  return ['r', 'l'].map(sd => {
-    const s = sd === 'l' ? 1 : -1, g = new THREE.Group(), toon = (col, e) => new THREE.MeshToonMaterial({ color: col, gradientMap: ramp, side: THREE.DoubleSide, emissive: e || 0 });
-    const plate = (pts, d, m) => { const G = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), { depth: d, bevelEnabled: false }); G.translate(0, 0, -d / 2); const M = new THREE.Mesh(G, m); g.add(M); return M };
-    plate([[-.035, .1], [.04, .1], [.05, .62], [-.02, .86], [-.04, .6]], .024, toon(C.black)); plate([[.02, .1], [.058, .12], [.068, .62], [-.02, .9], [.03, .6]], .014, toon(C.white, 0x555560));
-    plate([[-.016, .13], [.004, .13], [.008, .56], [-.012, .64]], .034, new THREE.MeshBasicMaterial({ color: 0xff4038 }));
-    plate([[-.07, .07], [.08, .07], [.06, .11], [-.05, .11]], .05, toon(C.steel)); const h = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, .2, 7), toon(C.maroon)); h.position.y = -.02; g.add(h);
-    const m = new THREE.Matrix4().makeRotationX(Math.PI / 2 * (sd === 'l' ? -1 : 1)).setPosition(s * .725, 1.385, -.035), hb = B['hand_' + sd]; hb.updateWorldMatrix(true, false);
-    m.premultiply(hb.matrixWorld.clone().invert()); m.decompose(g.position, g.quaternion, g.scale); hb.add(g);
-    const tip = new THREE.Object3D(); tip.position.set(0, .88, 0); const base = new THREE.Object3D(); base.position.set(0, .25, 0); g.add(tip, base); return { g, tip, base } });
-};
+// 시그니처 쌍검 (weapon-dual.js). 오른손은 바로, 왼손은 거꾸로 쥠
+const dualSwords = B => ['r', 'l'].map(sd => {
+  const s = sd === 'l' ? 1 : -1, { g, sway } = buildBlade(-s), hb = B['hand_' + sd]; hb.updateWorldMatrix(true, false);
+  const m = new THREE.Matrix4().makeRotationX(Math.PI / 2 * -s).setPosition(s * .725, 1.385, -.035).premultiply(hb.matrixWorld.clone().invert()); m.decompose(g.position, g.quaternion, g.scale); hb.add(g);
+  const tip = new THREE.Object3D(), base = new THREE.Object3D(); tip.position.y = .9; base.position.y = .22; g.add(tip, base); return { g, tip, base, sway } });
 export const spineW = (y, h = [.92, 1.02, 1.13, 1.24]) => { const k = ['pelvis', 'spine_01', 'spine_02', 'spine_03'].map((n, i) => [n, h[i]]); for (let i = 0; i < 3; i++) if (y < k[i + 1][1]) { const t = ss(y, k[i][1], k[i + 1][1]); return [[k[i][0], 1 - t], [k[i + 1][0], t]] } return [['spine_03', 1]] };
 // 몸통과 팔을 가르는 경계 (높이별 x)
 const EDGE = [[1.3, .135], [1.08, .145], [1, .19], [.92, .222], [.8, .24], [.7, .25]], edge = y => { if (y >= 1.3) return .135; for (let i = 0; i < 5; i++) if (y >= EDGE[i + 1][0]) { const [a, b] = [EDGE[i], EDGE[i + 1]], t = (a[0] - y) / (a[0] - b[0]); return a[1] + (b[1] - a[1]) * t } return 9 };

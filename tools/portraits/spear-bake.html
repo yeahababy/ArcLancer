@@ -1,7 +1,7 @@
 <!-- 창술사 트리포 3면도 모델에서 앞모습 한 명만 떼고, 짧은 치마 차림을 긴 바지·장화·닫힌 상의로 다시 칠해 demo/dual/spear-body.js 내용(window.out)을 만드는 페이지. 저장소 루트를 서버로 띄워 열기 -->
 <body style="margin:0"><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script><script type="module">
 import * as T from 'three';import{GLTFLoader}from'three/addons/loaders/GLTFLoader.js';
-const g=await new GLTFLoader().loadAsync('/assets/source/design/spear/tripo/spear_h25.glb');const m=g.scene.getObjectByProperty('isMesh',true);m.updateMatrixWorld(true);
+const g=await new GLTFLoader().loadAsync('/reference/tripo/spear_h25.glb');const m=g.scene.getObjectByProperty('isMesh',true);m.updateMatrixWorld(true);
 const G=m.geometry.clone().applyMatrix4(m.matrixWorld),p=G.attributes.position,id=[...G.index.array],I=[];for(let i=0;i<id.length;i+=3)if(p.getX(id[i])<-.18)I.push(id[i],id[i+1],id[i+2]);
 let b=[9,9,9,-9,-9,-9];for(const i of I){const v=[p.getX(i),p.getY(i),p.getZ(i)];v.forEach((q,k)=>{b[k]=Math.min(b[k],q);b[k+3]=Math.max(b[k+3],q)})}
 G.setIndex(I);const s=1.72/(b[4]-b[1]);let fx=0,fz=0,fn=0;for(const i of I)if(p.getY(i)<b[1]+.03){fx+=p.getX(i);fz+=p.getZ(i);fn++}fx/=fn;

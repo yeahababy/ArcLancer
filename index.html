@@ -2864,7 +2864,7 @@ function measureReach(r) {
     let t = 0, far = 0;
     while (t < M.cut[1]) { mx.update(dt); root.updateMatrixWorld(true); D.pre?.(n, a.time, dt, 0, n); root.updateMatrixWorld(true); t += dt;
       if (t >= M.cut[0]) for (const w of tips) { w.tip.getWorldPosition(p); far = Math.max(far, Math.hypot(p.x, p.z)); } }
-    out[n] = far;
+    out[n] = Math.max(far, M.reach || 0); // a move can promise more (the chain's free swing reaches past the sickle in hand)
   }
   mx.stopAllAction(); root.position.copy(kp); root.rotation.y = ky;
   return out;

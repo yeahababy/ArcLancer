@@ -13,7 +13,7 @@ button:hover{background:#3a3c50}button:focus-visible{outline:2px solid #fff}butt
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script></head>
 <body><canvas id="c"></canvas><div id="load">캐릭터를 불러오는 중</div>
-<div id="bar"><button id="spear" data-c="spear" aria-pressed="true">창술사</button><button id="dual" data-c="dual" aria-pressed="false">듀얼블레이드</button><button id="chain" data-c="chain" aria-pressed="false">체인서</button><button id="atk">공격</button><button id="dash">돌진</button><button id="chg">힘 모으기</button><button id="zoom" aria-pressed="false">확대</button><p id="tip">이동: WASD·방향키 또는 바닥 누르기 / 공격: J / 돌진: 스페이스 / 힘 모으기: K 누르고 있기</p></div>
+<div id="bar"><button id="spear" data-c="spear" aria-pressed="true">창술사</button><button id="dual" data-c="dual" aria-pressed="false">듀얼블레이드</button><button id="chain" data-c="chain" aria-pressed="false">체인서</button><button id="crusher" data-c="crusher" aria-pressed="false">파쇄자</button><button id="atk">공격</button><button id="dash">돌진</button><button id="chg">힘 모으기</button><button id="zoom" aria-pressed="false">확대</button><p id="tip">이동: WASD·방향키 또는 바닥 누르기 / 공격: J / 돌진: 스페이스 / 힘 모으기: K 누르고 있기</p></div>
 <script type="module">
 import * as THREE from 'three';
 import { buildDual, loadB64 } from './model.js';
@@ -22,6 +22,8 @@ import { bakeMotions, MOVES as DUAL_MOVES } from './motions.js';
 import { SPEAR_MOVES } from './spear-motions.js';
 import { buildChain } from './chain.js';
 import { CHAIN_MOVES } from './chain-motions.js';
+import { buildCrusher } from './crusher.js';
+import { CRUSH_MOVES } from './crusher-motions.js';
 const $ = i => document.getElementById(i), V = (x, y, z) => new THREE.Vector3(x, y, z);
 const out = $('c'), ctx = out.getContext('2d'), gl = document.createElement('canvas');
 const R = new THREE.WebGLRenderer({ canvas: gl, antialias: false, preserveDrawingBuffer: true }); R.setPixelRatio(1); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -39,6 +41,7 @@ const CLS = {
   spear: { build: buildSpear, body: () => import('./spear-body.js'), moves: SPEAR_MOVES, combo: ['Cut1', 'Cut2', 'Cut3'], step: { Cut1: 5, Cut2: 3, Cut3: 4.5 }, head: 1.06, col: [[0, .2, .4], [.02, .55, .8], [.2, .8, .95], [.5, .2, .05]], line: [0x45d4e6, 0xe4f4ff] },
   dual: { build: buildDual, body: () => import('./body.js'), moves: DUAL_MOVES, combo: ['Cut1', 'Cut2', 'Cut3', 'Cut4'], step: { Cut1: 3, Cut2: 3, Cut3: 3, Cut4: 5 }, head: 1.12, col: [[.45, 0, .02], [.85, .01, .03], [1, .25, .2], [0, .6, .55]], line: [0xe04048, 0xf4e4e0] },
   chain: { build: buildChain, body: () => import('./chain-body.js'), moves: CHAIN_MOVES, combo: ['Cut1', 'Cut2', 'Cut3'], step: { Cut1: 3, Cut2: 3, Cut3: 3.5 }, burstV: .8, head: 1.04, col: [[.25, 0, .45], [.55, .2, .9], [.8, .62, 1], [.2, .3, 0]], line: [0xb070f0, 0xece4ff] },
+  crusher: { build: buildCrusher, body: () => import('./crusher-body.js'), moves: CRUSH_MOVES, combo: ['Cut1', 'Cut2', 'Cut3'], step: { Cut1: 2.5, Cut2: 2.5, Cut3: 3 }, burstV: 5, head: 1, col: [[.45, .12, 0], [1, .5, .05], [1, .85, .4], [0, .12, .3]], line: [0xffa040, 0xfff0d0] },
 };
 const P = new THREE.Group(); scene.add(P);
 async function make(id) { const c = CLS[id], [[hero, lib], body] = await Promise.all([load(), c.body()]), D = await c.build(hero, body.default); D.line.value = .011; D.bones.Head.scale.setScalar(c.head);

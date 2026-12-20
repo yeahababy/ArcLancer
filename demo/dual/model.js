@@ -58,6 +58,9 @@ export async function buildBody(gltf, data, cfg) {
     for (let i = 0; i < n; i++) { const w = fn(V(P.getX(i), P.getY(i), P.getZ(i)), i).filter(q => q[1] > 1e-4).sort((a, b) => b[1] - a[1]).slice(0, 4), t = w.reduce((a, q) => a + q[1], 0); w.forEach(([b, q], k) => { si[i * 4 + k] = ID[b]; sw[i * 4 + k] = q / t }) }
     geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); return [si, sw] };
   const [si, sw] = skinAttr(g, weight);
+  // tear = 높이(m): 그 아래에서 팔에 붙은 점과 몸에 붙은 점을 잇는 삼각형을 지움 (소매 끝이 코트에 붙어 만들어진 모델은 팔을 들면 그 다리가 길게 늘어나서)
+  if (cfg.tear) { const isArm = i => { let s = 0; for (let k = 0; k < 4; k++) if (/arm|hand|index|middle|ring|pinky|thumb/.test(bones[si[i * 4 + k]].name)) s += sw[i * 4 + k]; return s > .5 }, A = g.index.array, keep = [];
+    for (let i = 0; i < A.length; i += 3) { const a = A[i], b = A[i + 1], c = A[i + 2], ar = isArm(a); if ((ar !== isArm(b) || ar !== isArm(c)) && Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1]) < cfg.tear) continue; keep.push(a, b, c) } g.setIndex(keep) }
   const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: rampTex([185, 225, 255]), side: THREE.DoubleSide }), ink = new THREE.MeshBasicMaterial({ color: 0x14162a, side: THREE.BackSide }), line = { value: .0032 }, gain = { value: 1.35 };
   // 뽑힌 색이 어두워서 게임 조명에 맞게 밝기만 올림
   mat.onBeforeCompile = s => { s.uniforms.gain = gain; s.fragmentShader = 'uniform float gain;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = 1. - pow(1. - min(diffuseColor.rgb, 1.), vec3(gain));') };

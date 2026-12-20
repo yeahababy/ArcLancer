@@ -64,6 +64,8 @@ export function bakeMotions(D, C, MV = MOVES) {
     const turn = (s, d) => { const f = fore(s), z = V(0, 0, 1).applyQuaternion(f); return Q().setFromUnitVectors(z, d).multiply(f) };
     const rq = turn('r', ax); setW(B.hand_r, rq.clone().multiply(W.hand_r.q));
     if (Array.isArray(p.L)) { const l = p.L; limb('upperarm_l', 'lowerarm_l', 'hand_l', c.clone().addScaledVector(dir(l[0], l[1]).applyQuaternion(S), l[2]), V(.7, -.7, -.45).applyQuaternion(S), V(0, 0, -1)); setW(B.hand_l, fore('l').multiply(W.hand_l.q)); return }
+    // 무기에 왼손 자리(lgrip)가 있으면(절단사 가위) 그 자리를 바로 쥠
+    const lg = swords[0].lgrip; if (lg) { let off = palm.clone(); for (let n = 0; n < 3; n++) { limb('upperarm_l', 'lowerarm_l', 'hand_l', lg.getWorldPosition(V(0, 0, 0)).sub(off), V(.6, -.8, -.2).applyQuaternion(S), V(0, 0, -1)); const z = V(0, 0, 1).applyQuaternion(fore('l')), lq = turn('l', z.dot(ax) < 0 ? ax.clone().negate() : ax); off = palm.clone().applyQuaternion(lq); setW(B.hand_l, lq.multiply(W.hand_l.q)) } return }
     const mid = wp(B.hand_r).add(gripAt.clone().applyQuaternion(rq)), sh = wp(B.upperarm_l), reach = (W.upperarm_l.p.distanceTo(W.lowerarm_l.p) + W.lowerarm_l.p.distanceTo(W.hand_l.p)) * .985; let off = palm.clone();
     // 팔이 닿는 자리까지 자루를 따라 미끄러뜨림
     for (let n = 0; n < 4; n++) { let best = null, bd = 1e9; for (let q = 0; q <= 60; q++) { const u = p.L - q * .01, t = mid.clone().addScaledVector(ax, u).sub(off), over = Math.max(0, t.distanceTo(sh) - reach); const cost = over * 50 + q * .01 + (Math.abs(u) < .1 ? 1 : 0); if (cost < bd) { bd = cost; best = t } }

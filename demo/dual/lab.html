@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>동작 실험실</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;background:#202020;color:#ddd;font:13px system-ui}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head><body><canvas id="out"></canvas>
+<script type="module">
+// 동작 실험실: 직업 몸에 동작을 입혀 여러 순간을 한 장에 찍음 (영상 장면과 나란히 비교용)
+// ?c=직업&m=동작&n=장면 수&t0=&t1=&az=카메라 방위(도, 0 = 정면, 쉼표로 여러 줄)&el=내려다보는 각&cols=&s=칸 크기
+import * as THREE from 'three';
+import { makeClassBody } from './game-class.js';
+const q = new URLSearchParams(location.search), num = (k, d) => q.has(k) ? +q.get(k) : d;
+const { C, D } = await makeClassBody(q.get('c') || 'dual');
+const clip = C[q.get('m') || 'Walk']; if (!clip) { document.title = 'NO CLIP'; throw new Error('no clip') }
+const n = num('n', 16), t0 = num('t0', 0), t1 = num('t1', clip.duration), cols = num('cols', 8), s = num('s', 220), azs = (q.get('az') || '35').split(',').map(Number), el = num('el', 14) * Math.PI / 180;
+const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setSize(s, s * 1.15); R.shadowMap.enabled = true;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8a8f99);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, 1.8)); const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(2, 6, 3); sun.castShadow = true; scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshLambertMaterial({ color: 0x9aa0a8 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+scene.add(new THREE.GridHelper(12, 24, 0x7a7f88, 0x858a93));
+scene.add(D.root); D.root.traverse(o => { if (o.isMesh) o.castShadow = true });
+const cam = new THREE.PerspectiveCamera(30, 1 / 1.15, .1, 50), mx = new THREE.AnimationMixer(D.root), act = mx.clipAction(clip); act.play();
+const rows = Math.ceil(n / cols) * azs.length, out = document.getElementById('out'); out.width = cols * s; out.height = rows * s * 1.15; const g = out.getContext('2d'); g.font = '15px sans-serif';
+let k = 0;
+for (const az of azs) for (let i = 0; i < n; i++, k++) {
+  const t = n > 1 ? t0 + (t1 - t0) * i / (n - 1) : t0; act.time = Math.min(t, clip.duration - 1e-4); mx.update(0); D.root.updateMatrixWorld(true); D.sway?.(1 / 60, true, 0);
+  const a = az * Math.PI / 180, d = num('d', 4); cam.position.set(Math.sin(a) * d * Math.cos(el), .9 + d * Math.sin(el), Math.cos(a) * d * Math.cos(el)); cam.lookAt(0, .78, 0);
+  R.render(scene, cam); const x = (k % cols) * s, y = Math.floor(k / cols) * s * 1.15; g.drawImage(R.domElement, x, y);
+  g.fillStyle = '#ffe000'; g.fillText(t.toFixed(2) + (azs.length > 1 && !i ? '  az ' + az : ''), x + 4, y + 16);
+}
+document.title = 'READY';
+</script></body></html>

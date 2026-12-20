@@ -10,14 +10,15 @@ import { buildCrusher } from './crusher.js';
 import { CRUSH_MOVES } from './crusher-motions.js';
 import { buildCutter } from './cutter.js';
 import { CUT_MOVES } from './cutter-motions.js';
+import { withCommon } from './common-motions.js';
 
 // combo = 기본 공격 순서, step = 각 타의 앞으로 내딛는 속도, burstV = 힘 모으기 뒤 내지르는 속도(없으면 4 + 힘 × 9)
 export const NEW_CLS = {
-  spear: { build: buildSpear, body: () => import('./spear-body.js'), moves: SPEAR_MOVES, combo: ['Cut1', 'Cut2', 'Cut3', 'Cut4', 'Cut5', 'Cut6', 'Cut7', 'Cut8'], step: { Cut1: 5, Cut2: 2.5, Cut3: 2.5, Cut4: 3, Cut5: 5.5, Cut6: 2, Cut7: 3, Cut8: 4.5 }, head: 1.06 },
-  dual: { build: buildDual, body: () => import('./body.js'), moves: DUAL_MOVES, combo: ['Cut1', 'Cut2', 'Cut3', 'Cut4'], step: { Cut1: 3, Cut2: 3, Cut3: 3, Cut4: 5 }, head: 1.12 },
-  chain: { build: buildChain, body: () => import('./chain-body.js'), moves: CHAIN_MOVES, combo: ['Cut1', 'Cut2', 'Cut3'], step: { Cut1: 3, Cut2: 3, Cut3: 3.5 }, burstV: .8, head: 1.04 },
-  crusher: { build: buildCrusher, body: () => import('./crusher-body.js'), moves: CRUSH_MOVES, combo: ['Cut1', 'Cut2', 'Cut3'], step: { Cut1: 2.5, Cut2: 2.5, Cut3: 3 }, burstV: 5, head: 1 },
-  cutter: { build: buildCutter, body: () => import('./cutter-body.js'), moves: CUT_MOVES, combo: ['Cut1', 'Cut2', 'Cut3', 'Cut4'], step: { Cut1: 3, Cut2: 3, Cut3: 5, Cut4: 3.5 }, head: 1.05 },
+  spear: { build: buildSpear, body: () => import('./spear-body.js'), moves: withCommon(SPEAR_MOVES), combo: ['Cut1', 'Cut2', 'Cut3', 'Cut4', 'Cut5', 'Cut6', 'Cut7', 'Cut8'], step: { Cut1: 5, Cut2: 2.5, Cut3: 2.5, Cut4: 3, Cut5: 5.5, Cut6: 2, Cut7: 3, Cut8: 4.5 }, head: 1.06 },
+  dual: { build: buildDual, body: () => import('./body.js'), moves: withCommon(DUAL_MOVES), combo: ['Cut1', 'Cut2', 'Cut3', 'Cut4'], step: { Cut1: 3, Cut2: 3, Cut3: 3, Cut4: 5 }, head: 1.12 },
+  chain: { build: buildChain, body: () => import('./chain-body.js'), moves: withCommon(CHAIN_MOVES), combo: ['Cut1', 'Cut2', 'Cut3'], step: { Cut1: 3, Cut2: 3, Cut3: 3.5 }, burstV: .8, head: 1.04 },
+  crusher: { build: buildCrusher, body: () => import('./crusher-body.js'), moves: withCommon(CRUSH_MOVES), combo: ['Cut1', 'Cut2', 'Cut3'], step: { Cut1: 2.5, Cut2: 2.5, Cut3: 3 }, burstV: 5, head: 1 },
+  cutter: { build: buildCutter, body: () => import('./cutter-body.js'), moves: withCommon(CUT_MOVES), combo: ['Cut1', 'Cut2', 'Cut3', 'Cut4'], step: { Cut1: 3, Cut2: 3, Cut3: 5, Cut4: 3.5 }, head: 1.05 },
 };
 const assets = new URL('../../assets/', import.meta.url).href;
 export async function makeClassBody(id) {

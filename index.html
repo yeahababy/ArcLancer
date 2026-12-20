@@ -3013,7 +3013,7 @@ const charging = () => P.state === 'charge' || P.state === 'full';
 const hurtMul = () => P.state === 'full' || (P.spearOut && wheel && wheel.ten) ? VULN : 1;
 function setState(s, dur = 0) { P.sid = (P.sid || 0) + 1; P.state = s; P.t = 0; P.dur = dur; P.hitDone = false; P.hit2 = false; P.tp = false; P.hitSet.clear(); }
 function canAct(a) {
-  if (!running || hub || ED.open || P.state === 'dead' || P.state === 'ult' || P.state === 'getup' || P.state === 'nod') return false;
+  if (!running || hub || ED.open || P.state === 'dead' || P.state === 'ult' || P.state === 'getup' || P.state === 'nod' || STUN[P.state]) return false;
   if (a === 'dash') return P.dashCd <= 0 && P.state !== 'dash';
   if (P.spearOut) return false;
   if ((a === 'ult' || a === 'full') && P.ultCd > 0) return false;
@@ -3066,7 +3066,7 @@ function doAction(a) {
     const mv = getMove();
     P.relDir.copy(mv.lengthSq() > 0.01 ? mv.normalize() : fwd(P.facing));
     P.facing = Math.atan2(P.relDir.x, P.relDir.z); // the roll is a forward roll: face where it goes
-    setState('dash', NC ? 0.3 : DUR.dash); P.inv = NC ? 0.22 : 0.34; P.dashCd = 0.5; // a new class dashes (1.6 m in 0.12 s) instead of rolling
+    setState('dash', NC ? 0.45 : DUR.dash); P.inv = NC ? 0.3 : 0.34; P.dashCd = 0.5; // a new class dives into a forward roll (1.6 m)
     if (!Snd.play('dash', 0.25, rand(1.25, 1.4))) Snd.whoosh(0, 0.18, 1200, 400, 0.22); Snd.servo(0, 1.4, 0.6);
     smokeFX(P.pos.clone().setY(0.2), 3, 0.3, 0.9);
   } else if (a === 'straight') {
@@ -3439,7 +3439,7 @@ let touchRun = false;
 const SPRINT_MUL = 1.6;
 // sprinting: Shift held (or the mobile 달리기 toggle) while moving and not attacking
 const sprinting = () => P.state === 'idle' && running && !hub && !ED.open && (keys.ShiftLeft || keys.ShiftRight || touchRun) && getMove().lengthSq() > 0.04;
-const SPEED_MUL = { getup: 0, nod: 0, idle: 1, charge: 0.32, combo: 0.15, sweep1: 0.3, sweep2: 0.3, sweep3: 0.15, pierce: 0, thrust: 0.2, throw: 0.3, ult: 0, dash: 0, dead: 0, straight: 0, full: 0, smash: 0 };
+const SPEED_MUL = { getup: 0, nod: 0, stagger: 0, double: 0, crushed: 0, idle: 1, charge: 0.32, combo: 0.15, sweep1: 0.3, sweep2: 0.3, sweep3: 0.15, pierce: 0, thrust: 0.2, throw: 0.3, ult: 0, dash: 0, dead: 0, straight: 0, full: 0, smash: 0 };
 function nearestEnemy(maxD) {
   let best = null, bd = maxD;
   for (const e of enemies) { if (gone(e)) continue; const d = e.pos.distanceTo(P.pos); if (d < bd) { bd = d; best = e; } }
@@ -3653,7 +3653,7 @@ function updatePlayer(dt) {
       break;
     }
     case 'dash': {
-      if (PM.rig.cls) P.vel.copy(P.relDir).multiplyScalar(P.t < 0.12 ? 13 : P.t < 0.2 ? 2.5 : 0);
+      if (PM.rig.cls) P.vel.copy(P.relDir).multiplyScalar(P.t < 0.24 ? 6.5 : P.t < 0.34 ? 2.5 : 0); // the dive roll: 1.6 m over the roll
       else P.vel.copy(P.relDir).multiplyScalar(P.t < 0.32 ? 10 : 3);
       if (P.slip) P.walkV.copy(P.relDir).multiplyScalar(6); // a roll on ice slides on
       if (Math.random() < 0.5) emitSpark(P.pos.x, 0.05, P.pos.z, rand(-1, 1), rand(1, 2), rand(-1, 1), 0.25, 0.5);
@@ -4086,14 +4086,14 @@ function lancerAI(e, dt, d, dist, tYaw) {
         e.pos.addScaledVector(f, (e.reach / dur) * dt);
         if (Math.random() < 0.6) emitSpark(e.pos.x, 0.05, e.pos.z, -f.x * 4 + rand(-1, 1), rand(1, 3), -f.z * 4 + rand(-1, 1), 0.35, 0.8);
       }
-      if (!e.struck && P.inv <= 0 && e.pos.distanceTo(P.pos) < 1.0 + e.radius) { e.struck = true; hurtPlayer(e.dmg, f.clone()); }
+      if (!e.struck && P.inv <= 0 && e.pos.distanceTo(P.pos) < 1.0 + e.radius) { e.struck = true; hurtPlayer(e.dmg, f.clone(), 'stagger'); }
       if (e.t >= dur) {
         // phase 2+: the thrust chains into up to three lunges, re-aiming between each
         if (e.combo > 1) { e.combo--; e.state = 'windup'; e.t = 0; e.windDur = 0.34; e.line.visible = true; Snd.servo(0, 0.7, 0.7); }
         else { e.state = 'recover'; e.t = 0; e.recDur = e.boss ? 0.45 : 0.6; }
       }
     } else {
-      if (!e.struck && e.t >= 0.08) { e.struck = true; if (dist < 3.2 && P.inv <= 0) hurtPlayer(e.dmg, d.clone().divideScalar(dist || 1)); }
+      if (!e.struck && e.t >= 0.08) { e.struck = true; if (dist < 3.2 && P.inv <= 0) hurtPlayer(e.dmg, d.clone().divideScalar(dist || 1), 'double'); }
       if (e.t >= 0.35) { e.state = 'recover'; e.t = 0; e.recDur = e.boss ? 0.35 : 0.5; }
     }
   } else if (e.state === 'recover') {
@@ -4188,7 +4188,7 @@ function slam(c, r, dmg) {
   flareFX(c.clone().setY(1), 1.1, 0.4, 0.04, new THREE.Color(5, 0.9, 0.4));
   hitLightAt(c.clone().setY(1), 50);
   const d = new V3().subVectors(P.pos, c).setY(0), dist = d.length();
-  if (dist < r + 0.3 && P.inv <= 0 && !raid.clear) hurtPlayer(dmg, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing));
+  if (dist < r + 0.3 && P.inv <= 0 && !raid.clear) hurtPlayer(dmg, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing), 'crushed');
 }
 // summon: dark smoke rises beside the caster and spear knights step out of it a moment later (they fall with their master)
 function summonKnights(e) {
@@ -4217,7 +4217,7 @@ function spearRain(e) {
       onFire: c => {
         beamFX(c);
         const d = new V3().subVectors(P.pos, c).setY(0), dist = d.length();
-        if (dist < 1.6 && P.inv <= 0 && !raid.clear) hurtPlayer(14, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing));
+        if (dist < 1.6 && P.inv <= 0 && !raid.clear) hurtPlayer(14, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing), 'crushed');
       }
     });
   }
@@ -5269,7 +5269,9 @@ function animLancer(e) {
   // enraged: the armor smoulders; a phase change flares it white-hot
   applyHeat(e, e.state === 'roar' ? 0.8 : e.phaseN >= 3 ? 0.12 + 0.1 * Math.sin(time * 6) : 0);
 }
-function hurtPlayer(dmg, dir) {
+// new-class reactions to the big boss blows (motions copied from the user's reference clips, 12/21): a stun with its length, then idle
+const STUN = { stagger: 1.6, double: 3.4, crushed: 3.0 };
+function hurtPlayer(dmg, dir, kind = 'hit') {
   dmg *= (1 - CLS.def) * hurtMul(); // class defense; the lancer's openings
   P.hp -= dmg; P.inv = 0.6; if (P.state !== 'full') P.kv.addScaledVector(dir, 7); // a full charge holds its ground
   P.redT = HURT_TINT_T; P.hurtDir = dir.clone(); P.hurtT = 0.35; P.hurtId = (P.hurtId || 0) + 1;
@@ -5278,7 +5280,9 @@ function hurtPlayer(dmg, dir) {
   const c = P.pos.clone().setY(1.3); burst(c, dir, 30, 7, 0.8, 2, 0.5, 0.9); flashFX(c, 1.2, new THREE.Color(1.8, 0.45, 0.22), 0.12);
   const h = $('hurt'); h.classList.add('on'); setTimeout(() => h.classList.remove('on'), 60);
   if (P.state === 'charge') { stopCharge(); setState('idle'); }
-  if (P.hp <= 0) die();
+  if (P.hp <= 0) { die(); return; }
+  // a new class is knocked about by the boss's big blows (the full charge still holds its ground); safe while down so it can't be juggled
+  if (PM.rig?.cls && STUN[kind] && P.state !== 'full' && P.state !== 'ult') { stopCharge(); setState(kind, STUN[kind]); P.inv = Math.max(P.inv, STUN[kind] * 0.85); if (kind === 'crushed') P.kv.addScaledVector(dir, 4); }
 }
 // taking a hit tints the heroine red for a moment (emissive on her body materials, fading out)
 const HURT_TINT_T = 0.8;
@@ -5297,7 +5301,9 @@ function updateHurtTint(dt) {
   PM.tinted = k > 0;
 }
 function die() {
-  P.hp = 0; stopCharge(); setState('dead'); running = false; deadTimer = 1.6; dimTarget = 0;
+  P.hp = 0; stopCharge(); setState('dead'); running = false; dimTarget = 0;
+  // a new class falls in one of four ways and is seen to the ground before the game-over screen
+  if (PM.rig?.cls) { P.deathAnim = 'Death' + (1 + Math.floor(Math.random() * 4)); deadTimer = { Death1: 2.8, Death2: 2.2, Death3: 3.6, Death4: 3.6 }[P.deathAnim]; } else deadTimer = 1.6;
   if (Snd.play('dieVox', 0.6)) Snd.pv('body', 0.6, 0.8); else Snd.shatter(); smokeFX(P.pos.clone().setY(0.6), 6, 0.5, 2.2);
 }
 function updateWaves(dt) {
@@ -5382,8 +5388,9 @@ function animateClass(dt, fresh, hurtNew) {
   switch (st) {
     case 'idle': {
       const v = (P.slip ? P.wantV : P.vel).length();
-      if (P.hurtT > 0) r.play('HitChest', { loop: false, fade: 0.05, restart: hurtNew });
-      else if (v > 0.8) r.play('Run2', { speed: P.sprint ? 1.7 : 1.3, fade: 0.15 });
+      if (P.hurtT > 0) r.play('Hit1', { loop: false, fade: 0.05, restart: hurtNew });
+      // slow (wading, backing off, a light touch on the stick) walks; otherwise the run, quicker when sprinting
+      else if (v > 0.8) { if (v < 3.4) r.play('Walk', { speed: clamp(v / 1.5, 0.8, 1.9), fade: 0.2 }); else r.play('Run3', { speed: P.sprint ? 1.65 : 1.2, fade: 0.15 }); }
       else if (P.chainTimer > -1.2 && r.fought) r.play('Idle2', { fade: 0.18 });
       else { r.fought = false; r.play('Stand', { fade: 0.3 }); }
       break;
@@ -5391,14 +5398,17 @@ function animateClass(dt, fresh, hurtNew) {
     case 'getup': once('GetUp', 1.15, 0.02); break;
     case 'nod': once('Nod', 1.1, 0.25); break;
     case 'combo': once(P.combo); break;
-    case 'dash': once('Dash2', 1, 0.04); break;
+    case 'dash': once('Roll', 0.56 / 0.45, 0.04); break;
+    case 'stagger': once('Stagger', 1, 0.04); break;
+    case 'double': once('Double', 1, 0.04); break;
+    case 'crushed': once('Crushed', 1, 0.03); break;
     case 'charge': case 'full': r.play('Charge', { fade: 0.12 }); break;
     case 'pierce': case 'smash': once('Burst', 1, 0.03); break;
     case 'thrust': once(L[0], 1.2); break;
     case 'straight': once('Dash2', 0.9, 0.04); break;
     case 'throw': once(L[0], 0.9); break;
     case 'ult': if (P.t < 0.32) r.play('Charge', { fade: 0.08 }); else if (P.t < 0.62) r.play(L[L.length - 2], { loop: false, fade: 0.04 }); else r.play(L[L.length - 1], { loop: false, fade: 0.04 }); break;
-    case 'dead': r.play('Death', { loop: false, fade: 0.15 }); break;
+    case 'dead': r.play(P.deathAnim || 'Death1', { loop: false, fade: 0.12 }); break;
   }
   if (st !== 'idle' && st !== 'dead') r.fought = true;
   // charge glow on the weapon; the burst keeps the level it was let go at
@@ -6150,7 +6160,7 @@ function frame(now) {
   if (!noRender) renderFrame();
 }
 requestAnimationFrame(frame);
-if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impactCut, OPT, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE, pickRegion, inPool, get POOL() { return POOL; }, WIND, GUST, buildRoomIfAny, showVictory, toTitle,
+if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impactCut, OPT, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, hurtPlayer, pickClass, get CLASS_READY() { return CLASS_READY; }, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE, pickRegion, inPool, get POOL() { return POOL; }, WIND, GUST, buildRoomIfAny, showVictory, toTitle,
   // six bodies side by side in a relaxed stance: x positions are returned for framing
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);

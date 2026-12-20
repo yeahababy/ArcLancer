@@ -1,7 +1,7 @@
 // 듀얼블레이드 전용 동작: 손 위치와 칼 방향을 각도로 적어 두고, 팔다리를 역으로 풀어(IK) 클립으로 굽는다.
 // 각도 기준: 0 = 정면, + = 캐릭터의 왼쪽. 손 [방향, 높이각, 가슴에서 거리, 칼 방향, 칼 높이각], 발 [x, z, 방향, 들림]
 import * as THREE from 'three';
-const V = (x, y, z) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), X = V(1, 0, 0), Y = V(0, 1, 0);
+const V = (x, y, z) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1);
 const dir = (a, e) => V(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)), rot = (ax, a) => Q().setFromAxisAngle(ax, a);
 
 const idle = { hip: [0, -.1, 0], yaw: -.45, lean: .16, twist: .3, spin: 0, R: [-1.05, -.7, .42, -.75, -.4], L: [.25, -.12, .36, 1.45, -.45], FL: [.12, .2, .1, 0], FR: [-.17, -.2, -.65, 0] };
@@ -77,26 +77,28 @@ export function bakeMotions(D, C, MV = MOVES) {
       const b = B['hand_' + s], f = B['lowerarm_' + s].getWorldQuaternion(Q()).multiply(W['lowerarm_' + s].q.clone().invert()).multiply(W['hand_' + s].q), cur = swordY[i].clone().applyQuaternion(f);
       setW(b, Q().setFromUnitVectors(cur, dir(h[3], h[4]).applyQuaternion(S)).multiply(f)) }) }
   function pose(p) {
-    rest(); const S = rot(Y, p.spin), H = S.clone().multiply(rot(Y, p.yaw)), lean = a => rot(X, a);
-    const hp = V(p.hip[0], W.pelvis.p.y + p.hip[1], W.pelvis.p.z + p.hip[2]).applyQuaternion(S); B.pelvis.position.copy(B.pelvis.parent.worldToLocal(hp)); B.pelvis.updateMatrixWorld(true);
-    setW(B.pelvis, S.clone().multiply(lean(p.lean * .35)).multiply(rot(Y, p.yaw)).multiply(W.pelvis.q));
-    ['spine_01', 'spine_02', 'spine_03'].forEach((n, i) => setW(B[n], S.clone().multiply(lean(p.lean * (.55 + i * .22))).multiply(rot(Y, p.yaw + p.twist * (i + 1) / 3)).multiply(W[n].q)));
-    const hy = (p.yaw + p.twist) * .35; setW(B.neck_01, S.clone().multiply(rot(Y, hy)).multiply(lean(p.lean * .3)).multiply(W.neck_01.q)); setW(B.Head, S.clone().multiply(rot(Y, hy * .7)).multiply(lean(-.28)).multiply(W.Head.q));
-    arms(p, S);
+    // roll = 몸 전체를 골반 중심으로 [앞으로 숙임(+), 오른쪽으로 기울임(+)] — 구르기·쓰러짐·누움. 0이면 예전과 같음
+    // fly = 발 위치 기준: 0 = 바닥에 고정, 1 = 몸에 붙어 같이 돎(공중·누운 자세). head = 머리만 [숙임(+), 왼쪽으로 돌림(+)]
+    rest(); const S = rot(Y, p.spin), G = S.clone().multiply(rot(X, p.roll[0])).multiply(rot(Z, p.roll[1])), lean = a => rot(X, a);
+    const P0 = V(p.hip[0], W.pelvis.p.y + p.hip[1], W.pelvis.p.z + p.hip[2]), hp = P0.clone().applyQuaternion(S); B.pelvis.position.copy(B.pelvis.parent.worldToLocal(hp)); B.pelvis.updateMatrixWorld(true);
+    setW(B.pelvis, G.clone().multiply(lean(p.lean * .35)).multiply(rot(Y, p.yaw)).multiply(W.pelvis.q));
+    ['spine_01', 'spine_02', 'spine_03'].forEach((n, i) => setW(B[n], G.clone().multiply(lean(p.lean * (.55 + i * .22))).multiply(rot(Y, p.yaw + p.twist * (i + 1) / 3)).multiply(W[n].q)));
+    const hy = (p.yaw + p.twist) * .35; setW(B.neck_01, G.clone().multiply(rot(Y, hy)).multiply(lean(p.lean * .3 + p.head[0] * .4)).multiply(W.neck_01.q)); setW(B.Head, G.clone().multiply(rot(Y, hy * .7 + p.head[1])).multiply(lean(-.28 + p.head[0])).multiply(W.Head.q));
+    arms(p, G);
     // 다리: 발이 몸 뒤로 멀리 가면(런지 뒷발) 발볼을 바닥에 둔 채 뒤꿈치를 들어 올림 (평평하게 두면 정강이가 발등 쪽으로 너무 숙어 발목이 뭉개지고, 다리가 모자라서)
-    for (const [s, f, sg] of [['l', p.FL, 1], ['r', p.FR, -1]]) { const fw = V(Math.sin(f[2]) + sg * .12, .05, Math.cos(f[2])).applyQuaternion(S), Fq = S.clone().multiply(rot(Y, f[2])).multiply(rot(X, f[3] * 4)), T0 = V(f[0], W.foot_l.p.y + f[3], f[1]).applyQuaternion(S);
+    for (const [s, f, sg] of [['l', p.FL, 1], ['r', p.FR, -1]]) { const fw = V(Math.sin(f[2]) + sg * .12, .05, Math.cos(f[2])).applyQuaternion(G), Fq = G.clone().multiply(rot(Y, f[2])).multiply(rot(X, f[3] * 4 * (1 - p.fly))), F0 = V(f[0], W.foot_l.p.y + f[3], f[1]), T0 = F0.clone().applyQuaternion(S).lerp(F0.sub(V(0, W.pelvis.p.y, W.pelvis.p.z)).applyQuaternion(G).add(hp), p.fly);
       const bb = B['ball_' + s], toe = bb && W['ball_' + s].p.clone().sub(W['foot_' + s].p), ball = toe && T0.clone().add(toe.clone().applyQuaternion(Fq)), fwd = a => V(0, 0, 1).applyQuaternion(Fq.clone().multiply(rot(X, a))); let a = 0;
       for (; ; a += .08) { const T = toe && a ? ball.clone().sub(toe.clone().applyQuaternion(Fq.clone().multiply(rot(X, a)))) : T0; limb('thigh_' + s, 'calf_' + s, 'foot_' + s, T, fw, V(0, 0, 1));
         const ft = wp(B['foot_' + s]), shin = wp(B['calf_' + s]).sub(ft).normalize(); if (!toe || f[3] > .03 || a >= 1.1 || (ft.distanceTo(T) < .01 && shin.dot(fwd(a)) < .5)) break }
       setW(B['foot_' + s], Fq.clone().multiply(rot(X, a)).multiply(W['foot_' + s].q)); if (a && bb) setW(bb, Fq.clone().multiply(W['ball_' + s].q)) }
     hold() }
-  const mixv = (a, b, t) => typeof a === 'number' ? a + (b - a) * t : a.map((v, i) => v + (b[i] - v) * t), F = ['hip', 'yaw', 'lean', 'twist', 'spin', 'R', 'L', 'FL', 'FR'];
+  const mixv = (a, b, t) => typeof a === 'number' ? a + (b - a) * t : a.map((v, i) => v + (b[i] - v) * t), F = ['hip', 'yaw', 'lean', 'twist', 'spin', 'R', 'L', 'FL', 'FR', 'roll', 'fly', 'head'], DEF = { roll: [0, 0], fly: 0, head: [0, 0] }, val = (k, x) => k[x] ?? DEF[x];
   const out = {};
   for (const [name, m] of Object.entries(MV)) {
     open = free && Array.isArray(m.L || m.keys[0].L); const dur = m.base ? C[m.base].duration : m.keys.at(-1).t, n = Math.round(dur * 60), T = [], R = {}, P = []; list.forEach(b => R[b.name] = []);
     for (let f = 0; f <= n; f++) { const t = Math.min(dur, f / n * dur); T.push(t);
       if (m.base) { rest(); grab(C[m.base], Math.min(t, dur - 1e-4)); const sp = B.spine_01.getWorldQuaternion(Q()); setW(B.spine_01, rot(X, m.lean).multiply(sp)); setW(B.neck_01, rot(X, .1).multiply(W.neck_01.q)); setW(B.Head, rot(X, -.28).multiply(W.Head.q)); const b = Math.sin(t / dur * Math.PI * 4) * .07; const bob = h => Array.isArray(h) ? h.map((v, i) => i === 1 ? v + b : v) : h; arms({ R: bob(m.R), L: bob(m.L) }, Q()); hold() }
-      else { let i = 0; while (i < m.keys.length - 2 && t > m.keys[i + 1].t) i++; const a = m.keys[i], b = m.keys[i + 1], u = (t - a.t) / (b.t - a.t), e = m.lin && i >= m.lin[0] && i < m.lin[1] ? u : u * u * (3 - 2 * u), p = {}; F.forEach(x => p[x] = mixv(a[x], b[x], e)); pose(p) }
+      else { let i = 0; while (i < m.keys.length - 2 && t > m.keys[i + 1].t) i++; const a = m.keys[i], b = m.keys[i + 1], u = (t - a.t) / (b.t - a.t), e = m.lin && i >= m.lin[0] && i < m.lin[1] ? u : u * u * (3 - 2 * u), p = {}; F.forEach(x => p[x] = mixv(val(a, x), val(b, x), e)); pose(p) }
       list.forEach(b => { const r = R[b.name], q = b.quaternion.clone(), j = r.length; if (j && r[j - 4] * q.x + r[j - 3] * q.y + r[j - 2] * q.z + r[j - 1] * q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w); r.push(q.x, q.y, q.z, q.w) }); P.push(...B.pelvis.position.toArray()) }
     mx.stopAllAction(); out[name] = new THREE.AnimationClip(name, dur, [...list.map(b => new THREE.QuaternionKeyframeTrack(b.name + '.quaternion', T, R[b.name])), new THREE.VectorKeyframeTrack('pelvis.position', T, P)]) }
   mx.uncacheRoot(root); rest(); return out;

@@ -921,6 +921,17 @@ const Snd = {
     this.nz(t, 0.6).connect(this.filt('lowpass', 500, 1.5)).connect(this.env(t, 0.004, 0.6, 0.5));
     this.metal(1.3);
   },
+  /* a landed blow in three layers, on the same frame as the picture: a sub punch (pitch drops, the weight), a short
+     bright scrape on top (the foil-like hiss) and the weapon's own colour. heavy = 0..1 */
+  hit(p = 1, weapon = 'spear', heavy = 0) {
+    if (!this.ok()) return; const t = this.t();
+    const o = this.osc('sine', 115 + heavy * 20, t, 0.3); o.frequency.exponentialRampToValueAtTime(36, t + 0.12 + heavy * 0.1); o.connect(this.env(t, 0.001, (0.55 + heavy * 0.4) * p, 0.14 + heavy * 0.12));
+    this.nz(t, 0.05).connect(this.filt('highpass', 5200)).connect(this.env(t, 0.0005, 0.55 * p, 0.035));
+    if (weapon === 'crusher') { this.thud(0.7 * p + heavy * 0.3); return; }
+    if (weapon === 'chain') { this.clang(0.6 * p); for (let i = 1; i <= 3; i++) this.nz(t + i * 0.035, 0.02).connect(this.filt('bandpass', 4200 + i * 500, 3)).connect(this.env(t + i * 0.035, 0.001, 0.25 * p / i, 0.02)); return; }
+    if (weapon === 'cutter') { this.clang(0.75 * p); this.nz(t + 0.06, 0.03).connect(this.filt('bandpass', 3000, 2)).connect(this.env(t + 0.06, 0.001, 0.5 * p, 0.025)); return; } // the snip
+    if (heavy > 0.5) this.thud(0.6 * p); else this.clang(p);
+  },
   crackle(d, dur, v) {
     if (!this.ok()) return; const t = this.t(d);
     const hp = this.filt('highpass', 2400); hp.connect(this.master);
@@ -2653,14 +2664,16 @@ let USE_SKIN = null;
    Five classes share the moveset (3-hit sweep, pierce, throw, flash strike, roll); they differ in the weapon in hand
    (and the one thrown as the wheel) and in their numbers: spd scales attack animations and timings, dmg scales every
    blow, hp is max health, def cuts incoming damage. Every weapon is built along +z from the grip, like the spear. */
-// the five new classes (demo/dual): each is her own heroine with her own body, weapon and moves. reach / arc = the
-// basic attack's range (m) and half-angle (rad)
+// the five new classes (demo/dual): each is her own heroine with her own body, weapon and moves. arc = the basic
+// attack's half-angle (rad). The range comes from the moves themselves (measureReach: where the weapon tip goes);
+// reach (m) is only the fallback before the body has loaded
+const REACH_GIVE = 0.15;
 const CLASSES = {
-  spear: { name: '창술사', weapon: 'spear', hits: 8, spd: 1.2, dmg: 0.8, hp: 100, def: 0, reach: 3.4, arc: 0.8, desc: '긴 창 8연타 · 빠르고 멀리 닿지만 한 방은 약함' },
-  dual: { name: '듀얼블레이드', weapon: 'dual', hits: 4, spd: 1.3, dmg: 0.75, hp: 90, def: 0, reach: 2.7, arc: 1.3, desc: '쌍검 4연타 · 가장 빠른 연타, 짧은 거리' },
-  chain: { name: '체인서', weapon: 'chain', hits: 3, spd: 1.0, dmg: 0.95, hp: 95, def: 0, reach: 3.9, arc: 1.4, desc: '사슬낫 3연타 · 넓고 멀리 휘두름, 힘 모아 던지기' },
-  crusher: { name: '파쇄자', weapon: 'crusher', hits: 3, spd: 0.75, dmg: 1.6, hp: 125, def: 0.15, reach: 3.1, arc: 1.3, desc: '대형 해머 3연타 · 느리지만 파괴적, 튼튼함' },
-  cutter: { name: '절단사', weapon: 'cutter', hits: 4, spd: 0.95, dmg: 1.1, hp: 105, def: 0.05, reach: 3.1, arc: 1.0, desc: '대형 가위 4연타 · 벌려 찌르고 싹둑, 균형형' }
+  spear: { name: '창술사', weapon: 'spear', hits: 8, spd: 1.2, dmg: 0.8, hp: 100, def: 0, reach: 1.9, arc: 0.8, desc: '긴 창 8연타 · 빠르고 멀리 닿지만 한 방은 약함' },
+  dual: { name: '듀얼블레이드', weapon: 'dual', hits: 4, spd: 1.3, dmg: 0.75, hp: 90, def: 0, reach: 1.5, arc: 1.3, desc: '쌍검 4연타 · 가장 빠른 연타, 짧은 거리' },
+  chain: { name: '체인서', weapon: 'chain', hits: 3, spd: 1.0, dmg: 0.95, hp: 95, def: 0, reach: 1.3, arc: 1.4, desc: '사슬낫 3연타 · 넓게 휘두름, 힘 모아 던지기' },
+  crusher: { name: '파쇄자', weapon: 'crusher', hits: 3, spd: 0.75, dmg: 1.6, hp: 125, def: 0.15, reach: 1.7, arc: 1.3, desc: '대형 해머 3연타 · 느리지만 파괴적, 튼튼함' },
+  cutter: { name: '절단사', weapon: 'cutter', hits: 4, spd: 0.95, dmg: 1.1, hp: 105, def: 0.05, reach: 1.9, arc: 1.0, desc: '대형 가위 4연타 · 벌려 찌르고 싹둑, 균형형' }
 };
 // Q / E / R per class: [action, name, short pad label, description, hold?]. Classes without their own set yet use SKILLS_BASE
 const SKILLS_BASE = [
@@ -2768,8 +2781,26 @@ function makeClassRig(b) {
       }
     };
   }
+  r.reach ||= measureReach(r);
   r.cur = null; r.curName = ''; r.mx.stopAllAction(); r.play('Stand'); r.mx.update(0); r.root.updateMatrixWorld(true); r.D.sway(0, true);
   return r;
+}
+/* how far each combo blow really reaches: play the move once (body at the origin, facing +z) and keep the farthest the
+   weapon's tip gets from the feet, flat on the floor, during its cut. The hit test uses this, so a blow lands only
+   where the blade visibly goes (the numbers in CLASSES used to reach 1.5-3 m past the tip) */
+function measureReach(r) {
+  const { D, C, mv, mx, root } = r, out = {}, p = new V3(), dt = 1 / 120, tips = D.swords.slice(0, r.cls.id === 'dual' ? 2 : 1);
+  const kp = root.position.clone(), ky = root.rotation.y; root.position.set(0, 0, 0); root.rotation.set(0, 0, 0);
+  for (const n of r.cls.c.combo) {
+    const M = mv[n]; if (!M || !M.cut || !C[n]) continue;
+    mx.stopAllAction(); const a = mx.clipAction(C[n]); a.reset(); a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; a.play();
+    let t = 0, far = 0;
+    while (t < M.cut[1]) { mx.update(dt); root.updateMatrixWorld(true); D.pre?.(n, a.time, dt, 0, n); root.updateMatrixWorld(true); t += dt;
+      if (t >= M.cut[0]) for (const w of tips) { w.tip.getWorldPosition(p); far = Math.max(far, Math.hypot(p.x, p.z)); } }
+    out[n] = far;
+  }
+  mx.stopAllAction(); root.position.copy(kp); root.rotation.y = ky;
+  return out;
 }
 function buildClassPlayer(b, old) {
   const rig = makeClassRig(b), D = rig.D, w = D.swords[0];
@@ -3016,18 +3047,40 @@ function releaseCharge() {
 }
 
 /* ---------------- combat ---------------- */
+/* ---------------- hit feel: one landed blow, one call ----------------
+   hit(contacts, power) fires every layer of the blow together, on the same frame:
+   freeze (hit-stop) · the view kicked along the blow with a short zoom punch · flash and light · sparks, and on
+   heavier blows sparks dragged along the floor with a short scar · the sound (sub punch + bright scrape + weapon).
+   contacts = [{ at, dir }] (one per enemy struck), power = 1..10 (5 a normal hit, 9 a finisher).
+   One place to tune the feel, and the same shape as an engine's hit event if the game ever moves. */
+let zoomPunch = 0;
 function hitFX(contact, dir, power) {
   burst(contact, dir, 24 + power * 5, 8 + power * 0.8, 0.55, 2.5, 0.7);
   burst(contact, dir.clone().negate(), 6 + power, 5, 0.9, 2, 0.4);
   flashFX(contact, 1.3 + power * 0.16, new THREE.Color(6, 3, 1.2), 0.14);
   if (power >= 8) flareFX(contact, 0.7 + power * 0.04, 0.22, 0.03);
-  hitLightAt(contact, 30 + power * 6);
+  // sparks dragged along the floor in the direction of the blow, so it reads as speed and weight
+  if (power >= 5) {
+    const n = 6 + power * 2;
+    for (let k = 0; k < n; k++) { const s = rand(4, 9 + power * 0.6), a = rand(-0.35, 0.35), c = Math.cos(a), si = Math.sin(a); emitSpark(contact.x, 0.06, contact.z, (dir.x * c - dir.z * si) * s, rand(0.2, 1.2), (dir.x * si + dir.z * c) * s, rand(0.2, 0.45), 1.1); }
+  }
+  if (power >= 8) scorchFX(contact.clone().addScaledVector(dir, -0.2), contact.clone().addScaledVector(dir, 0.9 + power * 0.08), 0.22, 1.6);
 }
-function onHit(n, power, sound = true) {
-  hitstop = Math.max(hitstop, Math.min(0.13, 0.04 + power * 0.007));
-  shake = Math.min(1.1, shake + 0.12 + power * 0.025);
-  if (sound) { const v = Math.min(1.3, 0.5 + power * 0.06); if (power >= 8) Snd.thud(v); else Snd.clang(v); Snd.crackle(0, 0.1 + power * 0.01, 0.05 + power * 0.005); }
-  hitCombo += n; comboTimer = 2.6;
+function hit(contacts, power, sound = true) {
+  if (!contacts.length) return;
+  const heavy = clamp((power - 5) / 4, 0, 1);
+  // freeze: 35 ms on a light hit up to about 95 ms on a finisher
+  hitstop = Math.max(hitstop, Math.min(0.1, 0.035 + power * 0.0065));
+  shake = Math.min(1.1, shake + 0.1 + power * 0.022);
+  // the view: kicked along the blow (not random), plus a short zoom in
+  const d = new V3(); for (const c of contacts) { d.add(c.dir); hitFX(c.at, c.dir, power); }
+  if (d.lengthSq() > 0.001) camKick.addScaledVector(d.normalize(), 0.06 + power * 0.016);
+  if (camKick.length() > 0.45) camKick.setLength(0.45);
+  zoomPunch = Math.max(zoomPunch, 0.012 + power * 0.0045);
+  hitLightAt(contacts[0].at, 30 + power * 6);
+  if (power >= 8) impactFlash();
+  if (sound) { Snd.hit(Math.min(1.25, 0.55 + power * 0.06), CLS.weapon, heavy); Snd.crackle(0, 0.08 + power * 0.01, 0.05 + power * 0.005); }
+  hitCombo += contacts.length; comboTimer = 2.6;
   const el = $('combo'); $('comboN').textContent = hitCombo;
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('on', 'pop');
 }
@@ -3043,8 +3096,6 @@ function damageEnemy(e, dmg, dir, power) {
   e.hp -= dmg; e.flash = crit ? 0.11 : 0.07; e.hitId = (e.hitId || 0) + 1; e.heat = Math.min(1.4, e.heat + 0.35 + power * 0.06);
   // game feel: squash the body at the moment of impact (held through the hit-stop), then spring back with a stretch
   e.sq = Math.max(e.sq || 0, Math.min(0.3, (e.big ? 0.08 : 0.12) + power * 0.018)); e.sqV = 0;
-  camKick.addScaledVector(dir, 0.05 + power * 0.014); if (camKick.length() > 0.42) camKick.setLength(0.42);
-  if (power >= 8) impactFlash();
   e.kv.addScaledVector(dir, power * (e.big ? 0.45 : 1));
   if (!e.big || power >= 9) {
     if (e.state === 'windup') { e.state = 'walk'; e.cd = 0.8; e.ring.visible = false; if (e.line) e.line.visible = false; }
@@ -3105,13 +3156,14 @@ function attackCone(range, half, dmg, power, yaw = P.attackYaw, center = P.pos) 
     if (dist > e.radius + 0.5) { const ang = Math.acos(clamp(_r.dot(f) / dist, -1, 1)); if (ang > half) continue; }
     hits.push(e);
   }
+  const contacts = [];
   for (const e of hits) {
     const dir = new V3().subVectors(e.pos, center).setY(0);
     if (dir.lengthSq() < 0.001) dir.copy(f); dir.normalize();
-    const contact = e.pos.clone().addScaledVector(dir, -e.radius).setY(1.15 * e.scale);
-    damageEnemy(e, dmg, dir, power); hitFX(contact, dir, power);
+    contacts.push({ at: e.pos.clone().addScaledVector(dir, -e.radius).setY(1.15 * e.scale), dir });
+    damageEnemy(e, dmg, dir, power);
   }
-  if (hits.length) onHit(hits.length, power);
+  hit(contacts, power);
   return hits.length;
 }
 function attackLine(origin, dir, len, width, dmg, power) {
@@ -3123,11 +3175,12 @@ function attackLine(origin, dir, len, width, dmg, power) {
     const perp = Math.abs(_r.x * dir.z - _r.z * dir.x); if (perp > width + e.radius) continue;
     hits.push(e);
   }
+  const contacts = [];
   for (const e of hits) {
-    const contact = e.pos.clone().setY(1.15 * e.scale);
-    damageEnemy(e, dmg, dir, power); hitFX(contact, dir, power);
+    contacts.push({ at: e.pos.clone().setY(1.15 * e.scale), dir: dir.clone() });
+    damageEnemy(e, dmg, dir, power);
   }
-  if (hits.length) onHit(hits.length, power);
+  hit(contacts, power);
   return hits.length;
 }
 function sweepFX(yaw, a0, a1, r0, r1, y, tilt, big) {
@@ -3392,8 +3445,10 @@ function updatePlayer(dt) {
       if (M && !P.hitDone && P.t >= (M.cut[0] + M.cut[1]) / 2) {
         P.hitDone = true;
         const L = NC.c.combo, last = P.combo === L[L.length - 1], dmg = last ? 20 : 11, pw = last ? 9 : 5;
-        if (M.stab) { const n = attackLine(P.pos, f, CLS.reach + 0.5, 0.55, dmg, pw); if (!n) streakFX(P.pos.clone().addScaledVector(f, 0.6).setY(1.1), f, CLS.reach - 0.4, 0.25, 0.18); }
-        else attackCone(CLS.reach, CLS.arc, dmg, pw);
+        // the blade's real reach for this blow (measured from the move), plus a little give for the step still carrying her in
+        const reach = (PM.rig.reach && PM.rig.reach[P.combo] || CLS.reach) + REACH_GIVE;
+        if (M.stab) { const n = attackLine(P.pos, f, reach, 0.45, dmg, pw); if (!n) streakFX(P.pos.clone().addScaledVector(f, 0.6).setY(1.1), f, reach - 0.6, 0.25, 0.18); }
+        else attackCone(reach, CLS.arc, dmg, pw);
         if (last) { shake = Math.min(1.1, shake + 0.15); smokeFX(P.pos.clone().addScaledVector(f, 1.2).setY(0.2), 3, 0.4, 0.9); }
       }
       break;
@@ -5447,14 +5502,16 @@ function updateCamera(dt) {
     t.x += (Math.random() - 0.5) * s; t.z += (Math.random() - 0.5) * s;
     if (OPT.shake) t.addScaledVector(camKick, -motionScale);
     camKick.multiplyScalar(Math.exp(-13 * dt));
-    placeIso(t, ISO.vh * k);
+    const zp = OPT.shake ? zoomPunch * motionScale : 0; zoomPunch *= Math.exp(-11 * dt); // zoom punch on a landed blow
+    placeIso(t, ISO.vh * k * (1 - zp));
     sun.position.set(P.pos.x - 6, 14, P.pos.z + 5); sun.target.position.copy(P.pos);
     dimLevel = lerp(dimLevel, dimTarget, 1 - Math.exp(-(dimTarget > dimLevel ? 30 : 5) * dt));
     $('dim').style.opacity = dimLevel.toFixed(3);
     return;
   }
   camera = persp;
-  camera.position.copy(camTarget).addScaledVector(camOff, k);
+  const zp = OPT.shake ? zoomPunch * motionScale : 0; zoomPunch *= Math.exp(-11 * dt);
+  camera.position.copy(camTarget).addScaledVector(camOff, k * (1 - zp));
   shake = Math.max(0, shake - dt * 1.7);
   const s = OPT.shake ? shake * shake * 0.6 * motionScale : 0;
   camera.position.x += (Math.random() - 0.5) * s; camera.position.y += (Math.random() - 0.5) * s; camera.position.z += (Math.random() - 0.5) * s;

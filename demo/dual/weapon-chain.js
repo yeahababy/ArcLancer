@@ -3,9 +3,10 @@
 // 원점 = 오른손이 쥐는 자리(코어 바로 아래, 650,1320), 단위 = 미터, +y = 낫머리 쪽, +z = 앞면(코어 보석)
 // 사슬과 추는 손에 붙이지 않고 chain.js 에서 줄 흔들림으로 따로 움직임 (weapon_carry 02: 왼손이 사슬을 잡고 추가 늘어짐)
 import * as THREE from 'three';
-const S = 1 / 2200, AX = [.489, -.872], U0 = 650, V0 = 1320;
-// 그림 좌표 → 무기 좌표
-export const at = (u, v) => [((u - U0) * -AX[1] + (v - V0) * AX[0]) * S, ((u - U0) * AX[0] + (v - V0) * AX[1]) * S];
+// 12/21 게임에서 너무 짧아 보여서 키움: 그림 배율 1/2200 → 1/1800, 자루를 EXT만큼 늘림(코어·낫머리를 위로 밀어 올림)
+const S = 1 / 1800, AX = [.489, -.872], U0 = 650, V0 = 1320, EXT = .26, HEAD_V = 1200;
+// 그림 좌표 → 무기 좌표 (코어 아래 HEAD_V보다 위쪽 = 낫머리·코어는 자루 연장만큼 위로)
+export const at = (u, v) => [((u - U0) * -AX[1] + (v - V0) * AX[0]) * S, ((u - U0) * AX[0] + (v - V0) * AX[1]) * S + (v < HEAD_V ? EXT : 0)];
 const ramp = new THREE.DataTexture(new Uint8Array([110, 175, 255]), 3, 1, THREE.RedFormat); ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
 const toon = (c, e = 0) => new THREE.MeshToonMaterial({ color: c, gradientMap: ramp, side: THREE.DoubleSide, emissive: e });
 export const M = { edge: toon(0xc58cff, 0x5a1aa0), body: toon(0x4a4a55), dark: toon(0x2c2c34), steel: toon(0x8c8c98), gold: toon(0xb39256), braid: toon(0x9a5ce0, 0x2a0a50), glow: new THREE.MeshBasicMaterial({ color: 0xa65cff }), hot: new THREE.MeshBasicMaterial({ color: 0xe2c4ff }) };

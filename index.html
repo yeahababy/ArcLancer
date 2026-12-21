@@ -3041,6 +3041,7 @@ let best = 0; try { best = +localStorage.getItem('arcLancerBest') || 0; } catch 
 
 // durations follow the mocap clips: SlashA×1.25, SlashB×1.2, SwordOverhead×1.5, Dash, Throw×1.6, Roll×3.2
 const DUR = { sweep1: 0.36, sweep2: 0.44, sweep3: 0.7, pierce: 0.5, thrust: 0.35, throw: 0.55, ult: 1.15, dash: 0.42, straight: 0.55, smash: 0.65 };
+const ROLL_T = 0.34; // the new classes' dodge roll (was 0.45: read as sluggish, the body arrived before the roll finished)
 const CANCEL = { sweep1: 0.26, sweep2: 0.3, sweep3: 0.5, pierce: 0.38, thrust: 0.24, throw: 0.45, straight: 0.45, smash: 0.5 };
 const HIT_AT = { sweep1: 0.24, sweep2: 0.25, sweep3: 0.33 };
 const ULT_CD = 7;
@@ -3103,7 +3104,7 @@ function doAction(a) {
     const mv = getMove();
     P.relDir.copy(mv.lengthSq() > 0.01 ? mv.normalize() : fwd(P.facing));
     P.facing = Math.atan2(P.relDir.x, P.relDir.z); // the roll is a forward roll: face where it goes
-    setState('dash', NC ? 0.45 : DUR.dash); P.inv = NC ? 0.3 : 0.34; P.dashCd = 0.5; // a new class dives into a forward roll (1.6 m)
+    setState('dash', NC ? ROLL_T : DUR.dash); P.inv = NC ? 0.3 : 0.34; P.dashCd = 0.5; // a new class dives into a forward roll (about 1.9 m)
     if (!Snd.play('dash', 0.25, rand(1.25, 1.4))) Snd.whoosh(0, 0.18, 1200, 400, 0.22); Snd.servo(0, 1.4, 0.6);
     smokeFX(P.pos.clone().setY(0.2), 3, 0.3, 0.9);
   } else if (a === 'straight') {
@@ -3816,7 +3817,8 @@ function updatePlayer(dt) {
       break;
     }
     case 'dash': {
-      if (PM.rig.cls) P.vel.copy(P.relDir).multiplyScalar(P.t < 0.24 ? 6.5 : P.t < 0.34 ? 2.5 : 0); // the dive roll: 1.6 m over the roll
+      // the dive roll: most of the ground covered in the first half, a short slide out of it (about 1.9 m in ROLL_T)
+      if (PM.rig.cls) P.vel.copy(P.relDir).multiplyScalar(P.t < 0.18 ? 9 : P.t < 0.26 ? 3.5 : 0);
       else P.vel.copy(P.relDir).multiplyScalar(P.t < 0.32 ? 10 : 3);
       if (P.slip) P.walkV.copy(P.relDir).multiplyScalar(6); // a roll on ice slides on
       if (Math.random() < 0.5) emitSpark(P.pos.x, 0.05, P.pos.z, rand(-1, 1), rand(1, 2), rand(-1, 1), 0.25, 0.5);
@@ -5559,7 +5561,7 @@ function animateClass(dt, fresh, hurtNew) {
     case 'getup': once('GetUp', 1.15, 0.02); break;
     case 'nod': once('Nod', 1.1, 0.25); break;
     case 'combo': once(P.combo); break;
-    case 'dash': once('Roll', 0.56 / 0.45, 0.04); break;
+    case 'dash': once('Roll', 0.56 / ROLL_T, 0.04); break; // the 0.56 s roll clip squeezed into the dash
     case 'charge': case 'full': r.play('Charge', { fade: 0.12 }); break;
     case 'pierce': case 'smash': once('Burst', 1, 0.03); break;
     case 'thrust': once(L[0], 1.2); break;

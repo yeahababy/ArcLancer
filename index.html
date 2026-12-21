@@ -716,6 +716,7 @@ try {
   if (o) for (const k of ['sfx', 'bgm']) if (typeof o[k] === 'number') OPT[k] = clamp(o[k], 0, 1);
   if (o && typeof o.shake === 'boolean') OPT.shake = o.shake;
   if (o && typeof o.pixel === 'boolean') OPT.pixel = o.pixel;
+  if (o && typeof o.mute === 'boolean') OPT.mute = o.mute; // M / 소리 OFF is remembered
   if (!o || o.bgmV !== 4) OPT.bgm = 0.2; // the soundtrack starts at 20% for everyone once (50%, then 30% were too loud)
 } catch (e) {}
 const saveOpt = () => { try { localStorage.setItem('arcLancerOpt', JSON.stringify(OPT)); } catch (e) {} };
@@ -763,9 +764,18 @@ const Snd = {
   },
   pack: null, smp: {},
   // recorded one-shot; false when it isn't available, so the caller can fall back to a synthesized sound
+  // crowding guard: at most FEEL.SND_VOICES at once, and one take isn't restarted within FEEL.SND_SAME s (a swing through
+  // five knights used to stack five copies of the same sound). A refused sound returns a silent stand-in (truthy), so the
+  // caller doesn't fall back to its synthesized version and pile that on instead
+  live: 0, lastAt: {},
+  SILENT: { g: { gain: { value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} } }, playbackRate: { value: 1 }, stop() {} },
   play(k, v = 1, rate = 1, d = 0) {
     if (!this.ok() || !this.smp[k]) return false;
+    const now = this.ctx.currentTime;
+    if (this.live >= FEEL.SND_VOICES || (d === 0 && now - (this.lastAt[k] ?? -1) < FEEL.SND_SAME)) return this.SILENT;
+    this.lastAt[k] = now; this.live++;
     const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = this.smp[k]; s.playbackRate.value = rate; g.gain.value = v;
+    s.onended = () => { this.live--; };
     s.g = g; s.connect(g).connect(this.master); s.start(this.t(d)); return s;
   },
   // one of a sound's takes (body1, body2 ...) at random, never the same one twice running; false when none is loaded
@@ -1113,6 +1123,10 @@ const Snd = {
 /* ---------------- FX system ---------------- */
 const FX = [];
 const addFX = o => FX.push(o);
+// crowding guard: past FX_SOFT live effects the purely cosmetic ones (flash, flare, slash mark, floor scar) are skipped;
+// warnings (telegraph), hits and gameplay effects are always added. Sparks: at most SPARK_FRAME new ones per frame
+const FX_SOFT = 260, SPARK_FRAME = 700;
+const fxFull = () => FX.length >= FX_SOFT;
 function updateFX(dt) { for (let i = FX.length - 1; i >= 0; i--) if (!FX[i].update(dt)) { FX[i].dispose && FX[i].dispose(); FX.splice(i, 1); } }
 
 const ORANGE = new V3(2.6, 0.9, 0.22), HOT = new V3(3.6, 2.6, 1.8), DEEP = new V3(1.6, 0.35, 0.08), VIOLET = new V3(1.6, 0.5, 3.2), PINK = new V3(2.4, 0.7, 2.6);
@@ -1215,6 +1229,7 @@ void main(){
 const slashGeo = new THREE.PlaneGeometry(1, 1); slashGeo.translate(0.5, 0, 0);
 const _sa = new V3(), _sb = new V3();
 function slashMarkFX(at, dir, power) {
+  if (fxFull()) return;
   _sa.copy(at).project(camera); _sb.copy(at).add(dir).project(camera);
   const asp = camera.isOrthographicCamera ? (camera.right - camera.left) / (camera.top - camera.bottom) : camera.aspect;
   const sa = Math.atan2(_sb.y - _sa.y, (_sb.x - _sa.x) * (asp || 1)) + Math.PI / 2 + rand(-0.55, 0.55);
@@ -1258,6 +1273,7 @@ function scorchMat(len, arc = 0, taper = 0.12) {
 }
 const scorchGeo = new THREE.PlaneGeometry(1, 1); scorchGeo.translate(0, 0.5, 0); scorchGeo.rotateX(Math.PI / 2);
 function scorchFX(a, b, width = 0.36, life = 3, live = false) {
+  if (!live && fxFull()) return { setEnd() {}, release() {} };
   const mat = scorchMat(1, 0, live ? 0.04 : 0.12);
   const m = new THREE.Mesh(scorchGeo, mat); m.frustumCulled = false;
   const y = 0.015 + Math.random() * 0.006;
@@ -1307,10 +1323,12 @@ function makeFlare(tint = new THREE.Color(5, 2.4, 0.9)) {
   };
 }
 function flareFX(pos, size, dur = 0.3, peak = 0.06, tint) {
+  if (fxFull()) return;
   const f = makeFlare(tint); let t = 0;
   addFX({ update(dt) { t += dt; const k = t < peak ? t / peak : 1 - (t - peak) / (dur - peak); f.set(pos, Math.max(0, k), size); return t < dur; }, dispose() { f.dispose(); } });
 }
 function flashFX(pos, size, col, dur = 0.16) {
+  if (fxFull()) return;
   const mat = new THREE.SpriteMaterial({ map: glowTex, color: col, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false });
   const s = new THREE.Sprite(mat); s.position.copy(pos); scene.add(s);
   let t = 0;
@@ -1332,7 +1350,7 @@ function hitLightAt(p, i = 40) { hitLight.position.copy(p).setY(p.y + 0.4); hitL
 
 /* sparks */
 const SPARK_MAX = 3000;
-const sp = { p: new Float32Array(SPARK_MAX * 3), v: new Float32Array(SPARK_MAX * 3), life: new Float32Array(SPARK_MAX), max: new Float32Array(SPARK_MAX), heat: new Float32Array(SPARK_MAX), cur: 0 };
+const sp = { p: new Float32Array(SPARK_MAX * 3), v: new Float32Array(SPARK_MAX * 3), life: new Float32Array(SPARK_MAX), max: new Float32Array(SPARK_MAX), heat: new Float32Array(SPARK_MAX), cur: 0, frameN: 0 };
 const sparkPos = new Float32Array(SPARK_MAX * 6), sparkCol = new Float32Array(SPARK_MAX * 6);
 const sparkGeo = new THREE.BufferGeometry();
 sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -1340,6 +1358,7 @@ sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3).setUsage(T
 const sparkLines = new THREE.LineSegments(sparkGeo, new THREE.LineBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }));
 sparkLines.frustumCulled = false; scene.add(sparkLines);
 function emitSpark(x, y, z, vx, vy, vz, life, heat = 1) {
+  if (sp.frameN >= SPARK_FRAME) return; sp.frameN++; // reset each frame in frame()
   const i = sp.cur++ % SPARK_MAX, j = i * 3;
   sp.p[j] = x; sp.p[j + 1] = y; sp.p[j + 2] = z; sp.v[j] = vx; sp.v[j + 1] = vy; sp.v[j + 2] = vz;
   sp.life[i] = sp.max[i] = life; sp.heat[i] = heat;
@@ -2799,7 +2818,7 @@ function renderKeys() {
     + '<span><kbd>Space</kbd>회피</span><span><kbd>Shift</kbd>달리기</span><span><kbd>ESC</kbd>메뉴</span>';
   $('ovCtl').innerHTML = '<dt><kbd>WASD</kbd> <kbd>방향키</kbd></dt><dd>이동 · 방향키로 움직이면 가까운 적을 자동 조준</dd><dt><kbd>좌클릭</kbd> <kbd>F</kbd></dt><dd>기본 공격 ' + CLS.hits + '연격</dd>'
     + S.map((s, i) => `<dt><kbd>${K[i]}</kbd>${s[4] ? ' 길게' : ''}</dt><dd><b>${s[1]}</b> · ${s[3]}</dd>`).join('')
-    + '<dt><kbd>Space</kbd> <kbd>Shift</kbd></dt><dd>돌진(1.6m, 지나는 동안 무적) · 누르고 있으면 달리기</dd>';
+    + '<dt><kbd>Space</kbd></dt><dd>회피(구르는 동안 무적)</dd><dt><kbd>Shift</kbd></dt><dd>누르고 있으면 달리기</dd>';
   document.querySelectorAll('.pad[data-slot]').forEach(p => { p.textContent = S[p.dataset.slot][2]; });
   $('ultName').textContent = S[2][1];
 }
@@ -2992,6 +3011,11 @@ const gone = e => e.dead || e.state === 'rise' || e.state === 'drop' || e.air;
 function applyHeat(e, extra = 0) {
   // struck: the whole body flashes blood-red (not white-hot) for a few frames
   if (e.flash > 0) { e.mats.forEach((m, i) => { m.emissive.setRGB(1, 0.06, 0.04); m.emissiveIntensity = i ? 1.1 : 2.2; }); return; }
+  // the "now" cue: past FEEL.TELL_AT of a wind-up the body blinks white (15 Hz), a colour no heat or hit uses
+  if (e.state === 'windup' && e.t / (e.windDur || 1) > FEEL.TELL_AT) {
+    const on = Math.sin(e.t * 94) > -0.2 ? 1 : 0.25;
+    e.mats.forEach((m, i) => { m.emissive.setRGB(1, 0.95, 0.85); m.emissiveIntensity = on * (i ? 0.5 : 1.0); }); return;
+  }
   const h = clamp(e.heat, 0, 1.4);
   _hc.copy(HEAT_LO).lerp(HEAT_HI, clamp(h - 0.3, 0, 1));
   e.mats.forEach((m, i) => { m.emissive.copy(_hc); m.emissiveIntensity = (Math.min(h, 1.1) * 1.35 + extra) * (i ? 0.45 : 1) + 0.02; });
@@ -3006,14 +3030,14 @@ function makeEnemy(type, x, z) {
   addGreatsword(rig, { armor, under, trim });
   const ringMat = dangerMat();
   const ring = new THREE.Mesh(ringGeo, ringMat); ring.position.y = 0.03; ring.visible = false; rig.root.add(ring);
-  const lineMat = ringMat.clone();
+  const lineMat = ringMat.clone(); lineMat.side = THREE.DoubleSide; // lineGeo faces the floor: one-sided it was culled, the rush lane never showed
   const line = new THREE.Mesh(lineGeo, lineMat); line.position.y = 0.03; line.visible = false; rig.root.add(line);
   rig.root.position.set(x, -2.4, z); scene.add(rig.root);
   const e = {
     kind: 'sword', rig, root: rig.root, mats: [armor, under, trim], ring, ringMat, line, lineMat, extra: [lineMat], type, big, scale: s,
     hp: big ? 110 : 40, pos: new V3(x, 0, z), prev: new V3(x, 0, z), mv: new V3(), kv: new V3(), facing: 0, state: 'rise', t: 0, cd: rand(0.6, 1.6),
     flash: 0, heat: 0, stagger: 0, hitId: 0, phase: Math.random() * 6, moving: 0,
-    speed: (big ? 1.25 : 1.9) + Math.min(wave, 10) * 0.05, radius: big ? 0.75 : 0.5, dmg: big ? 18 : 10,
+    speed: (big ? 1.25 : 1.9) + Math.min(raid.depth || 0, 10) * 0.05, // room depth: `wave` is a display string ("2/4") and gave NaN radius: big ? 0.75 : 0.5, dmg: big ? 18 : 10,
     windDur: big ? 0.8 : 0.55, attack: 'overhead'
   };
   e.speed *= rand(0.88, 1.12);
@@ -3044,6 +3068,24 @@ const DUR = { sweep1: 0.36, sweep2: 0.44, sweep3: 0.7, pierce: 0.5, thrust: 0.35
 const ROLL_T = 0.34; // the new classes' dodge roll (was 0.45: read as sluggish, the body arrived before the roll finished)
 const CANCEL = { sweep1: 0.26, sweep2: 0.3, sweep3: 0.5, pierce: 0.38, thrust: 0.24, throw: 0.45, straight: 0.45, smash: 0.5 };
 const HIT_AT = { sweep1: 0.24, sweep2: 0.25, sweep3: 0.33 };
+/* game feel numbers (12/21 gameplay audit): every tuning knob the audit touched, in one place */
+const FEEL = {
+  BUF_MIN: 0.35, BUF_PAD: 0.12, BUF_MAX: 0.8,         // input buffer (s): kept until the move's cancel point + pad, at least MIN
+  STOP_BASE: 0.035, STOP_PER: 0.0065, STOP_MAX: 0.1,  // hit-stop (s) = base + power × per, capped
+  SHAKE_BASE: 0.1, SHAKE_PER: 0.022, SHAKE_MAX: 1.1,  // screen shake added per landed blow
+  GLANCE_STOP: 0.02,                                    // a blow off an invulnerable body: a short tick, no combo, no score
+  BREAK_POWER: 5,                                       // common enemies: weaker blows (spin, chip) no longer cancel an attack
+  ARMOR_AT: 0.6,                                        // ...and nothing cancels it past 60 % of the wind-up
+  POISE: 2.5, POISE_DECAY: 0.2, POISE_IMMUNE: 4,        // bosses: break after ~3 heavy blows (power ≥ 8), forget 1 per 5 s, then 4 s unbreakable
+  BOSS_FLINCH: 0.1,                                     // a boss hit without breaking only flinches (s), and keeps its attack
+  CHARGE_CD: 3.5,                                       // 힘 모으기: cooldown after a real (≥ 25 %) release
+  COMBO_MUL_MAX: 2,                                     // score multiplier from the combo stops at ×2
+  AIM_CONE: 1.1, AIM_NEAR: 2.5,                         // keyboard auto-aim while moving: within ±63° of the move, or within 2.5 m
+  RUSH_HALF: 0.75,                                      // a rush hits within 0.75 m of its line = the drawn warning's half width
+  TELL_AT: 0.55,                                        // wind-up: the body blinks white past this fraction (the "now" cue)
+  SND_VOICES: 28, SND_SAME: 0.035                       // at most 28 recorded sounds at once; one sound not restarted within 35 ms
+  // particle limits live by the FX system (SPARK_FRAME, FX_SOFT): it is set up before this table exists
+};
 const ULT_CD = 7;
 const FULL_CD = 30; // seconds between full charges, counted from the release (a cancelled one costs nothing)
 const FULL_T = 3, VULN = 1.1; // lancer: seconds to a full charge; damage taken while charging or while the spear is away
@@ -3055,6 +3097,7 @@ function canAct(a) {
   if (a === 'dash') return P.dashCd <= 0 && P.state !== 'dash';
   if (P.spearOut) return false;
   if ((a === 'ult' || a === 'full') && P.ultCd > 0) return false;
+  if (a === 'charge' && P.chgCd > 0) return false;
   if (P.state === 'idle') return true;
   if (charging()) return false;
   const c = P.state === 'combo' ? PM.rig.cls?.c.moves[P.combo]?.cut?.[1] : CANCEL[P.state]; return c !== undefined && P.t >= c;
@@ -3063,7 +3106,14 @@ function act(a) {
   if (!running || paused) return;
   if (hub || ED.open) { if (hub && a !== 'dash') hubInteract(); return; } // prologue: any attack button talks
   if ((a === 'ult' || a === 'full') && P.ultCd > 0) return;
-  if (canAct(a)) doAction(a); else buffer = { a, t: 0.35 };
+  if (a === 'charge' && P.chgCd > 0) { Snd.servo(0, 1.6, 0.3); return; } // still cooling down: a short dry click, nothing queued
+  if (canAct(a)) doAction(a); else buffer = { a, t: bufferTime() };
+}
+// an early press waits for the current move's cancel point (real seconds, the move clock runs at atkMul) plus a pad
+function bufferTime() {
+  const c = P.state === 'combo' ? PM.rig.cls?.c.moves[P.combo]?.cut?.[1] : CANCEL[P.state];
+  const left = c !== undefined ? Math.max(0, c - P.t) / atkMul() : 0;
+  return clamp(left + FEEL.BUF_PAD, FEEL.BUF_MIN, FEEL.BUF_MAX);
 }
 function stopCharge() {
   if (chargeSnd) { chargeSnd.stop(); chargeSnd = null; }
@@ -3147,7 +3197,7 @@ function releaseCharge() {
   const lvl = P.charge; footRing.release(); stopCharge(); P.groundHit = false;
   P.attackYaw = P.facing;
   if (lvl < 0.25) { setState('thrust', DUR.thrust); P.relLevel = 0; Snd.servo(0, 1.1); Snd.whoosh(0.03, 0.15, 900, 3200, 0.22); return; }
-  P.relLevel = lvl; setState('pierce', DUR.pierce);
+  P.relLevel = lvl; setState('pierce', DUR.pierce); P.chgCd = FEEL.CHARGE_CD; // no more endless boss-breaking charges
   if (lvl >= 0.9) Snd.duck(0.13 / atkMul()); else Snd.servo(0, 0.7, 1.2); // a full charge goes silent just before it lands
 }
 
@@ -3158,7 +3208,7 @@ function releaseCharge() {
    heavier blows sparks dragged along the floor with a short scar · the sound (sub punch + bright scrape + weapon).
    contacts = [{ at, dir }] (one per enemy struck), power = 1..10 (5 a normal hit, 9 a finisher).
    One place to tune the feel, and the same shape as an engine's hit event if the game ever moves. */
-let zoomPunch = 0;
+let zoomPunch = 0, hitSndT = -1;
 function hitFX(contact, dir, power) {
   burst(contact, dir, 24 + power * 5, 8 + power * 0.8, 0.55, 2.5, 0.7);
   burst(contact, dir.clone().negate(), 6 + power, 5, 0.9, 2, 0.4);
@@ -3175,9 +3225,9 @@ function hitFX(contact, dir, power) {
 function hit(contacts, power, sound = true) {
   if (!contacts.length) return;
   const heavy = clamp((power - 5) / 4, 0, 1);
-  // freeze: 35 ms on a light hit up to about 95 ms on a finisher
-  hitstop = Math.max(hitstop, Math.min(0.1, 0.035 + power * 0.0065));
-  shake = Math.min(1.1, shake + 0.1 + power * 0.022);
+  // freeze: 35 ms on a light hit up to about 95 ms on a finisher (FEEL.STOP_*)
+  hitstop = Math.max(hitstop, Math.min(FEEL.STOP_MAX, FEEL.STOP_BASE + power * FEEL.STOP_PER));
+  shake = Math.min(FEEL.SHAKE_MAX, shake + FEEL.SHAKE_BASE + power * FEEL.SHAKE_PER);
   // the view: kicked along the blow (not random), plus a short zoom in
   const d = new V3(); for (const c of contacts) { d.add(c.dir); hitFX(c.at, c.dir, power); }
   if (d.lengthSq() > 0.001) camKick.addScaledVector(d.normalize(), 0.06 + power * 0.016);
@@ -3185,15 +3235,21 @@ function hit(contacts, power, sound = true) {
   zoomPunch = Math.max(zoomPunch, 0.012 + power * 0.0045);
   hitLightAt(contacts[0].at, 30 + power * 6);
   if (power >= 8) impactFlash();
-  if (sound) { Snd.hit(Math.min(1.25, 0.55 + power * 0.06), CLS.weapon, heavy); Snd.crackle(0, 0.08 + power * 0.01, 0.05 + power * 0.005); }
+  // the synthesized hit is several voices: two blows inside 30 ms (a crowd in one swing) share one
+  if (sound && time - hitSndT > 0.03) { hitSndT = time; Snd.hit(Math.min(1.25, 0.55 + power * 0.06), CLS.weapon, heavy); Snd.crackle(0, 0.08 + power * 0.01, 0.05 + power * 0.005); }
   hitCombo += contacts.length; comboTimer = 2.6;
   const el = $('combo'); $('comboN').textContent = hitCombo;
   el.classList.remove('pop'); void el.offsetWidth; el.classList.add('on', 'pop');
 }
+// returns false when the blow glanced off (no damage): callers then give it no contact, no hit-stop layer, no combo
+let glanceT = -1;
 function damageEnemy(e, dmg, dir, power) {
-  if (e.invuln > 0) { // phase change: blows glance off
+  if (e.invuln > 0) { // phase change: blows glance off — a short tick and a dull ring, nothing that reads as a landed hit
     const c = e.pos.clone().addScaledVector(dir, -e.radius).setY(1.2 * e.scale);
-    if (e.shield) e.shield.hit(dir); else burst(c, dir.clone().negate(), 6, 5, 0.8, 1, 0.3, 0.6); return;
+    if (e.shield) e.shield.hit(dir); else burst(c, dir.clone().negate(), 6, 5, 0.8, 1, 0.3, 0.6);
+    hitstop = Math.max(hitstop, FEEL.GLANCE_STOP);
+    if (time - glanceT > 0.08) { glanceT = time; Snd.metal(0.22); }
+    return false;
   }
   dmg *= CLS.dmg; // class damage
   const crit = Math.random() < CRIT_CHANCE;
@@ -3203,20 +3259,34 @@ function damageEnemy(e, dmg, dir, power) {
   // game feel: squash the body at the moment of impact (held through the hit-stop), then spring back with a stretch
   e.sq = Math.max(e.sq || 0, Math.min(0.3, (e.big ? 0.08 : 0.12) + power * 0.018)); e.sqV = 0;
   e.kv.addScaledVector(dir, power * (e.big ? 0.45 : 1));
-  if (!e.big || power >= 9) {
+  /* interrupting (audit P0: a boss could be chained forever, every finisher cancelled its wind-up):
+     common enemies — only blows of power ≥ BREAK_POWER, and never past ARMOR_AT of the wind-up;
+     bosses / brutes — heavy blows (power ≥ 8) fill a poise gauge; at POISE it breaks once, then POISE_IMMUNE s of armor */
+  const wind = e.state === 'windup' ? e.t / (e.windDur || 1) : 0;
+  let brk = false;
+  if (e.big) {
+    if (power >= 8 && !(e.poiseImm > 0)) e.poise = (e.poise || 0) + 1;
+    if (e.poise >= FEEL.POISE) {
+      brk = true; e.poise = 0; e.poiseImm = FEEL.POISE_IMMUNE;
+      const c = e.pos.clone().setY(1.6 * e.scale); flareFX(c, 1.3, 0.3, 0.03); Snd.play('ring', 0.3, 0.7) || Snd.metal(0.6);
+      dmgNumber(e, 0, false, '브레이크');
+    }
+  } else brk = power >= FEEL.BREAK_POWER && wind < FEEL.ARMOR_AT;
+  if (brk) {
     if (e.state === 'windup') { e.state = 'walk'; e.cd = 0.8; e.ring.visible = false; if (e.line) e.line.visible = false; }
-    e.stagger = Math.max(e.stagger, power >= 8 ? 0.45 : power >= 3 ? 0.25 : 0.12);
+    e.stagger = Math.max(e.stagger, e.big ? 0.6 : power >= 8 ? 0.45 : 0.25);
     e.hitAnim = Math.random() < 0.5 ? 'HitChest' : 'HitHead';
     if (e.state === 'recover') { e.state = 'walk'; e.cd = Math.max(e.cd, 0.8); }
-  }
-  score += Math.round(dmg * (1 + hitCombo * 0.05));
+  } else if (!e.big && e.state === 'walk' && power >= 3) e.stagger = Math.max(e.stagger, 0.12); // a nudge, no cancel
+  score += Math.round(dmg * Math.min(FEEL.COMBO_MUL_MAX, 1 + hitCombo * 0.05));
   // the boss can't be burst past a phase: hp stops at the threshold and the next phase begins
   if (e.type === 'boss' && e.phaseN < 3) {
     const th = PHASE_AT[e.phaseN] * e.maxHp;
-    if (e.hp <= th) { e.hp = th; startPhase(e, e.phaseN + 1); return; }
+    if (e.hp <= th) { e.hp = th; startPhase(e, e.phaseN + 1); return true; }
   }
-  if (e.type === 'mini' && e.phaseN < e.phases && e.hp <= MINI_PHASE_AT * e.maxHp) { e.hp = MINI_PHASE_AT * e.maxHp; miniPhase(e); return; }
+  if (e.type === 'mini' && e.phaseN < e.phases && e.hp <= MINI_PHASE_AT * e.maxHp) { e.hp = MINI_PHASE_AT * e.maxHp; miniPhase(e); return true; }
   if (e.hp <= 0) killEnemy(e, dir);
+  return true;
 }
 function killEnemy(e, dir) {
   e.dead = true; disposeEnemy(e);
@@ -3266,8 +3336,8 @@ function attackCone(range, half, dmg, power, yaw = P.attackYaw, center = P.pos, 
   for (const e of hits) {
     const dir = new V3().subVectors(e.pos, center).setY(0);
     if (dir.lengthSq() < 0.001) dir.copy(f); dir.normalize();
-    contacts.push({ at: e.pos.clone().addScaledVector(dir, -e.radius).setY(1.15 * e.scale), dir });
-    damageEnemy(e, dmg, dir, power);
+    const at = e.pos.clone().addScaledVector(dir, -e.radius).setY(1.15 * e.scale);
+    if (damageEnemy(e, dmg, dir, power)) contacts.push({ at, dir });
   }
   hit(contacts, power);
   return hits.length;
@@ -3283,8 +3353,8 @@ function attackLine(origin, dir, len, width, dmg, power) {
   }
   const contacts = [];
   for (const e of hits) {
-    contacts.push({ at: e.pos.clone().setY(1.15 * e.scale), dir: dir.clone() });
-    damageEnemy(e, dmg, dir, power);
+    const at = e.pos.clone().setY(1.15 * e.scale);
+    if (damageEnemy(e, dmg, dir, power)) contacts.push({ at, dir: dir.clone() });
   }
   hit(contacts, power);
   return hits.length;
@@ -3329,8 +3399,7 @@ function comboContact(M, t) {
       if (!at) continue;
       P.hitSet.add(e); at.y = clamp(at.y, 0.3, 1.9 * e.scale);
       const away = new V3().subVectors(e.pos, P.pos).setY(0); if (away.lengthSq() < 1e-4) away.copy(sw); away.normalize();
-      damageEnemy(e, dmg, away.lerp(sw, 0.4).normalize(), pw);
-      contacts.push({ at, dir: sw.clone() });
+      if (damageEnemy(e, dmg, away.lerp(sw, 0.4).normalize(), pw)) contacts.push({ at, dir: sw.clone() });
     }
     // the hammer meets the floor on its way down
     if (classId === 'crusher' && !P.groundHit && o.t.y < 0.3 && o.pt.y - o.t.y > 0.004) { P.groundHit = true; groundImpact(o.t.clone().setY(0.04), sw, pw, dmg, contacts); }
@@ -3349,7 +3418,8 @@ function groundImpact(at, dir, pw, dmg, contacts) {
     if (gone(e) || P.hitSet.has(e)) continue;
     const d = new V3().subVectors(e.pos, at).setY(0); if (d.length() > 0.55 + e.radius) continue;
     P.hitSet.add(e); if (d.lengthSq() > 1e-4) d.normalize(); else d.copy(dir);
-    damageEnemy(e, dmg * 0.7, d, pw); contacts.push({ at: e.pos.clone().addScaledVector(d, -e.radius).setY(0.5), dir: d });
+    const at2 = e.pos.clone().addScaledVector(d, -e.radius).setY(0.5);
+    if (damageEnemy(e, dmg * 0.7, d, pw)) contacts.push({ at: at2, dir: d });
   }
   // nobody there: the floor alone still answers with a thud and a jolt
   if (!contacts.length && dmg) { shake = Math.min(1.1, shake + 0.12 + pw * 0.015); hitstop = Math.max(hitstop, 0.03); zoomPunch = Math.max(zoomPunch, 0.01 + pw * 0.003); Snd.hit(0.6 + pw * 0.04, 'crusher', 1); }
@@ -3479,16 +3549,16 @@ function updateWheel(dt) {
   W.tick -= dt; W.contact = Math.max(0, W.contact - dt * 4);
   const turn = Math.floor(W.ang / (Math.PI * 2) + 1e-6);
   if (W.ten ? turn > W.turn : W.tick <= 0) {
-    W.tick = 0.1; W.turn = turn; let n = 0;
+    W.tick = Math.max(0, W.tick + 0.1); W.turn = turn; let n = 0; // += keeps 10 blows/s at any frame rate (= 0.1 gave 144 Hz ~13 % more)
     for (const e of enemies) {
       if (gone(e)) continue;
       if (e.pos.distanceTo(W.pos) < e.radius + 1.3) {
         const dir = W.dir.clone();
         const contact = e.pos.clone().addScaledVector(W.dir, -e.radius).setY(1.0 * e.scale);
         if (W.ten) {
-          damageEnemy(e, 8, dir, 0);
-          if (!gone(e) && !(e.invuln > 0) && Math.random() < SPIN_KB) { e.kv.addScaledVector(dir, e.big ? 11 : 20); e.stagger = Math.max(e.stagger, 0.5); W.kb = (W.kb || 0) + 1; Snd.thud(0.8); }
-        } else damageEnemy(e, 6, dir, 1.6);
+          if (!damageEnemy(e, 8, dir, 0)) continue; // glanced: no sparks, no combo
+          if (!gone(e) && Math.random() < SPIN_KB) { e.kv.addScaledVector(dir, e.big ? 11 : 20); if (!e.big) e.stagger = Math.max(e.stagger, 0.5); W.kb = (W.kb || 0) + 1; Snd.thud(0.8); }
+        } else if (!damageEnemy(e, 6, dir, 1.6)) continue;
         n++;
         burst(contact, new V3(W.dir.x * 0.3, 1.2, W.dir.z * 0.3), 22, 10, 0.7, 3, 0.7);
         flareFX(contact, 0.55, 0.12, 0.02);
@@ -3621,7 +3691,10 @@ function autoYaw(maxD) {
   for (const e of enemies) {
     if (gone(e)) continue;
     const d = e.pos.distanceTo(P.pos); if (d > maxD) continue;
-    const y = Math.atan2(e.pos.x - P.pos.x, e.pos.z - P.pos.z), s = d * (moving ? 1 + Math.abs(angDiff(my, y)) : 1);
+    const y = Math.atan2(e.pos.x - P.pos.x, e.pos.z - P.pos.z);
+    // moving: only enemies ahead of the held direction (±AIM_CONE), or right next to her, may turn the swing
+    if (moving && d > FEEL.AIM_NEAR && Math.abs(angDiff(my, y)) > FEEL.AIM_CONE) continue;
+    const s = d * (moving ? 1 + Math.abs(angDiff(my, y)) : 1);
     if (s < bs) { bs = s; yaw = y; }
   }
   return yaw;
@@ -3648,7 +3721,7 @@ function updateAim() {
 }
 const WADE = 0.55; // walking speed in the shallows; rolls and skills keep theirs
 function updatePlayer(dt) {
-  P.t += dt * atkMul(); P.swT += dt; P.inv = Math.max(0, P.inv - dt); P.dashCd -= dt; P.chainTimer -= dt; P.ultCd = Math.max(0, P.ultCd - dt); P.hurtT = (P.hurtT || 0) - dt;
+  P.t += dt * atkMul(); P.swT += dt; P.inv = Math.max(0, P.inv - dt); P.dashCd -= dt; P.chainTimer -= dt; P.ultCd = Math.max(0, P.ultCd - dt); P.chgCd = Math.max(0, (P.chgCd || 0) - dt); P.hurtT = (P.hurtT || 0) - dt;
   if (buffer) { buffer.t -= dt; if (buffer.t <= 0) buffer = null; }
   const mv = running && !(hub && hub.talking) ? getMove() : new V3();
   const st = P.state;
@@ -3712,7 +3785,7 @@ function updatePlayer(dt) {
       // kept small (12/21): the wind round her feet shows how far the charge has come, and a big flare hid her and hurt the eyes
       if (chargeFlare) chargeFlare.set(tp, 0.12 + P.charge * 0.3 + Math.random() * 0.03 * P.charge, 1.1);
       if (P.charge >= 1 && !P.chargeReady) { P.chargeReady = true; Snd.ready(); }
-      if (Math.random() < 0.3 + P.charge) { const tt = PM.tipAnchor.getWorldPosition(new V3()); emitSpark(tt.x, tt.y, tt.z, rand(-3, 3), rand(-1, 3), rand(-3, 3), rand(0.1, 0.3), 0.8 + P.charge); }
+      if (Math.random() < (0.3 + P.charge) * dt * 60) { const tt = PM.tipAnchor.getWorldPosition(new V3()); /* per second, not per frame */ emitSpark(tt.x, tt.y, tt.z, rand(-3, 3), rand(-1, 3), rand(-3, 3), rand(0.1, 0.3), 0.8 + P.charge); }
       if (!chargeHeld) releaseCharge();
       break;
     }
@@ -3722,7 +3795,7 @@ function updatePlayer(dt) {
       const tt = PM.tipAnchor.getWorldPosition(new V3());
       if (chargeFlare) chargeFlare.set(tt, 0.1 + P.charge * 0.28 + Math.random() * 0.04 * P.charge, 1.1); // small: the pose has to stay readable
       if (P.charge >= 1 && !P.chargeReady) { P.chargeReady = true; Snd.ready(); flareFX(tt, 1.6, 0.35, 0.03); burst(tt, null, 40, 7, 0.6, 2, 0.5); }
-      if (Math.random() < 0.3 + P.charge) emitSpark(tt.x, tt.y, tt.z, rand(-3, 3), rand(-1, 3), rand(-3, 3), rand(0.1, 0.3), 0.8 + P.charge);
+      if (Math.random() < (0.3 + P.charge) * dt * 60) emitSpark(tt.x, tt.y, tt.z, rand(-3, 3), rand(-1, 3), rand(-3, 3), rand(0.1, 0.3), 0.8 + P.charge);
       if (!chargeHeld && P.t > 0.15) releaseFull();
       break;
     }
@@ -3878,10 +3951,16 @@ function hopAway(e, nd, side = 0) {
 
 /* sword knights: overhead chop, two-hit combo, or a running lunge from mid range */
 const SWORD_ATK = {
-  overhead: { wind: 0.55, anim: 'SwordOverhead', hold: 0.45 },
-  combo: { wind: 0.42, anim: 'SlashA', hold: 0.18 },
+  overhead: { wind: 0.55, anim: 'SwordOverhead', hold: 0.45, ring: 2.1 + 0.56 }, // reach + the step taken before the blow lands
+  combo: { wind: 0.42, anim: 'SlashA', hold: 0.18, ring: 2.0 + 0.4 },
   lunge: { wind: 0.6, anim: 'Dash', hold: 0.28 }
 };
+// a rush along the facing: struck when her centre is inside the drawn lane (half width RUSH_HALF) the body sweeps this frame
+const RUSH_LINE_X = FEEL.RUSH_HALF * 2 / 0.55; // lineGeo is 0.55 wide
+function rushHits(e, f, speed) {
+  const x = P.pos.x - e.pos.x, z = P.pos.z - e.pos.z, along = x * f.x + z * f.z;
+  return along > -(speed * SIMDT + 0.3) && along < e.radius + 0.3 && Math.abs(x * f.z - z * f.x) < FEEL.RUSH_HALF;
+}
 function swordAI(e, dt, d, dist, tYaw) {
   const nd = d.clone().divideScalar(dist || 1), f = fwd(e.facing);
   if (e.state === 'walk') {
@@ -3906,8 +3985,9 @@ function swordAI(e, dt, d, dist, tYaw) {
     e.pos.addScaledVector(e.vel, dt);
     const k = e.t / e.windDur;
     if (k < 0.75) e.facing = angLerp(e.facing, tYaw, 1 - Math.exp(-4 * dt));
-    if (e.attack === 'lunge') { e.line.scale.set(1, 1, 4.2); e.lineMat.opacity = 0.2 + 0.8 * k; }
-    else { e.ring.scale.setScalar(lerp(0.4, e.big ? 1.9 : 1.7, k)); e.ringMat.opacity = 0.3 + 0.7 * k; }
+    // the warning is its true size from the first frame (it used to grow, and stopped ~1 m short of the real reach); only its strength rises
+    if (e.attack === 'lunge') { e.line.scale.set(RUSH_LINE_X, 1, 4.2 + e.radius + 0.3); e.lineMat.opacity = 0.2 + 0.8 * k; }
+    else { e.ring.scale.setScalar(SWORD_ATK[e.attack].ring * (e.big ? 1.2 : 1)); e.ringMat.opacity = 0.3 + 0.7 * k; }
     if (e.t >= e.windDur) {
       e.state = 'strike'; e.t = 0; e.struck = false; e.struck2 = false; e.ring.visible = false; e.line.visible = false;
       Snd.play('swing', 0.14, rand(0.78, 0.88)) || Snd.whoosh(0, 0.18, e.attack === 'lunge' ? 600 : 300, e.attack === 'lunge' ? 2800 : 1500, 0.22);
@@ -3931,7 +4011,7 @@ function swordAI(e, dt, d, dist, tYaw) {
     } else {
       const dur = 0.22;
       if (e.t < dur) e.pos.addScaledVector(f, (4.2 / dur) * dt);
-      if (!e.struck && P.inv <= 0 && e.pos.distanceTo(P.pos) < 1.0 + e.radius) { e.struck = true; hurtPlayer(e.dmg, f.clone()); }
+      if (!e.struck && P.inv <= 0 && e.t < dur + 0.03 && rushHits(e, f, 4.2 / dur)) { e.struck = true; hurtPlayer(e.dmg, f.clone()); }
       if (e.t >= dur + 0.1) { e.state = 'recover'; e.t = 0; e.recDur = rand(0.5, 0.8); }
     }
     e.vel.set(0, 0, 0);
@@ -3952,7 +4032,8 @@ function updateEnemies(dt) {
     const e = enemies[i];
     if (e.dead) { enemies.splice(i, 1); continue; }
     e.t += dt; e.flash -= dt; e.stagger -= dt; e.cd -= dt; e.heat = Math.max(0, e.heat - dt * 0.75); e.landT = (e.landT || 0) - dt;
-    e.invuln = (e.invuln || 0) - dt;
+    e.invuln = (e.invuln || 0) - dt; e.pickT = (e.pickT || 0) - dt;
+    e.poiseImm = (e.poiseImm || 0) - dt; e.poise = Math.max(0, (e.poise || 0) - dt * FEEL.POISE_DECAY);
     if (e.boss) { e.rainCd -= dt; e.leapCd -= dt; e.sumCd = (e.sumCd ?? 4) - dt; }
     const d = new V3().subVectors(P.pos, e.pos); d.y = 0; const dist = d.length();
     const tYaw = Math.atan2(d.x, d.z);
@@ -4032,6 +4113,7 @@ function spawnEnemy(type, x, z) {
 /* rival spear knights: same rig as the player, red visor; boss adds cape + plume */
 const RED = new V3(2.6, 0.3, 0.12), RHOT = new V3(3.6, 1.4, 1.0), RFR = new V3(1.4, 0.15, 0.5);
 const lineGeo = new THREE.PlaneGeometry(0.55, 1); lineGeo.translate(0, 0.5, 0); lineGeo.rotateX(Math.PI / 2);
+const SWEEP_R = 3.2; // a lancer's spinning sweep: the ring drawn and the hit are the same circle
 // mini: a MINIS entry (with hp already scaled) — a mid-boss in a great helm that fights with its own kit
 function makeLancer(boss, x, z, mini) {
   const head = boss || !!mini, s = boss ? 1.22 : mini ? 1.15 : 1.05;
@@ -4046,7 +4128,7 @@ function makeLancer(boss, x, z, mini) {
   addSpear(rig, tipMat);
   const ringMat = dangerMat();
   const ring = new THREE.Mesh(ringGeo, ringMat); ring.position.y = 0.03; ring.visible = false; rig.root.add(ring);
-  const lineMat = ringMat.clone();
+  const lineMat = ringMat.clone(); lineMat.side = THREE.DoubleSide; // see makeEnemy: the lane faced the floor and was culled
   const line = new THREE.Mesh(lineGeo, lineMat); line.position.y = 0.03; line.visible = false; rig.root.add(line);
   rig.root.position.set(x, -2.4, z); scene.add(rig.root);
   const e = {
@@ -4212,7 +4294,7 @@ function lancerAI(e, dt, d, dist, tYaw) {
     const engage = e.cd <= 0 && (e.boss || attackers < ATTACK_SLOTS);
     steer(e, dt, nd, dist, engage, e.boss ? 3.2 : 4.0);
     if (dist < 2.0 && !engage) e.pos.addScaledVector(nd, -e.speed * 0.6 * dt);
-    if (e.boss) { if (engage) bossPick(e, dist); }
+    if (e.boss) { if (engage && !(e.pickT > 0)) bossPick(e, dist); }
     else if (engage && dist < e.reach + 0.5) {
       const sweep = e.boss ? dist < 3.0 && Math.random() < 0.55 : dist < 2.4 && Math.random() < 0.3;
       e.attack = sweep ? 'sweep' : 'thrust'; e.state = 'windup'; e.t = 0; attackers++;
@@ -4232,8 +4314,8 @@ function lancerAI(e, dt, d, dist, tYaw) {
       return;
     }
     if (k < 0.7) e.facing = angLerp(e.facing, tYaw, 1 - Math.exp(-9 * dt));
-    if (e.attack === 'thrust') { e.line.scale.set(1, 1, e.reach); e.lineMat.opacity = 0.2 + 0.8 * k; }
-    else { e.ring.scale.setScalar(lerp(0.8, 3.0, k)); e.ringMat.opacity = 0.3 + 0.7 * k; }
+    if (e.attack === 'thrust') { e.line.scale.set(RUSH_LINE_X, 1, e.reach + e.radius + 0.3); e.lineMat.opacity = 0.2 + 0.8 * k; }
+    else { e.ring.scale.setScalar(SWEEP_R); e.ringMat.opacity = 0.3 + 0.7 * k; } // full size at once; it used to grow from 0.8
     if (e.t >= e.windDur) {
       e.state = 'strike'; e.t = 0; e.struck = false; e.line.visible = false; e.ring.visible = false;
       if (e.attack === 'thrust') {
@@ -4251,14 +4333,14 @@ function lancerAI(e, dt, d, dist, tYaw) {
         e.pos.addScaledVector(f, (e.reach / dur) * dt);
         if (Math.random() < 0.6) emitSpark(e.pos.x, 0.05, e.pos.z, -f.x * 4 + rand(-1, 1), rand(1, 3), -f.z * 4 + rand(-1, 1), 0.35, 0.8);
       }
-      if (!e.struck && P.inv <= 0 && e.pos.distanceTo(P.pos) < 1.0 + e.radius) { e.struck = true; hurtPlayer(e.dmg, f.clone()); }
+      if (!e.struck && P.inv <= 0 && e.t < dur + 0.03 && rushHits(e, f, e.reach / dur)) { e.struck = true; hurtPlayer(e.dmg, f.clone()); }
       if (e.t >= dur) {
         // phase 2+: the thrust chains into up to three lunges, re-aiming between each
-        if (e.combo > 1) { e.combo--; e.state = 'windup'; e.t = 0; e.windDur = 0.34; e.line.visible = true; Snd.servo(0, 0.7, 0.7); }
+        if (e.combo > 1) { e.combo--; e.state = 'windup'; e.t = 0; e.windDur = 0.45; e.line.visible = true; /* 0.34 left no time to read the re-aim */ Snd.servo(0, 0.7, 0.7); }
         else { e.state = 'recover'; e.t = 0; e.recDur = e.boss ? 0.45 : 0.6; }
       }
     } else {
-      if (!e.struck && e.t >= 0.08) { e.struck = true; if (dist < 3.2 && P.inv <= 0) hurtPlayer(e.dmg, d.clone().divideScalar(dist || 1)); }
+      if (!e.struck && e.t >= 0.08) { e.struck = true; if (dist < SWEEP_R && P.inv <= 0) hurtPlayer(e.dmg, d.clone().divideScalar(dist || 1)); }
       if (e.t >= 0.35) { e.state = 'recover'; e.t = 0; e.recDur = e.boss ? 0.35 : 0.5; }
     }
   } else if (e.state === 'recover') {
@@ -4300,11 +4382,12 @@ function bossPick(e, dist) {
   if (K.summon && e.sumCd <= 0 && adds < (K.summonMax || 2) && Math.random() < 0.6) atk = 'summon';
   else if (K.rain && e.rainCd <= 0 && Math.random() < 0.45) atk = 'rain';
   else if (K.leap && e.leapCd <= 0 && Math.random() < (dist > 4.5 ? 0.75 : 0.2)) atk = 'leap';
-  else if (dist > e.reach + 0.5) return; // out of spear reach: keep closing in
+  // no attack this time: decide again in 0.2 s (it used to re-roll every frame, so the odds above meant nothing and grew with the frame rate)
+  else if (dist > e.reach + 0.5) { e.pickT = 0.2; return; } // out of spear reach: keep closing in
   else {
     const sw = K.sweep && dist < 3.0 ? K.sweep / (K.sweep + (K.thrust || 0)) : 0;
     if (Math.random() < sw) atk = 'sweep';
-    else if (dist >= 3.0 && Math.random() > (K.thrust ?? 1)) return; // a sweeper would rather close in
+    else if (dist >= 3.0 && Math.random() > (K.thrust ?? 1)) { e.pickT = 0.2; return; } // a sweeper would rather close in
     else atk = 'thrust';
   }
   e.attack = atk; e.t = 0; attackers++;
@@ -4353,7 +4436,7 @@ function slam(c, r, dmg) {
   flareFX(c.clone().setY(1), 1.1, 0.4, 0.04, new THREE.Color(5, 0.9, 0.4));
   hitLightAt(c.clone().setY(1), 50);
   const d = new V3().subVectors(P.pos, c).setY(0), dist = d.length();
-  if (dist < r + 0.3 && P.inv <= 0 && !raid.clear) hurtPlayer(dmg, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing));
+  if (dist < r && P.inv <= 0 && !raid.clear) hurtPlayer(dmg, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing)); // = the circle drawn (was r + 0.3)
 }
 // summon: dark smoke rises beside the caster and spear knights step out of it a moment later (they fall with their master)
 function summonKnights(e) {
@@ -4365,10 +4448,8 @@ function summonKnights(e) {
     smokeFX(p.clone().setY(0.4), 6, 0.8, 1.6, 0x2a2030);
     burst(p.clone().setY(0.1), new V3(0, 1, 0), 30, 7, 0.8, 2, 0.6);
     scarArcFX(p, rand(0, 6), 1.1, 0, Math.PI * 2, 0.12, 3);
-    setTimeout(() => {
-      if (e.dead || raid.clear) return;
-      const k = makeLancer(false, p.x, p.z); if (k) { k.summoned = true; k.hp = k.maxHp = 60; }
-    }, 650);
+    // game time, not setTimeout: cleared with the room, frozen by pause/hit-stop, never lands on the title screen
+    spawnQueue.push({ t: 0.65, type: 'lancer', x: p.x, z: p.z, master: e });
   }
 }
 // spear rain: marked circles land on and around the player one after another
@@ -4382,7 +4463,7 @@ function spearRain(e) {
       onFire: c => {
         beamFX(c);
         const d = new V3().subVectors(P.pos, c).setY(0), dist = d.length();
-        if (dist < 1.6 && P.inv <= 0 && !raid.clear) hurtPlayer(14, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing));
+        if (dist < 1.35 && P.inv <= 0 && !raid.clear) hurtPlayer(14, dist > 0.01 ? d.divideScalar(dist) : fwd(P.facing)); // = the circle drawn (was 1.6: hit from outside it)
       }
     });
   }
@@ -4461,7 +4542,14 @@ function startPhase(e, n) {
 }
 // one room at a time: a mid-boss room clears when every knight is down; the boss room ends the run on the boss's death
 function updateRaid(dt) {
-  for (let i = spawnQueue.length - 1; i >= 0; i--) { const q = spawnQueue[i]; q.t -= dt; if (q.t <= 0) { spawnEnemy(q.type, q.x, q.z); spawnQueue.splice(i, 1); } }
+  for (let i = spawnQueue.length - 1; i >= 0; i--) {
+    const q = spawnQueue[i]; q.t -= dt; if (q.t > 0) continue;
+    spawnQueue.splice(i, 1);
+    if (q.master) { // a summoned knight: only while its master stands
+      if (q.master.dead || raid.clear || !running) continue;
+      const k = makeLancer(false, q.x, q.z); if (k) { k.summoned = true; k.hp = k.maxHp = 60; }
+    } else spawnEnemy(q.type, q.x, q.z);
+  }
   if (!running || hub || !RUN || !RUN.room) return;
   raid.time += dt;
   if (raid.clear) {
@@ -5128,6 +5216,8 @@ function buildRoomIfAny() { if (RUN && RUN.room) buildRoom(RUN.room); }
 function doorState(s) {
   const r = RUN.room, to = RUN.rooms[r.doors[s]];
   if (!r.cleared) return 'lock';
+  // a room boss just fell: the doors wait for the augment cards (leaving in that 1.4 s used to lose them for good)
+  if (raid.mode === 'mini' && raid.clear && raid.clearT < 50) return 'lock';
   return to.type === 'boss' && minisLeft() > 0 ? 'seal' : 'open';
 }
 function updateDoors(dt) {
@@ -5176,7 +5266,17 @@ let moving = false;
 function goThrough(s) {
   if (moving) return; moving = true;
   $('fade').classList.add('on');
-  setTimeout(() => { if (RUN) enterRoom(RUN.room.doors[s], OPP[s]); /* quit to the title mid-fade: nowhere to go */ $('fade').classList.remove('on'); moving = false; }, 200);
+  const run = RUN, room = RUN.room; // a retry or quit during the fade starts another run: this door then leads nowhere
+  setTimeout(() => { if (RUN === run && RUN.room === room) enterRoom(room.doors[s], OPP[s]); $('fade').classList.remove('on'); moving = false; }, 200);
+}
+/* everything the feel of the last run left behind (audit: a retry opened with ~0.5 s of shake and a red-tinted heroine) */
+function resetFeel() {
+  shake = 0; zoomPunch = 0; camKick.set(0, 0, 0); hitstop = 0; slowmo = 0; letterbox = 0; impactT = -1; cutT = -9;
+  document.body.classList.remove('lbox'); $('impact').classList.remove('on'); $('cut').hidden = true; $('hurt').classList.remove('on');
+  P.redT = 0; P.hurtT = 0; P.dashCd = 0; P.inv = 0; P.chgCd = 0; P.chain = 0; P.chainTimer = 0;
+  hitCombo = 0; comboTimer = 0; deadTimer = 0; buffer = null; chargeHeld = false; heldSlot = -1;
+  $('combo').classList.remove('on'); $('fade').classList.remove('on'); moving = false;
+  for (const k in keys) keys[k] = false;
 }
 function clearArena() {
   for (const e of enemies) disposeEnemy(e);
@@ -5226,7 +5326,7 @@ function roomCleared() {
   const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   if (!Snd.play('clear', 0.45)) Snd.ready(); renderMinimap();
 }
-function startRun() { clearRoom(); newRun(); enterRoom(RUN.list[0].key, null); }
+function startRun() { clearRoom(); resetFeel(); newRun(); enterRoom(RUN.list[0].key, null); }
 
 /* ---------------- augment cards ----------------
    After a room boss falls, three face-down cards rise. Each rolls its own tier (silver 40 · gold 40 · diamond 15 ·
@@ -5441,6 +5541,7 @@ function hurtPlayer(dmg, dir) {
   P.hp -= dmg; P.inv = 0.6; if (P.state !== 'full') P.kv.addScaledVector(dir, 7); // a full charge holds its ground
   P.redT = HURT_TINT_T; P.hurtDir = dir.clone(); P.hurtT = 0.35; P.hurtId = (P.hurtId || 0) + 1;
   shake = Math.min(1.2, shake + 0.5); hitstop = Math.max(hitstop, 0.08);
+  if (hitCombo > 0) { hitCombo = 0; comboTimer = 0; $('combo').classList.remove('on'); } // a hit taken breaks the chain (and its score bonus)
   Snd.hurt();
   const c = P.pos.clone().setY(1.3); burst(c, dir, 30, 7, 0.8, 2, 0.5, 0.9); flashFX(c, 1.2, new THREE.Color(1.8, 0.45, 0.22), 0.12);
   const h = $('hurt'); h.classList.add('on'); setTimeout(() => h.classList.remove('on'), 60);
@@ -5677,12 +5778,13 @@ const camOff = new V3(0, 13.5, 10.5), camTarget = new V3();
 /* damage numbers: pop out of the body, arc up and fade; crits are bigger, hotter and marked with "!" */
 const CRIT_CHANCE = 0.15, CRIT_MULT = 1.8;
 const DMG = [], _dp = new V3();
-function dmgNumber(e, dmg, crit) {
-  const n = Math.round(dmg); if (n <= 0) return;
+function dmgNumber(e, dmg, crit, label) {
+  const n = Math.round(dmg); if (n <= 0 && !label) return;
+  if (label) crit = true; // a word (브레이크) pops like a crit
   if (DMG.length >= 40) DMG.shift().el.remove();
   const el = document.createElement('span');
   el.className = 'dmg' + (crit ? ' crit' : n < 8 ? ' small' : '');
-  el.textContent = n; $('dmgLayer').appendChild(el);
+  el.textContent = label || n; $('dmgLayer').appendChild(el);
   DMG.push({ el, p: new V3(e.pos.x + rand(-0.4, 0.4), 2.0 * e.scale + rand(0, 0.3), e.pos.z + rand(-0.2, 0.2)), vy: crit ? 2.4 : 1.7, vx: rand(-0.7, 0.7), t: 0, life: crit ? 1.0 : 0.7, crit });
 }
 function updateDmgNumbers(dt) {
@@ -5789,7 +5891,9 @@ function updateHUD(dt) {
     cb.style.transform = `translate(${((_hp.x + 1) / 2 * innerWidth - 42).toFixed(1)}px,${((1 - _hp.y) / 2 * innerHeight - 9).toFixed(1)}px)`;
     cb.querySelector('s').style.transform = `scaleX(${P.charge})`; cb.classList.toggle('full', P.charge >= 1);
   }
-  $('chg').style.transform = `scaleX(${P.state === 'charge' ? P.charge : 0})`;
+  // the charge bar: how full while charging; after a release it refills dimly as the cooldown runs out
+  const cdK = P.chgCd > 0 ? 1 - P.chgCd / FEEL.CHARGE_CD : 0;
+  $('chg').style.transform = `scaleX(${P.state === 'charge' ? P.charge : cdK})`; $('chg').style.opacity = P.chgCd > 0 && P.state !== 'charge' ? '0.35' : '';
   // the bar follows the raid boss, or a room's mid-boss; it lingers at 0% for a moment after the kill
   const boss = enemies.find(e => (e.type === 'boss' || e.type === 'mini') && !e.dead && e.state !== 'drop');
   if (boss) raid.barOf = { name: boss.name, mini: boss.type === 'mini', phases: boss.phases, phaseN: boss.phaseN };
@@ -6191,10 +6295,11 @@ $('startBtn').addEventListener('click', async () => {
 const wakeAudio = () => { Snd.init(); removeEventListener('pointerdown', wakeAudio); removeEventListener('keydown', wakeAudio); };
 addEventListener('pointerdown', wakeAudio); addEventListener('keydown', wakeAudio);
 function toggleMute() {
-  Snd.on = !Snd.on;
+  Snd.on = !Snd.on; OPT.mute = !Snd.on; saveOpt();
   Snd.applyVol();
   syncOptUI();
 }
+if (OPT.mute) Snd.on = false;
 $('mute').addEventListener('click', toggleMute);
 
 /* ---------------- pause menu ---------------- */
@@ -6247,7 +6352,7 @@ function toTitle() {
   for (const e of enemies) disposeEnemy(e);
   enemies.length = 0; spawnQueue = [];
   if (wheel) catchWheel();
-  stopCharge(); clearFX();
+  stopCharge(); clearFX(); resetFeel();
   P.pos.set(0, 0, 0); P.kv.set(0, 0, 0); P.maxHp = CLS.hp; P.hp = P.maxHp; setState('idle'); dimTarget = 0; hitCombo = 0; wave = 0; score = 0; lastHud = '';
   $('ovEyebrow').textContent = TITLE.eb; $('ovTitle').innerHTML = TITLE.t; $('ovText').textContent = TITLE.p;
   $('ovCtl').hidden = false; $('ovResult').hidden = true; refreshTitle();
@@ -6299,7 +6404,7 @@ let last = performance.now(), noRender = false;
 function frame(now) {
   requestAnimationFrame(frame);
   // clamp both ways: a rAF timestamp can predate `last`, and time must never run backwards
-  const rdt = clamp((now - last) / 1000, 0, 0.05); last = Math.max(last, now);
+  const rdt = clamp((now - last) / 1000, 0, 0.05); last = Math.max(last, now); sp.frameN = 0;
   if (paused || cardOpen) { renderFrame(); return; }
   time += rdt;
   let dt = rdt;
@@ -6340,6 +6445,8 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
   // hold the game still (frames only redraw) so a screenshot catches an exact moment
   hold: on => { paused = on; },
   get raid() { return raid; },
+  // gameplay audit checks (12/21)
+  FEEL, doorState, rushHits, autoYaw, startRun, get spawnQueue() { return spawnQueue; }, get hitCombo() { return hitCombo; }, get feel() { return { shake, zoomPunch, hitstop, slowmo, kick: camKick.length(), redT: P.redT, dashCd: P.dashCd }; }, setShake: v => { shake = v; zoomPunch = v; camKick.set(v, 0, 0); P.redT = v; P.dashCd = v; },
   // prologue + editor
   ED, TOON, hurtPlayer, flashFX, burst, hitFX, slashMarkFX, get bloom() { return bloom; }, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
   // VRoid test: load a VRM module, play as it, or stand it next to the current hero under the editor lights

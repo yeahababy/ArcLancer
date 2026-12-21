@@ -605,11 +605,11 @@ const fxMat = new THREE.ShaderMaterial({
       // readability, kept apart from the warnings: the weapon head gets a dark ink rim on the pixels around it and a
       // floor on its brightness; the core keeps its class colour through sparks, flashes and bloom
       if (keyOn > 0.5) {
-        float nb = 0., ny = 0.;
-        for (int i = 0; i < 8; i++) { float a = float(i) * 0.785; vec2 kn = K(floor(vec2(cos(a), sin(a)) + 0.5)); nb = max(nb, kn.x); ny = max(ny, kn.y); }
-        // the floor leans toward the class colour; the core spreads one pixel into the head so it is never a lone dot
-        c = max(c, mix(vec3(kLift), coreCol * kLift, 0.4) * k0.x);
-        c = mix(c, coreCol, max(k0.y, ny * 0.75) * k0.x * 0.8);
+        float nb = 0.;
+        for (int i = 0; i < 8; i++) { float a = float(i) * 0.785; nb = max(nb, K(floor(vec2(cos(a), sin(a)) + 0.5)).x); }
+        // the drawn colours stay: the head is only lifted a little, the core only brightens or greys (coreCol = gain, grey)
+        c *= 1. + kLift * k0.x;
+        float cy = k0.y * k0.x; c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11)) * 0.7), coreCol.y * cy) * (1. + (coreCol.x - 1.) * cy);
         c = mix(c, kInk, max(nb - k0.x, 0.) * 0.9);
       }
       c *= grade;
@@ -663,9 +663,11 @@ const isoKey = new THREE.DirectionalLight(0xfff0dc, 0); scene.add(isoKey, isoKey
    floor and a fixed class colour, so on a small screen neither the floor nor a burst of effects can swallow the
    weapon. Warnings stay in their own channel: red on the floor, white blink on enemies; the core is never either. */
 const KEY_SIL = 3, KEY_CORE = 4;
-const KEY = { on: true, lift: 0.3, coreMix: 0.8, cdGrey: 0.24, fullHz: 8 };
-// class core colours: the weapon's own accent, except the dual blades (red → rose) so it never reads as a red warning
-const CORE_HEX = { spear: 0x3fe6f0, dual: 0xff5c9e, chain: 0xae6cff, crusher: 0xffa21f, cutter: 0x8fe4ff };
+// 12/22: the mask no longer repaints the weapon (it had turned the drawn blades into flat pink bars): the drawn
+// colours stay, the head gets a small lift and the ink rim, the core only brightens (charging) or greys (spent)
+const KEY = { on: true, lift: 0.15, cdGrey: 0.85, fullHz: 8 };
+// class core colours = each weapon's own glow colour from its drawing (HUD gauge, weapon light)
+const CORE_HEX = { spear: 0x3fe6f0, dual: 0xff4a50, chain: 0xa65cff, crusher: 0xffa21f, cutter: 0x8fe4ff };
 // how far down the weapon (from its blade segment, 0 = blade base, 1 = tip) still counts as the head
 const KEY_HEAD = { spear: -0.45, dual: -0.65, chain: -9, crusher: -0.35, cutter: -1.6 };
 const keyMat = new THREE.ShaderMaterial({
@@ -691,23 +693,21 @@ function tagKey(rig) {
   });
   rig.keyN = n;
 }
-const _kcc = new THREE.Color(), _kCore = new THREE.Color(), _kGrey = new THREE.Color();
+const _kcc = new THREE.Color();
 let keyReadyT = 0, keyCdWas = 0;
 // the core is the weapon's own gauge: steady = ready; brightening = charging, an 8 Hz pulse when full (warnings blink
 // white at 15 Hz); grey = the charge is spent, with a short flare the moment it comes back
 function keyCore(dt) {
   const u = fxMat.uniforms;
-  _kCore.setHex(CORE_HEX[classId] ?? 0xffffff).multiplyScalar(1.25);
+  let gain = 1, grey = 0;
   if (P.chgCd <= 0 && keyCdWas > 0) keyReadyT = 0.22;
   keyCdWas = P.chgCd; keyReadyT = Math.max(0, keyReadyT - dt);
   if (charging()) {
-    const k = clamp(P.charge, 0, 1); let m = 1 + k * 0.9;
-    if (k >= 1) m *= Math.sin(time * Math.PI * 2 * KEY.fullHz) > 0 ? 1.35 : 1;
-    _kCore.multiplyScalar(m);
-  } else if (P.chgCd > 0) {
-    const l = KEY.cdGrey; _kCore.lerp(_kGrey.setRGB(l, l, l * 1.08), 0.8);
-  } else if (keyReadyT > 0) _kCore.multiplyScalar(1 + keyReadyT / 0.22 * 0.9);
-  u.coreCol.value.set(_kCore.r, _kCore.g, _kCore.b); u.kLift.value = KEY.lift;
+    const k = clamp(P.charge, 0, 1); gain = 1 + k * 0.6;
+    if (k >= 1) gain *= Math.sin(time * Math.PI * 2 * KEY.fullHz) > 0 ? 1.3 : 1;
+  } else if (P.chgCd > 0) { grey = KEY.cdGrey; gain = 0.7; }
+  else if (keyReadyT > 0) gain = 1 + keyReadyT / 0.22 * 0.9;
+  u.coreCol.value.set(gain, grey, 0); u.kLift.value = KEY.lift;
 }
 function renderKey() {
   const u = fxMat.uniforms, rig = PM.rig;

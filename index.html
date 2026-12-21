@@ -54,6 +54,20 @@ body.lbox .lb{height:12vh}
 .tl .row span:last-child{color:var(--ink)}
 .tl .row.ultrow span:last-child{color:var(--violet)}
 .tl.low #hp{background:#e2482a;animation:enrage .5s ease-in-out infinite alternate}
+/* gauge states read by shape and colour, not by fading alone: the charge bar is the class core colour when ready,
+   grey stripes while spent (and refilling), a white edge when it comes back; the special shows a frame when ready */
+#chg{background:var(--core,var(--ember-hot))}
+#chg.cd{background:repeating-linear-gradient(135deg,#9aa0ab 0 3px,#454a55 3px 6px)}
+#chg.back{box-shadow:inset 0 0 0 1px #fff}
+.bar.ult.ready{box-shadow:0 0 0 1px var(--violet),0 0 8px rgba(197,139,255,.55)}
+/* small screens: the vitals float over the scene, so they get a plate and thicker, outlined bars */
+@media not all and (min-width:900px) and (hover:hover){
+  .tl{padding:6px 8px 7px;gap:4px;background:rgba(9,10,14,.6);border:1px solid rgba(236,230,218,.1)}
+  .tl .bar{height:9px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.55)}
+  .tl .bar.thin{height:5px;outline:1px solid rgba(0,0,0,.6)}
+  .tl .bar.ult{height:5px}
+  .tl .bar.ult.ready{box-shadow:0 0 0 1px var(--violet),0 0 6px rgba(197,139,255,.6)}
+}
 .tl.low #hpTxt{color:#ff7a5a}
 /* desktop: the vitals sit bottom-centre, large, on a dark plate — top-left was easy to lose while fighting */
 @media (min-width:900px) and (hover:hover){
@@ -345,6 +359,15 @@ body.bright .keys{color:var(--ink)}
   .tr b{font-size:22px}
   #mute{top:calc(62px + env(safe-area-inset-top,0px))}
 }
+/* short screens (a phone on its side): the boss bar moves up between the corner panels instead of across the middle,
+   and floating numbers shrink so a crit or "브레이크" no longer covers the heroine (last, so it wins) */
+@media (max-height:520px){
+  .tl{width:min(210px,28vw)}
+  #bossbar,#bossbar.mini.ph1{top:calc(8px + env(safe-area-inset-top,0px));width:clamp(180px,calc(100vw - 560px),320px);gap:3px}
+  .bb-head b{font-size:15px}
+  #bossbar .bar{height:8px}
+  .dmg{font-size:15px}.dmg.small{font-size:12px}.dmg.crit{font-size:24px}
+}
 </style>
 
 <canvas id="c" tabindex="0" aria-label="게임 화면"></canvas>
@@ -552,18 +575,23 @@ const _isoR = new V3(), _isoU = new V3(), _isoF = new V3();
 isoCam.position.copy(_isoDir).multiplyScalar(ISO.dist); isoCam.lookAt(0, 0, 0); isoCam.updateMatrixWorld();
 _isoR.setFromMatrixColumn(isoCam.matrixWorld, 0); _isoU.setFromMatrixColumn(isoCam.matrixWorld, 1); _isoF.setFromMatrixColumn(isoCam.matrixWorld, 2);
 const fxMat = new THREE.ShaderMaterial({
-  uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, span: { value: 89 }, dc: { value: 39 / 89 }, glow: { value: 0.6 }, gth: { value: 0.88 }, haze: { value: new V3(0.05, 0.035, 0.025) }, grade: { value: new V3(1.06, 0.99, 0.88) } },
+  uniforms: { tC: { value: null }, tD: { value: null }, res: { value: new THREE.Vector2() }, span: { value: 89 }, dc: { value: 39 / 89 }, glow: { value: 0.6 }, gth: { value: 0.88 }, haze: { value: new V3(0.05, 0.035, 0.025) }, grade: { value: new V3(1.06, 0.99, 0.88) },
+    tK: { value: null }, keyOn: { value: 0 }, coreCol: { value: new V3(1, 1, 1) }, kLift: { value: 0.3 }, kInk: { value: new V3(0.012, 0.014, 0.03) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   fragmentShader: `
-    uniform sampler2D tC, tD; uniform vec2 res; uniform float span, dc, glow, gth; uniform vec3 haze, grade; varying vec2 vUv;
+    uniform sampler2D tC, tD, tK; uniform vec2 res; uniform float span, dc, glow, gth, keyOn, kLift; uniform vec3 haze, grade, coreCol, kInk; varying vec2 vUv;
     float D(vec2 o){ return texture2D(tD, vUv + o / res).x; }
     vec3 C(vec2 o){ vec3 c = texture2D(tC, vUv + o / res).rgb; return (any(isnan(c)) || any(isinf(c))) ? vec3(0.) : min(c, vec3(32.)); }
+    // the key mask (the player's weapon head = x, its class core = y), only where nothing solid stands in front of it
+    vec2 K(vec2 o){ vec4 t = texture2D(tK, vUv + o / res); return t.rg * t.a * step(t.b, D(o) + 0.0025); }
     void main(){
       vec3 c = C(vec2(0.)); float d = D(vec2(0.)), w = 1. / span;
+      vec2 k0 = keyOn > 0.5 ? K(vec2(0.)) : vec2(0.);
       float b = smoothstep(0.3, 0.5, abs(vUv.y - 0.47)) * 1.6;
       if (b > 0.05) { vec3 s = c; for (int i = 0; i < 8; i++) { float a = float(i) * 0.785; s += C(vec2(cos(a), sin(a)) * b); } c = s / 9.; }
       float far = max(max(D(vec2(1.,0.)), D(vec2(-1.,0.))), max(D(vec2(0.,1.)), D(vec2(0.,-1.)))) - d;
-      c = mix(c, c * 0.35, step(0.5 * w, far) * (1. - min(b, 1.)) * step(d, 0.999));
+      // the 1px outline darkens the object's own edge pixel: on a 1-2px blade that is the whole blade, so not there
+      c = mix(c, c * 0.35, step(0.5 * w, far) * (1. - min(b, 1.)) * step(d, 0.999) * (1. - k0.x));
       if (d < 0.999) {
         float ao = 0.;
         for (int i = 0; i < 8; i++) { float a = float(i) * 0.785 + 0.39; float dz = d - D(vec2(cos(a), sin(a)) * 3.); ao += (dz > 0.12 * w && dz < 1.1 * w) ? 1. : 0.; }
@@ -574,6 +602,16 @@ const fxMat = new THREE.ShaderMaterial({
       // golden-angle spiral: an even round halo, no star rays
       for (int i = 0; i < 24; i++) { float fi = float(i) + 0.5, r = sqrt(fi / 24.) * 8., a = fi * 2.39996; g += max(C(vec2(cos(a), sin(a)) * r) - gth, 0.) * (1. - r / 9.); }
       c += g * 0.045 * glow;
+      // readability, kept apart from the warnings: the weapon head gets a dark ink rim on the pixels around it and a
+      // floor on its brightness; the core keeps its class colour through sparks, flashes and bloom
+      if (keyOn > 0.5) {
+        float nb = 0., ny = 0.;
+        for (int i = 0; i < 8; i++) { float a = float(i) * 0.785; vec2 kn = K(floor(vec2(cos(a), sin(a)) + 0.5)); nb = max(nb, kn.x); ny = max(ny, kn.y); }
+        // the floor leans toward the class colour; the core spreads one pixel into the head so it is never a lone dot
+        c = max(c, mix(vec3(kLift), coreCol * kLift, 0.4) * k0.x);
+        c = mix(c, coreCol, max(k0.y, ny * 0.75) * k0.x * 0.8);
+        c = mix(c, kInk, max(nb - k0.x, 0.) * 0.9);
+      }
       c *= grade;
       vec2 q = vUv - 0.5; c *= 1. - dot(q, q) * 0.7;
       gl_FragColor = vec4(c, 1.);
@@ -598,12 +636,13 @@ function pixResize() {
   PIX.px = renderer.getPixelRatio() === 2 ? 1.5 : 2;
   const W = innerWidth, H = innerHeight, px = PIX.px;
   PIX.lw = Math.ceil(W / px) + 4; PIX.lh = Math.ceil(H / px) + 4;
-  for (const k of ['rtS', 'rtF']) PIX[k]?.dispose();
+  for (const k of ['rtS', 'rtF', 'rtK']) PIX[k]?.dispose();
   const o = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
   // the scene is drawn at twice the pixel grid; read at each pixel's centre with linear filtering, which averages 2x2
   const sw = PIX.lw * PIX.ss, sh = PIX.lh * PIX.ss;
   PIX.rtS = new THREE.WebGLRenderTarget(sw, sh, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthTexture: new THREE.DepthTexture(sw, sh) });
   PIX.rtF = new THREE.WebGLRenderTarget(PIX.lw, PIX.lh, o);
+  PIX.rtK = new THREE.WebGLRenderTarget(sw, sh, o); fxMat.uniforms.tK.value = PIX.rtK.texture;
   fxMat.uniforms.tC.value = PIX.rtS.texture; fxMat.uniforms.tD.value = PIX.rtS.depthTexture; fxMat.uniforms.res.value.set(PIX.lw, PIX.lh);
   upMat.uniforms.tC.value = PIX.rtF.texture; upMat.uniforms.res.value.set(PIX.lw, PIX.lh);
   upMat.uniforms.base.value.set((PIX.lw - W / px) / 2, (PIX.lh - H / px) / 2);
@@ -619,6 +658,72 @@ function placeIso(target, vh) {
   PIX.off.set(tr - sr, tu - su);
 }
 const isoKey = new THREE.DirectionalLight(0xfff0dc, 0); scene.add(isoKey, isoKey.target);
+/* ---- readability key (12/21): the player's weapon head and class core, drawn once more as a flat mask ----
+   Layer KEY_SIL = the head/blade, KEY_CORE = its glowing core. The fx pass uses the mask for an ink rim, a brightness
+   floor and a fixed class colour, so on a small screen neither the floor nor a burst of effects can swallow the
+   weapon. Warnings stay in their own channel: red on the floor, white blink on enemies; the core is never either. */
+const KEY_SIL = 3, KEY_CORE = 4;
+const KEY = { on: true, lift: 0.3, coreMix: 0.8, cdGrey: 0.24, fullHz: 8 };
+// class core colours: the weapon's own accent, except the dual blades (red → rose) so it never reads as a red warning
+const CORE_HEX = { spear: 0x3fe6f0, dual: 0xff5c9e, chain: 0xae6cff, crusher: 0xffa21f, cutter: 0x8fe4ff };
+// how far down the weapon (from its blade segment, 0 = blade base, 1 = tip) still counts as the head
+const KEY_HEAD = { spear: -0.45, dual: -0.65, chain: -9, crusher: -0.35, cutter: -1.6 };
+const keyMat = new THREE.ShaderMaterial({
+  uniforms: { kc: { value: new THREE.Vector2(1, 0) } }, side: THREE.DoubleSide,
+  vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: 'uniform vec2 kc; void main(){ gl_FragColor = vec4(kc, gl_FragCoord.z, 1.); }'
+});
+function tagKey(rig) {
+  if (rig.keyN != null) return;
+  const th = KEY_HEAD[rig.cls.id] ?? -0.5, inv = new THREE.Matrix4(), tp = new V3(), bp = new V3(), c = new V3();
+  let n = 0; rig.root.updateMatrixWorld(true);
+  rig.D.swords.forEach(w => {
+    if (!w.base) return;
+    inv.copy(w.g.matrixWorld).invert();
+    w.tip.getWorldPosition(tp).applyMatrix4(inv); w.base.getWorldPosition(bp).applyMatrix4(inv);
+    const ax = tp.clone().sub(bp), L = ax.length() || 1; ax.divideScalar(L);
+    w.g.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || o.material.transparent) return;
+      o.geometry.computeBoundingSphere(); c.copy(o.geometry.boundingSphere.center).applyMatrix4(o.matrixWorld).applyMatrix4(inv);
+      if (c.sub(bp).dot(ax) / L < th) return;
+      o.layers.enable(o.material.isMeshBasicMaterial ? KEY_CORE : KEY_SIL); n++;
+    });
+  });
+  rig.keyN = n;
+}
+const _kcc = new THREE.Color(), _kCore = new THREE.Color(), _kGrey = new THREE.Color();
+let keyReadyT = 0, keyCdWas = 0;
+// the core is the weapon's own gauge: steady = ready; brightening = charging, an 8 Hz pulse when full (warnings blink
+// white at 15 Hz); grey = the charge is spent, with a short flare the moment it comes back
+function keyCore(dt) {
+  const u = fxMat.uniforms;
+  _kCore.setHex(CORE_HEX[classId] ?? 0xffffff).multiplyScalar(1.25);
+  if (P.chgCd <= 0 && keyCdWas > 0) keyReadyT = 0.22;
+  keyCdWas = P.chgCd; keyReadyT = Math.max(0, keyReadyT - dt);
+  if (charging()) {
+    const k = clamp(P.charge, 0, 1); let m = 1 + k * 0.9;
+    if (k >= 1) m *= Math.sin(time * Math.PI * 2 * KEY.fullHz) > 0 ? 1.35 : 1;
+    _kCore.multiplyScalar(m);
+  } else if (P.chgCd > 0) {
+    const l = KEY.cdGrey; _kCore.lerp(_kGrey.setRGB(l, l, l * 1.08), 0.8);
+  } else if (keyReadyT > 0) _kCore.multiplyScalar(1 + keyReadyT / 0.22 * 0.9);
+  u.coreCol.value.set(_kCore.r, _kCore.g, _kCore.b); u.kLift.value = KEY.lift;
+}
+function renderKey() {
+  const u = fxMat.uniforms, rig = PM.rig;
+  u.keyOn.value = 0;
+  if (!KEY.on || !rig.cls || !rig.keyN || !PM.armed) return;
+  const bg = scene.background, ca = renderer.getClearAlpha(), sm = renderer.shadowMap.autoUpdate, kc = keyMat.uniforms.kc.value;
+  renderer.getClearColor(_kcc);
+  scene.background = null; scene.overrideMaterial = keyMat; renderer.shadowMap.autoUpdate = false;
+  renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(PIX.rtK);
+  isoCam.layers.set(KEY_SIL); kc.set(1, 0); renderer.render(scene, isoCam);
+  const ac = renderer.autoClear; renderer.autoClear = false;
+  isoCam.layers.set(KEY_CORE); kc.set(1, 1); renderer.render(scene, isoCam);
+  renderer.autoClear = ac; isoCam.layers.set(0);
+  scene.overrideMaterial = null; scene.background = bg; renderer.shadowMap.autoUpdate = sm; renderer.setClearColor(_kcc, ca);
+  u.keyOn.value = 1;
+}
 function pixRender() {
   isoKey.intensity = 0.55; isoKey.position.copy(isoCam.position); isoKey.target.position.copy(isoCam.position).addScaledVector(_isoDir, -ISO.dist);
   upMat.uniforms.scale.value = renderer.getPixelRatio() * PIX.px;
@@ -626,6 +731,7 @@ function pixRender() {
   const fog = scene.fog, fn = fog.near, ff = fog.far; fog.near = ISO.dist + 8; fog.far = ISO.dist + 34;
   renderer.setRenderTarget(PIX.rtS); renderer.render(scene, isoCam);
   fog.near = fn; fog.far = ff;
+  renderKey();
   renderer.setRenderTarget(PIX.rtF); renderer.render(fxScene, quadCam);
   renderer.setRenderTarget(null); renderer.render(upScene, quadCam);
   isoKey.intensity = 0;
@@ -2821,6 +2927,7 @@ function renderKeys() {
     + '<dt><kbd>Space</kbd></dt><dd>회피(구르는 동안 무적)</dd><dt><kbd>Shift</kbd></dt><dd>누르고 있으면 달리기</dd>';
   document.querySelectorAll('.pad[data-slot]').forEach(p => { p.textContent = S[p.dataset.slot][2]; });
   $('ultName').textContent = S[2][1];
+  document.documentElement.style.setProperty('--core', '#' + (CORE_HEX[classId] ?? 0xffd29a).toString(16).padStart(6, '0'));
 }
 let classId = 'spear'; try { const c = localStorage.getItem('arcLancerClass'); if (CLASSES[c]) classId = c; } catch (e) {}
 let CLS = CLASSES[classId];
@@ -2925,7 +3032,7 @@ function measureReach(r) {
   return out;
 }
 function buildClassPlayer(b, old) {
-  const rig = makeClassRig(b), D = rig.D, w = D.swords[0];
+  const rig = makeClassRig(b), D = rig.D, w = D.swords[0]; tagKey(rig);
   const hold = new THREE.Object3D(); // stands in for the old weapon holder: its visibility is copied to the weapons each frame
   const chest = rig.chest ||= (() => { const c = new THREE.Object3D(); c.position.set(0, 0.05, 0.25); D.bones.spine_03.add(c); return c; })();
   const tipLight = rig.tipLight ||= (() => { const l = new THREE.PointLight(0xff8040, 3, 6, 2); w.tip.add(l); return l; })();
@@ -5700,7 +5807,7 @@ function animateClass(dt, fresh, hurtNew) {
   const ch = charging() ? P.charge : 0;
   // the weapon sits close to the body (unlike the old 2.5 m spear), so its light only shows while charging, faintly
   g.tipLight.intensity = show ? ch * 1.2 + Math.random() * ch * 0.4 : 0;
-  g.tipLight.color.set(0xff8040).lerp(_gn.copy(_gc).multiplyScalar(1 / Math.max(0.001, _gc.r, _gc.g, _gc.b)), glow);
+  g.tipLight.color.setHex(CORE_HEX[classId] ?? 0xff8040).lerp(_gn.copy(_gc).multiplyScalar(1 / Math.max(0.001, _gc.r, _gc.g, _gc.b)), glow);
 }
 const _cq = new THREE.Quaternion();
 function animatePlayer(dt) {
@@ -5775,6 +5882,10 @@ function animatePlayer(dt) {
   }
 }
 const camOff = new V3(0, 13.5, 10.5), camTarget = new V3();
+// small screens (a phone on its side: ~195 pixel rows) would draw a metre in 15 pixels and the blade in 1-2: the view
+// comes in until a metre is VIEW_PPM pixels, but never by more than VIEW_MIN (enough of the room has to stay in view)
+const VIEW_PPM = 19, VIEW_MIN = 0.8;
+const viewH = vh => Math.max(vh * VIEW_MIN, Math.min(vh, innerHeight / PIX.px / VIEW_PPM));
 /* damage numbers: pop out of the body, arc up and fade; crits are bigger, hotter and marked with "!" */
 const CRIT_CHANCE = 0.15, CRIT_MULT = 1.8;
 const DMG = [], _dp = new V3();
@@ -5796,7 +5907,7 @@ function updateDmgNumbers(dt) {
     _dp.copy(d.p).project(camera);
     const k = d.t / d.life, pop = d.t < 0.1 ? 1 + (d.crit ? 0.9 : 0.4) * (1 - d.t / 0.1) : 1;
     // never under the boss bar at the top of the screen
-    const sy = Math.max((1 - _dp.y) / 2 * H, 100);
+    const sy = Math.max((1 - _dp.y) / 2 * H, Math.min(100, H * 0.16)); // on a short screen the bar sits higher, so may the numbers
     d.el.style.transform = `translate(${((_dp.x + 1) / 2 * W).toFixed(1)}px,${sy.toFixed(1)}px) translate(-50%,-50%) scale(${pop.toFixed(2)})`;
     d.el.style.opacity = k > 0.6 ? (1 - (k - 0.6) / 0.4).toFixed(2) : '1';
   }
@@ -5852,7 +5963,7 @@ function updateCamera(dt) {
     if (OPT.shake) t.addScaledVector(camKick, -motionScale);
     camKick.multiplyScalar(Math.exp(-13 * dt));
     const zp = OPT.shake ? zoomPunch * motionScale : 0; zoomPunch *= Math.exp(-11 * dt); // zoom punch on a landed blow
-    placeIso(t, ISO.vh * k * (1 - zp));
+    placeIso(t, viewH(ISO.vh * k) * (1 - zp));
     sun.position.set(P.pos.x - 6, 14, P.pos.z + 5); sun.target.position.copy(P.pos);
     dimLevel = lerp(dimLevel, dimTarget, 1 - Math.exp(-(dimTarget > dimLevel ? 30 : 5) * dt));
     $('dim').style.opacity = dimLevel.toFixed(3);
@@ -5874,6 +5985,7 @@ function updateCamera(dt) {
 }
 let lastHud = '';
 function updateHUD(dt) {
+  keyCore(dt);
   comboTimer -= dt;
   if (comboTimer <= 0 && hitCombo > 0) { hitCombo = 0; $('combo').classList.remove('on'); }
   const s = `${Math.ceil(P.hp)}|${wave}|${score}|${Math.ceil(P.ultCd)}|${Math.floor(raid.time)}`;
@@ -5893,7 +6005,11 @@ function updateHUD(dt) {
   }
   // the charge bar: how full while charging; after a release it refills dimly as the cooldown runs out
   const cdK = P.chgCd > 0 ? 1 - P.chgCd / FEEL.CHARGE_CD : 0;
-  $('chg').style.transform = `scaleX(${P.state === 'charge' ? P.charge : cdK})`; $('chg').style.opacity = P.chgCd > 0 && P.state !== 'charge' ? '0.35' : '';
+  const cg = $('chg'), spent = P.chgCd > 0 && P.state !== 'charge';
+  cg.style.transform = `scaleX(${P.state === 'charge' ? P.charge : spent ? cdK : 0})`;
+  cg.classList.toggle('cd', spent); cg.classList.toggle('back', keyReadyT > 0);
+  if (keyReadyT > 0) cg.style.transform = 'scaleX(1)';
+  $('ult').parentNode.classList.toggle('ready', P.ultCd <= 0);
   // the bar follows the raid boss, or a room's mid-boss; it lingers at 0% for a moment after the kill
   const boss = enemies.find(e => (e.type === 'boss' || e.type === 'mini') && !e.dead && e.state !== 'drop');
   if (boss) raid.barOf = { name: boss.name, mini: boss.type === 'mini', phases: boss.phases, phaseN: boss.phaseN };
@@ -6434,6 +6550,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impactCut, OPT, openCards, fillFace, get CARDS() { return CARDS; }, enterRoom, get RUN() { return RUN; }, makeEnemy, makeLancer, bossLand, hurtPlayer, pickClass, get CLASS_READY() { return CLASS_READY; }, spawnEnemy, damageEnemy, P, enemies, act, setWave: w => { wave = w; }, setCam: c => { camHold = c; }, setAim: y => { aimLock = y; }, get PM() { return PM; }, setHero, THREE, pickRegion, inPool, get POOL() { return POOL; }, WIND, GUST, buildRoomIfAny, showVictory, toTitle,
+  KEY, viewH, CORE_HEX, get keyOn() { return fxMat.uniforms.keyOn.value; }, get coreCol() { return fxMat.uniforms.coreCol.value.toArray(); }, get keyReadyT() { return keyReadyT; },
   // six bodies side by side in a relaxed stance: x positions are returned for framing
   lineup: (kind, x0 = 0, gap = 0.9) => BUILDS[kind].map((_, i) => {
     const r = makeHeroRig({ ...defaultLook(kind), build: i }); r.root.position.set(x0 + i * gap, 0, 0); scene.add(r.root);

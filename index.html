@@ -29,7 +29,7 @@ body.lbox .lb{height:12vh}
 #dim{position:fixed;inset:0;pointer-events:none;background:#020205;opacity:0}
 #hurt{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(100% 80% at 50% 50%,transparent 45%,rgba(255,40,20,.45) 100%);transition:opacity .35s}
 #hurt.on{opacity:1;transition:none}
-#impact{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(70% 60% at 50% 50%,rgba(255,245,230,.22),rgba(255,200,150,.06) 60%,transparent 100%);mix-blend-mode:screen;transition:opacity .16s ease-out}
+#impact{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(70% 60% at 50% 50%,rgba(255,70,55,.2),rgba(200,20,20,.07) 60%,transparent 100%);mix-blend-mode:screen;transition:opacity .16s ease-out}
 #impact.on{opacity:1;transition:none}
 #cut{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated}
 #cut[hidden]{display:none}
@@ -1199,6 +1199,42 @@ function streakFX(start, dir, len, width, dur, col = ORANGE, hot = HOT) {
   let t = 0;
   addFX({ update(dt) { t += dt; const k = t / dur; mat.uniforms.uFade.value = 1 - k * k; root.scale.set(1, 1 - k * 0.7, 1); return t < dur; },
     dispose() { scene.remove(root); geo.dispose(); mat.dispose(); } });
+}
+/* slash mark: the cut left on the body where the blade went through. Faces the camera, laid across the blow (the way
+   the blade travelled), drawn in a couple of frames and held through the hit-stop (FX run on the slowed clock), then it
+   thins out. White core with a blood-red edge, normal blending so it reads on snow and on dark armour alike */
+const slashFS = `uniform float uProg,uFade; varying vec2 vUv;
+void main(){
+  float x=vUv.x; if(x>uProg) discard;
+  float w=pow(sin(3.14159*x),0.8)*uFade;
+  float a=abs(vUv.y-0.5)*2.0; if(a>w) discard;
+  float k=a/max(w,1e-3);
+  vec3 c=mix(vec3(1.0,0.96,0.9),vec3(0.85,0.04,0.03),smoothstep(0.25,0.6,k));
+  gl_FragColor=vec4(c,smoothstep(1.0,0.75,k)*min(1.0,uFade*2.0));
+}`;
+const slashGeo = new THREE.PlaneGeometry(1, 1); slashGeo.translate(0.5, 0, 0);
+const _sa = new V3(), _sb = new V3();
+function slashMarkFX(at, dir, power) {
+  _sa.copy(at).project(camera); _sb.copy(at).add(dir).project(camera);
+  const asp = camera.isOrthographicCamera ? (camera.right - camera.left) / (camera.top - camera.bottom) : camera.aspect;
+  const sa = Math.atan2(_sb.y - _sa.y, (_sb.x - _sa.x) * (asp || 1)) + Math.PI / 2 + rand(-0.55, 0.55);
+  const len = 1.0 + power * 0.09, wid = 0.14 + power * 0.014, dur = 0.26 + power * 0.02;
+  const cuts = power >= 8 ? [0, rand(0.35, 0.6) * (Math.random() < 0.5 ? -1 : 1)] : [0];
+  const root = new THREE.Group(); root.position.copy(at); scene.add(root);
+  const mats = cuts.map((off, i) => {
+    const mat = new THREE.ShaderMaterial({ uniforms: { uProg: { value: 0 }, uFade: { value: 1 } }, vertexShader: passVS, fragmentShader: slashFS, transparent: true, depthWrite: false, depthTest: false, toneMapped: false, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(slashGeo, mat); m.frustumCulled = false; m.renderOrder = 20;
+    const L = len * (i ? 0.7 : 1); m.scale.set(L, wid * (i ? 0.7 : 1), 1);
+    m.rotation.z = sa + off; m.position.set(-Math.cos(sa + off) * L / 2, -Math.sin(sa + off) * L / 2, 0.02 * i);
+    root.add(m); return mat;
+  });
+  let t = 0;
+  addFX({ update(dt) { t += dt; root.quaternion.copy(camera.quaternion);
+      // the cut is there in full on the hit frame (this clock crawls through the hit-stop), then thins out
+      const p = Math.min(1, 0.7 + t / 0.03), f = 1 - clamp((t - 0.06) / (dur - 0.06), 0, 1);
+      mats.forEach((m, i) => { m.uniforms.uProg.value = clamp(p * 1.4 - i * 0.4, 0, 1); m.uniforms.uFade.value = f * f; });
+      return t < dur; },
+    dispose() { scene.remove(root); mats.forEach(m => m.dispose()); } });
 }
 /* molten scars on the floor (straight lines and arcs) */
 const scorchFS = `uniform float uAge,uFade,uLen,uSeed,uArc,uTaper; varying vec2 vUv;
@@ -2954,7 +2990,8 @@ const enemies = [];
 // out of reach: dead, still rising from the floor, dropping in, or mid-leap in the air
 const gone = e => e.dead || e.state === 'rise' || e.state === 'drop' || e.air;
 function applyHeat(e, extra = 0) {
-  if (e.flash > 0) { e.mats.forEach((m, i) => { m.emissive.setRGB(1, 0.8, 0.6); m.emissiveIntensity = i ? 1.2 : 2.6; }); return; }
+  // struck: the whole body flashes blood-red (not white-hot) for a few frames
+  if (e.flash > 0) { e.mats.forEach((m, i) => { m.emissive.setRGB(1, 0.06, 0.04); m.emissiveIntensity = i ? 1.1 : 2.2; }); return; }
   const h = clamp(e.heat, 0, 1.4);
   _hc.copy(HEAT_LO).lerp(HEAT_HI, clamp(h - 0.3, 0, 1));
   e.mats.forEach((m, i) => { m.emissive.copy(_hc); m.emissiveIntensity = (Math.min(h, 1.1) * 1.35 + extra) * (i ? 0.45 : 1) + 0.02; });
@@ -3124,7 +3161,8 @@ let zoomPunch = 0;
 function hitFX(contact, dir, power) {
   burst(contact, dir, 24 + power * 5, 8 + power * 0.8, 0.55, 2.5, 0.7);
   burst(contact, dir.clone().negate(), 6 + power, 5, 0.9, 2, 0.4);
-  flashFX(contact, 1.3 + power * 0.16, new THREE.Color(6, 3, 1.2), 0.14);
+  flashFX(contact, 1.0 + power * 0.12, new THREE.Color(3, 0.45, 0.25), 0.14); // red, not white: reads as a wound, not a light (kept soft)
+  slashMarkFX(contact.clone().setY(Math.max(contact.y, 0.9)), dir, power);
   if (power >= 8) flareFX(contact, 0.7 + power * 0.04, 0.22, 0.03);
   // sparks dragged along the floor in the direction of the blow, so it reads as speed and weight
   if (power >= 5) {
@@ -3160,7 +3198,7 @@ function damageEnemy(e, dmg, dir, power) {
   const crit = Math.random() < CRIT_CHANCE;
   if (crit) { dmg *= CRIT_MULT; impactFlash(); }
   dmgNumber(e, dmg, crit);
-  e.hp -= dmg; e.flash = crit ? 0.11 : 0.07; e.hitId = (e.hitId || 0) + 1; e.heat = Math.min(1.4, e.heat + 0.35 + power * 0.06);
+  e.hp -= dmg; e.flash = crit ? 0.13 : 0.09; e.hitId = (e.hitId || 0) + 1; e.heat = Math.min(1.4, e.heat + 0.35 + power * 0.06);
   // game feel: squash the body at the moment of impact (held through the hit-stop), then spring back with a stretch
   e.sq = Math.max(e.sq || 0, Math.min(0.3, (e.big ? 0.08 : 0.12) + power * 0.018)); e.sqV = 0;
   e.kv.addScaledVector(dir, power * (e.big ? 0.45 : 1));
@@ -5528,7 +5566,7 @@ function updateDmgNumbers(dt) {
 }
 function clearDmgNumbers() { for (const d of DMG) d.el.remove(); DMG.length = 0; }
 const camKick = new V3(); let impactT = 0;
-function impactFlash() { // a one-frame white pop on heavy blows (respects the shake option / reduced motion)
+function impactFlash() { // a one-frame red pop on heavy blows (respects the shake option / reduced motion)
   if (!OPT.shake || reduced || time - impactT < 0.12) return; impactT = time;
   const el = $('impact'); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 45);
 }
@@ -6166,7 +6204,7 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
   setRender: on => { noRender = !on; },
   get raid() { return raid; },
   // prologue + editor
-  ED, TOON, hurtPlayer, flashFX, burst, get bloom() { return bloom; }, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
+  ED, TOON, hurtPlayer, flashFX, burst, hitFX, slashMarkFX, get bloom() { return bloom; }, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
   // VRoid test: load a VRM module, play as it, or stand it next to the current hero under the editor lights
   playNative: (name, o) => playNative(PM.rig, name, o), get SKIN_BODIES() { return SKIN_BODIES; }, defaultSkinLook,
   loadVrm, useVrm: on => { USE_VRM = on; PM = buildPlayer(LOOK || defaultLook('f'), PM); },
@@ -6180,3 +6218,5 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
   },
   clearLook: () => { LOOK = defaultSkinLook(heroPick); }, pickHero };
 </script>
+  // hold the game still (frames only redraw) so a screenshot catches an exact moment
+  hold: on => { paused = on; },

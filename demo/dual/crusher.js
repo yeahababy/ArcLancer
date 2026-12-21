@@ -11,11 +11,30 @@ const JL = { clavicle: [.03, 1.23, -.01], upperarm: [.145, 1.225, -.02], lowerar
 
 // 해머: 오른손에 붙이고, 머리의 긴 축이 앞뒤가 아니라 옆을 향하도록 자루 축으로 돌림
 export let ROLL = Math.PI / 2;
-let hammer;
+let hammer, q0;
 const weapons = B => { hammer = buildHammer(); const g = hammer.g, hb = B.hand_r; hb.updateWorldMatrix(true, false);
   new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(-.725, 1.385, -.035).premultiply(hb.matrixWorld.clone().invert()).decompose(g.position, g.quaternion, g.scale); hb.add(g);
-  g.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ROLL));
+  q0 = g.quaternion.clone(); g.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ROLL));
   return [{ g, tip: hammer.tip, base: hammer.base }] };
+
+// 공격 중에는 때리는 면(머리의 긴 축 양 끝)이 휘두르는 방향을 보게 자루 축으로 돌림 (12/21 사용자: 옆면이 아니라 면으로 때려야)
+// 휘두르는 면 = 자루를 품은 수직면. 그 안에서 자루와 직각인 방향이 때리는 면의 방향
+const SWING = new Set(['Cut1', 'Cut2', 'Cut3', 'Charge', 'Burst']);
+const _h = new THREE.Vector3(), _d = new THREE.Vector3(), _pq = new THREE.Quaternion(), _q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+let roll = ROLL, mix = 0;
+function faceTheSwing(name, dt) {
+  const g = hammer.g; mix += ((SWING.has(name) ? 1 : 0) - mix) * Math.min(1, dt * 16);
+  g.parent.getWorldQuaternion(_pq); _q.copy(_pq).multiply(q0); // 돌리기 전 자루의 방향 (자루 = y)
+  _h.set(0, 1, 0).applyQuaternion(_q);
+  _d.copy(UP).addScaledVector(_h, -_h.y); // 수직면 안에서 자루와 직각
+  let want = roll; // 자루가 거의 수직(머리 위로 곧게)이면 지금 각도 유지
+  if (_d.lengthSq() > .04) { _d.normalize().applyQuaternion(_q.invert()); want = Math.atan2(-_d.z, _d.x) }
+  if (Math.abs(wrap(want + Math.PI - roll)) < Math.abs(wrap(want - roll))) want = wrap(want + Math.PI); // 양 끝이 다 때리는 면: 가까운 쪽으로
+  const target = ROLL + wrap(want - ROLL) * mix;
+  roll = mix < .01 ? ROLL : roll + wrap(target - roll) * Math.min(1, dt * 30);
+  g.quaternion.copy(q0).multiply(_q.setFromAxisAngle(UP, roll));
+}
 
 // 몸통(재킷 앞판)과 소매를 가르는 경계 (높이별 x): 높이별 단면에서 잼
 const EDGE = [[1.18, .15], [1.07, .145], [1, .155], [.94, .205], [.88, .21], [.82, .28], [.72, .3]];
@@ -34,4 +53,6 @@ const weight = ({ along, fing, color }) => (p, i) => {
   const k = 1 - ss(y, .41, .53), f = 1 - ss(y, .13, .2), b = ss(p.z, .03, .08) * f, h = ss(y, .62, .7) * .3; return [['pelvis', h], ['thigh' + s, (1 - h) * (1 - k)], ['calf' + s, k * (1 - f)], ['foot' + s, f * (1 - b)], ['ball' + s, b]] };
 
 export const buildCrusher = async (gltf, data) => { const D = await buildBody(gltf, data, { J, JL, weapons, weight, chains: [] });
-  D.power = (k, dt) => hammer.power(k, dt); return D };
+  D.power = (k, dt) => hammer.power(k, dt);
+  D.pre = (name, t, dt) => { faceTheSwing(name, dt); hammer.g.updateMatrixWorld(true) };
+  return D };

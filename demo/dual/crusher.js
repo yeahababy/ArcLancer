@@ -19,7 +19,8 @@ const weapons = B => { hammer = buildHammer(); const g = hammer.g, hb = B.hand_r
 
 // 공격 중에는 때리는 면(머리의 긴 축 양 끝)이 휘두르는 방향을 보게 자루 축으로 돌림 (12/21 사용자: 옆면이 아니라 면으로 때려야)
 // 휘두르는 면 = 자루를 품은 수직면. 그 안에서 자루와 직각인 방향이 때리는 면의 방향
-const SWING = new Set(['Cut1', 'Cut2', 'Cut3', 'Charge', 'Burst']);
+// 가로로 휘두르는 동작(FLAT)은 수평면 안에서 자루와 직각 = 휘두르는 쪽을 보게
+const SWING = new Set(['Cut1', 'Cut2', 'Cut3', 'Charge', 'Burst']), FLAT = new Set(['Cut1']);
 const _h = new THREE.Vector3(), _d = new THREE.Vector3(), _pq = new THREE.Quaternion(), _q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 let roll = ROLL, mix = 0;
@@ -27,7 +28,7 @@ function faceTheSwing(name, dt) {
   const g = hammer.g; mix += ((SWING.has(name) ? 1 : 0) - mix) * Math.min(1, dt * 16);
   g.parent.getWorldQuaternion(_pq); _q.copy(_pq).multiply(q0); // 돌리기 전 자루의 방향 (자루 = y)
   _h.set(0, 1, 0).applyQuaternion(_q);
-  _d.copy(UP).addScaledVector(_h, -_h.y); // 수직면 안에서 자루와 직각
+  if (FLAT.has(name)) _d.crossVectors(UP, _h); else _d.copy(UP).addScaledVector(_h, -_h.y); // 수평면 / 수직면 안에서 자루와 직각
   let want = roll; // 자루가 거의 수직(머리 위로 곧게)이면 지금 각도 유지
   if (_d.lengthSq() > .04) { _d.normalize().applyQuaternion(_q.invert()); want = Math.atan2(-_d.z, _d.x) }
   if (Math.abs(wrap(want + Math.PI - roll)) < Math.abs(wrap(want - roll))) want = wrap(want + Math.PI); // 양 끝이 다 때리는 면: 가까운 쪽으로

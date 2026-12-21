@@ -3080,7 +3080,7 @@ function doAction(a) {
     // a new class: her own combo; each blow lands in the middle of the clip's cutting window
     const L = NC.c.combo, step = P.chainTimer > 0 ? P.chain % L.length : 0, n = L[step], M = NC.c.moves[n];
     P.chain = step + 1; P.combo = n; P.lunge = NC.c.step[n] || 3;
-    setState('combo', M.len || 0.4); P.chainTimer = (M.len || 0.4) / CLS.spd + 0.45;
+    setState('combo', M.len || 0.4); P.groundHit = P.finFX = P.swingEnd = false; P.chainTimer = (M.len || 0.4) / CLS.spd + 0.45;
     const last = step === L.length - 1;
     if (Snd.swing(CLS.weapon, step, last)) Snd.servo(0, last ? 0.8 : 1.05, 0.45); else { Snd.servo(0, last ? 0.8 : 1.05, last ? 1.3 : 1); Snd.whoosh(0.04, 0.2, 450 + step * 40, last ? 3400 : 2900, last ? 0.34 : 0.27); }
     if (last) Snd.crackle(0.06, 0.15, 0.06);
@@ -3138,12 +3138,12 @@ function lineTarget(f, len, width) {
 }
 
 function releaseFull() {
-  const lvl = P.charge; stopCharge();
+  const lvl = P.charge; footRing.release(); stopCharge(); P.groundHit = false;
   P.attackYaw = P.facing; P.relLevel = lvl; setState('smash', DUR.smash); P.ultCd = FULL_CD;
   if (lvl >= 1) Snd.duck(0.13 / atkMul()); else Snd.servo(0, 0.7, 1.2);
 }
 function releaseCharge() {
-  const lvl = P.charge; stopCharge();
+  const lvl = P.charge; footRing.release(); stopCharge(); P.groundHit = false;
   P.attackYaw = P.facing;
   if (lvl < 0.25) { setState('thrust', DUR.thrust); P.relLevel = 0; Snd.servo(0, 1.1); Snd.whoosh(0.03, 0.15, 900, 3200, 0.22); return; }
   P.relLevel = lvl; setState('pierce', DUR.pierce);
@@ -3252,14 +3252,14 @@ function killEnemy(e, dir) {
   }
 }
 const _r = new V3();
-function attackCone(range, half, dmg, power, yaw = P.attackYaw, center = P.pos) {
+function attackCone(range, half, dmg, power, yaw = P.attackYaw, center = P.pos, skip = null) {
   const f = fwd(yaw), hits = [];
   for (const e of enemies) {
-    if (gone(e)) continue;
+    if (gone(e) || skip?.has(e)) continue;
     _r.subVectors(e.pos, center); _r.y = 0; const dist = _r.length();
     if (dist > range + e.radius) continue;
     if (dist > e.radius + 0.5) { const ang = Math.acos(clamp(_r.dot(f) / dist, -1, 1)); if (ang > half) continue; }
-    hits.push(e);
+    hits.push(e); skip?.add(e);
   }
   const contacts = [];
   for (const e of hits) {
@@ -3288,6 +3288,133 @@ function attackLine(origin, dir, len, width, dmg, power) {
   hit(contacts, power);
   return hits.length;
 }
+/* ---------------- contact: the blow lands where and when the weapon really touches ----------------
+   (12/21, from the user's reference reels: the same splash 0.2 s late reads weak; on the touching frame it reads as a hit)
+   While a combo move cuts, each weapon (grip → tip) is swept from last frame's place to this frame's and tested against
+   every enemy; an enemy is struck once per swing, at the point the weapon met it. A hammer that reaches the floor on the
+   way down strikes the floor there too: a shock ring, short cracks, dust, and the enemies standing right at it. */
+const WPOS = [], _ctA = new V3(), _ctB = new V3(), _ctP = new V3();
+function weaponNow(r) {
+  if (WPOS.rig !== r) { WPOS.length = 0; WPOS.rig = r; }
+  r.D.swords.forEach((w, i) => {
+    const o = WPOS[i] ||= { g: new V3(), t: new V3(), pg: new V3(), pt: new V3(), ok: false };
+    o.pg.copy(o.g); o.pt.copy(o.t); w.g.getWorldPosition(o.g); w.tip.getWorldPosition(o.t);
+    if (!o.ok) { o.pg.copy(o.g); o.pt.copy(o.t); o.ok = true; }
+  });
+}
+function comboContact(M, t) {
+  if (t < M.cut[0] - 0.02) return;
+  const L = PM.rig.cls.c.combo, last = P.combo === L[L.length - 1], dmg = last ? 20 : 11, pw = last ? 9 : 5;
+  if (t > M.cut[1] + 0.04) { // the cut is over: a finisher that met nothing still shows its flourish; a stab that met nothing, its line
+    if (!P.swingEnd) { P.swingEnd = true; const o = WPOS[0], f = fwd(P.attackYaw);
+      if (last && !P.finFX && o) { P.finFX = true; finisherFX(o.t.clone().setY(Math.max(0.3, o.t.y)), f); }
+      if (M.stab && !P.hitSet.size) streakFX(P.pos.clone().addScaledVector(f, 0.6).setY(1.1), f, (PM.rig.reach?.[P.combo] || CLS.reach) - 0.4, 0.25, 0.18); }
+    return;
+  }
+  const contacts = [];
+  for (const o of WPOS) {
+    const sw = new V3().subVectors(o.t, o.pt).setY(0); if (sw.lengthSq() < 1e-6) sw.copy(fwd(P.attackYaw)); sw.normalize();
+    for (const e of enemies) {
+      if (gone(e) || P.hitSet.has(e)) continue;
+      let at = null;
+      for (let k = 1; k <= 4 && !at; k++) {
+        _ctA.lerpVectors(o.pg, o.g, k / 4); _ctB.lerpVectors(o.pt, o.t, k / 4);
+        for (const s of [1, 0.8, 0.6, 0.4]) {
+          _ctP.lerpVectors(_ctA, _ctB, s);
+          if (_ctP.y > 2.3 * e.scale || _ctP.y < -0.4) continue;
+          if (Math.hypot(_ctP.x - e.pos.x, _ctP.z - e.pos.z) < e.radius + 0.18) { at = _ctP.clone(); break; }
+        }
+      }
+      if (!at) continue;
+      P.hitSet.add(e); at.y = clamp(at.y, 0.3, 1.9 * e.scale);
+      const away = new V3().subVectors(e.pos, P.pos).setY(0); if (away.lengthSq() < 1e-4) away.copy(sw); away.normalize();
+      damageEnemy(e, dmg, away.lerp(sw, 0.4).normalize(), pw);
+      contacts.push({ at, dir: sw.clone() });
+    }
+    // the hammer meets the floor on its way down
+    if (classId === 'crusher' && !P.groundHit && o.t.y < 0.3 && o.pt.y - o.t.y > 0.004) { P.groundHit = true; groundImpact(o.t.clone().setY(0.04), sw, pw, dmg, contacts); }
+  }
+  if (!contacts.length) return;
+  hit(contacts, pw);
+  if (last && !P.finFX) { P.finFX = true; finisherFX(contacts[0].at, contacts[0].dir); }
+}
+function groundImpact(at, dir, pw, dmg, contacts) {
+  arcFX({ pos: at.clone().setY(0.06), yaw: 0, mode: 'flat', r0: 0.12, r1: 0.45, a0: 0, a1: Math.PI * 2, sweep: 0.03, dur: 0.3, grow: 2.2, fade: 0.5 });
+  for (let i = 0, n = pw >= 8 ? 6 : 4; i < n; i++) { const a = rand(0, Math.PI * 2), l = rand(0.45, 0.8 + pw * 0.05); scorchFX(at.clone().setY(0), at.clone().add(new V3(Math.sin(a) * l, 0, Math.cos(a) * l)), 0.07, 1.3); }
+  smokeFX(at.clone().setY(0.15), pw >= 8 ? 4 : 2, 0.35, 1.0);
+  burst(at.clone().setY(0.1), new V3(0, 1, 0), 12 + pw * 2, 5, 0.9, 2, 0.5, 0.5);
+  // the enemies standing right where it struck
+  if (dmg) for (const e of enemies) {
+    if (gone(e) || P.hitSet.has(e)) continue;
+    const d = new V3().subVectors(e.pos, at).setY(0); if (d.length() > 0.55 + e.radius) continue;
+    P.hitSet.add(e); if (d.lengthSq() > 1e-4) d.normalize(); else d.copy(dir);
+    damageEnemy(e, dmg * 0.7, d, pw); contacts.push({ at: e.pos.clone().addScaledVector(d, -e.radius).setY(0.5), dir: d });
+  }
+  // nobody there: the floor alone still answers with a thud and a jolt
+  if (!contacts.length && dmg) { shake = Math.min(1.1, shake + 0.12 + pw * 0.015); hitstop = Math.max(hitstop, 0.03); zoomPunch = Math.max(zoomPunch, 0.01 + pw * 0.003); Snd.hit(0.6 + pw * 0.04, 'crusher', 1); }
+}
+// the last blow of a combo adds one more thing on the touching frame, the class's own (like the reels' second layer at the peak)
+function finisherFX(at, dir) {
+  const y = P.attackYaw, f = fwd(y);
+  switch (classId) {
+    case 'crusher': // a wide shock ring along the floor and a few glowing chips
+      arcFX({ pos: at.clone().setY(0.08), yaw: 0, mode: 'flat', r0: 0.35, r1: 0.85, a0: 0, a1: Math.PI * 2, sweep: 0.05, dur: 0.45, grow: 2.6, col: DEEP, fringe: ORANGE, fade: 0.55 });
+      chunksFX(at.clone().setY(0.3), 6, 0.7); break;
+    case 'spear': streakFX(at.clone(), f, 3.2, 0.3, 0.24); break; // the thrust carries on through as a line of light
+    case 'dual': for (const s of [-1, 1]) { const d = fwd(y + s * 0.8); streakFX(at.clone().addScaledVector(d, -0.8), d, 1.6, 0.22, 0.2); } break; // an X
+    case 'chain': sweepFX(y, -2.3, 2.3, 0.7, (PM.rig.reach?.[P.combo] || CLS.reach) + 0.5, 1.0, 0.05, false); break; // the chain's circle
+    case 'cutter': // the blades snapping shut: two short cuts closing on the point and a small ring
+      arcFX({ pos: at.clone(), yaw: y, mode: 'ring', r0: 0.22, r1: 0.36, a0: 0, a1: Math.PI * 2, sweep: 0.04, dur: 0.22, grow: 1.4 });
+      for (const s of [-1, 1]) { const d = fwd(y + s * 0.5); streakFX(at.clone().addScaledVector(d, -1.0), d, 1.0, 0.18, 0.16); } break;
+  }
+}
+/* charging: wind turning round the feet (12/21, from the user's reel). The ring is two halves, the one toward the camera
+   drawn after her and the far one before, so it wraps round her; one texture, two rows: curling wind while it gathers,
+   the same wind stretched flat the moment it is let go, as the ring flings outward and fades. */
+const footRing = (() => {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const x = cv.getContext('2d');
+  const strokes = (y0, h, n, long) => {
+    for (let i = 0; i < n; i++) {
+      const sx = Math.random() * 256, len = long ? rand(120, 220) : rand(40, 110), yy = y0 + rand(0.2, 0.8) * h, bend = long ? 0 : rand(-h * 0.35, h * 0.35), w = long ? rand(1, 2.5) : rand(2.5, 5.5);
+      for (const off of [-256, 0, 256]) { // drawn three times across so it wraps without a seam
+        const gr = x.createLinearGradient(sx + off, 0, sx + off + len, 0);
+        gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.7, `rgba(255,255,255,${long ? 0.9 : 0.95})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        x.strokeStyle = gr; x.lineWidth = w; x.beginPath(); x.moveTo(sx + off, yy); x.quadraticCurveTo(sx + off + len / 2, yy + bend, sx + off + len, yy - bend * 0.5); x.stroke();
+      }
+    }
+  };
+  strokes(4, 56, 30, false); strokes(68, 56, 22, true); // top row: gathering; bottom row: let go
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(2, 0.5); tex.offset.y = 0.5; tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.5, 0.95, 0.5), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const g = new THREE.Group();
+  for (const [t0, order] of [[-Math.PI / 2, 3], [Math.PI / 2, -1]]) { // near half (local +z, turned to the camera), far half
+    const geo = new THREE.CylinderGeometry(0.82, 0.55, 0.42, 32, 1, true, t0, Math.PI); geo.translate(0, 0.23, 0);
+    const m = new THREE.Mesh(geo, mat); m.renderOrder = order; m.frustumCulled = false; g.add(m);
+  }
+  g.visible = false; scene.add(g);
+  let k = 0, out = -1;
+  return {
+    update(dt, pos, on, level) {
+      g.position.set(pos.x, 0, pos.z); g.rotation.y = Math.atan2(camera.position.x - pos.x, camera.position.z - pos.z);
+      if (out >= 0) { // let go: stretched flat, flung outward, gone in 0.3 s
+        out += dt; const u = Math.min(1, out / 0.3), s = 1 + 1.8 * (1 - (1 - u) * (1 - u));
+        g.scale.set(s, 1 - 0.6 * u, s); mat.opacity = 0.5 * (1 - u); tex.offset.x -= dt * 3;
+        if (u >= 1) { out = -1; k = 0; g.visible = false; }
+        return;
+      }
+      k += ((on ? 1 : 0) - k) * Math.min(1, dt * (on ? 6 : 10));
+      g.visible = k > 0.01; if (!g.visible) return;
+      g.scale.set(0.85 + 0.25 * level, 0.6 + 0.6 * level, 0.85 + 0.25 * level);
+      tex.offset.x -= dt * (0.4 + 1.6 * level); tex.offset.y = 0.5;
+      mat.opacity = k * (0.3 + 0.35 * level) * (level >= 1 ? 0.9 + 0.1 * Math.sin(time * 18) : 1);
+    },
+    release() {
+      if (k < 0.05) return;
+      out = 0; tex.offset.y = 0; g.visible = true;
+      flashFX(g.position.clone().setY(0.3), 1.1, new THREE.Color(1.5, 0.85, 0.4), 0.14);
+    }
+  };
+})();
 function sweepFX(yaw, a0, a1, r0, r1, y, tilt, big) {
   const c = P.pos.clone();
   arcFX({ pos: c.clone().setY(y), yaw, mode: 'flat', r0, r1, a0, a1, sweep: big ? 0.11 : 0.085, dur: big ? 0.42 : 0.32, tilt, grow: 0.06 });
@@ -3544,17 +3671,14 @@ function updatePlayer(dt) {
 
   switch (st) {
     case 'combo': {
-      // a step forward that dies out, then the blow at the middle of the cut: a cone for swings, a line for stabs
+      // a step forward that dies out. The blow itself lands in animateClass (comboContact), on the frame the weapon touches.
       P.vel.addScaledVector(f, P.lunge); P.lunge *= Math.exp(-12 * dt);
       const NC = PM.rig.cls, M = NC && NC.c.moves[P.combo];
-      if (M && !P.hitDone && P.t >= (M.cut[0] + M.cut[1]) / 2) {
+      // the chain's free swing: the sickle out on its chain sweeps a wider circle than the weapon samples, so that circle still strikes at mid-cut
+      if (M && M.reach && !P.hitDone && P.t >= (M.cut[0] + M.cut[1]) / 2) {
         P.hitDone = true;
-        const L = NC.c.combo, last = P.combo === L[L.length - 1], dmg = last ? 20 : 11, pw = last ? 9 : 5;
-        // the blade's real reach for this blow (measured from the move), plus a little give for the step still carrying her in
-        const reach = (PM.rig.reach && PM.rig.reach[P.combo] || CLS.reach) + REACH_GIVE;
-        if (M.stab) { const n = attackLine(P.pos, f, reach, 0.45, dmg, pw); if (!n) streakFX(P.pos.clone().addScaledVector(f, 0.6).setY(1.1), f, reach - 0.6, 0.25, 0.18); }
-        else attackCone(reach, CLS.arc, dmg, pw);
-        if (last) { shake = Math.min(1.1, shake + 0.15); smokeFX(P.pos.clone().addScaledVector(f, 1.2).setY(0.2), 3, 0.4, 0.9); }
+        const L = NC.c.combo, last = P.combo === L[L.length - 1];
+        attackCone(M.reach + REACH_GIVE, CLS.arc, last ? 20 : 11, last ? 9 : 5, P.attackYaw, P.pos, P.hitSet);
       }
       break;
     }
@@ -3584,7 +3708,8 @@ function updatePlayer(dt) {
       P.charge = Math.min(1, P.charge + dt / 0.9);
       if (chargeSnd) chargeSnd.set(P.charge);
       const tp = PM.chest.getWorldPosition(new V3()); tp.addScaledVector(fwd(P.facing), 0.3);
-      if (chargeFlare) chargeFlare.set(tp, 0.25 + P.charge * 0.85 + Math.random() * 0.06 * P.charge, 1.1);
+      // kept small (12/21): the wind round her feet shows how far the charge has come, and a big flare hid her and hurt the eyes
+      if (chargeFlare) chargeFlare.set(tp, 0.12 + P.charge * 0.3 + Math.random() * 0.03 * P.charge, 1.1);
       if (P.charge >= 1 && !P.chargeReady) { P.chargeReady = true; Snd.ready(); }
       if (Math.random() < 0.3 + P.charge) { const tt = PM.tipAnchor.getWorldPosition(new V3()); emitSpark(tt.x, tt.y, tt.z, rand(-3, 3), rand(-1, 3), rand(-3, 3), rand(0.1, 0.3), 0.8 + P.charge); }
       if (!chargeHeld) releaseCharge();
@@ -5462,6 +5587,13 @@ function animateClass(dt, fresh, hurtNew) {
   if (col) { glow = Math.min(1, glow + dt * 12); _gc.setRGB(col[0], col[1], col[2]); g.trail.col.set(col[0], col[1], col[2]); } else glow = Math.max(0, glow - dt * 3);
   g.root.updateMatrixWorld(true);
   g.trail.update(g.tipAnchor.getWorldPosition(_ta), g.midAnchor.getWorldPosition(_tb), show && !!cutting);
+  // the blow lands on the frame the weapon touches (where it is now, swept from where it was last frame)
+  weaponNow(r);
+  if (st === 'combo' && r.curName === P.combo && M && M.cut) comboContact(M, t);
+  // the charged slam: the floor answers when the hammer gets there (the blow along the line keeps its own timing)
+  else if ((st === 'pierce' || st === 'smash') && classId === 'crusher' && !P.groundHit && WPOS[0] && WPOS[0].t.y < 0.3 && WPOS[0].pt.y - WPOS[0].t.y > 0.004) {
+    P.groundHit = true; groundImpact(WPOS[0].t.clone().setY(0.04), fwd(P.attackYaw), 9, 0, []);
+  }
   const ch = charging() ? P.charge : 0;
   // the weapon sits close to the body (unlike the old 2.5 m spear), so its light only shows while charging, faintly
   g.tipLight.intensity = show ? ch * 1.2 + Math.random() * ch * 0.4 : 0;
@@ -5473,6 +5605,7 @@ function animatePlayer(dt) {
   P.sink = lerp(P.sink || 0, P.wade ? 0.16 : 0, 0.2); g.root.position.y -= P.sink; // feet under the water
   const fresh = r.sid !== P.sid; r.sid = P.sid;
   const hurtNew = r.hurtSeen !== P.hurtId; r.hurtSeen = P.hurtId;
+  footRing.update(dt, P.pos, charging(), P.charge);
   if (r.cls) { animateClass(dt, fresh, hurtNew); return; }
   const once = (name, speed, from = 0, fade = 0.06) => r.play(name, { loop: false, speed, from, fade, restart: fresh });
   switch (P.state) {
@@ -6202,6 +6335,8 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
   // headless runs get no animation frames: advance the game by n fixed 60 fps steps
   tick: n => { const was = noRender; noRender = true; for (let i = 0; i < n; i++) frame(last + 1000 / 60); noRender = was; },
   setRender: on => { noRender = !on; },
+  // hold the game still (frames only redraw) so a screenshot catches an exact moment
+  hold: on => { paused = on; },
   get raid() { return raid; },
   // prologue + editor
   ED, TOON, hurtPlayer, flashFX, burst, hitFX, slashMarkFX, get bloom() { return bloom; }, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
@@ -6218,5 +6353,3 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
   },
   clearLook: () => { LOOK = defaultSkinLook(heroPick); }, pickHero };
 </script>
-  // hold the game still (frames only redraw) so a screenshot catches an exact moment
-  hold: on => { paused = on; },

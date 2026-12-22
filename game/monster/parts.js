@@ -59,54 +59,55 @@ export function partCenter(e, id, out) {
   return out.divideScalar(n);
 }
 
-// 부위 파괴: 그 부위 모양이 실제로 바뀌고(판·칼날이 떨어져 나감), 데이터의 brk가 행동 수치를 바꾼다
+// 부위가 멀쩡한가 / 그 기능이 남았는가 (brain·attacks·몸이 묻는다)
+export const intact = (e, id) => !e.partSt[id] || !e.partSt[id].broken;
+export const lost = (e, what) => Object.entries(e.def.parts).some(([id, P]) => e.partSt[id].broken && P.lose && P.lose[what]);
+// 부서진 부위들의 효과를 곱해 한 값으로 (move·lunge·guard·stam…)
+export function lossMul(e, what) {
+  let m = 1;
+  for (const [id, P] of Object.entries(e.def.parts)) if (e.partSt[id].broken && P.lose && typeof P.lose[what] === 'number') m *= P.lose[what];
+  return m;
+}
+// 부위 내구도 남은 비율 0..1
+export const durability = (e, id) => { const P = e.def.parts[id], st = e.partSt[id]; return st.broken ? 0 : Math.max(0, 1 - st.dmg / P.hp); };
+
+// 부위 파괴: 그 부위 갑주가 실제로 떨어져 나가고, 데이터의 lose가 기능을 빼앗고, 그 자리에서 전리품이 튄다
 export function breakPart(e, id) {
   const P = e.def.parts[id], st = e.partSt[id]; if (st.broken) return;
-  st.broken = true; e.broken = (e.broken || 0) + 1;
-  const T = G.THREE, b = P.brk || {}, pl = e.body.plates;
-  const groups = id === 'head' ? [pl.helm] : id === 'foreleg' ? [pl.leg_fl, pl.leg_fr] : id === 'tail' ? [pl.blade] : [];
-  const at = new T.Vector3();
-  for (const g of groups) {
-    if (!g || !g.visible) continue;
+  st.broken = true; st.dmg = P.hp; e.broken = (e.broken || 0) + 1;
+  const T = G.THREE, L = P.lose || {}, pl = e.body.plates;
+  const at = new T.Vector3(); partCenter(e, id, at);
+  for (const name of P.plates || []) {
+    const g = pl[name]; if (!g || !g.visible) continue;
     g.getWorldPosition(at); g.visible = false;
-    // 떨어진 조각: 같은 모양을 바닥에 남긴다 (꼬리 칼날은 갈무리 대상이 아니라 보상으로 바로 들어오고, 모양만 남음)
-    if (id === 'tail') dropPiece(e, g, at);
+    dropPiece(e, g, at); // 떨어진 갑주는 바닥에 모양만 남는다 (전리품은 따로 튐)
   }
-  if (!groups.length) partCenter(e, id, at);
-  if (b.cut) for (const sp of e.sph) if (sp.boneName === b.cut) sp.cut = true;
-  if (b.speed) e.speedMul *= b.speed;
-  if (b.limp) e.av.limp = true;
-  if (b.stunAt) e.stunAt *= b.stunAt;
-  if (b.toppleAt) e.toppleAt *= b.toppleAt;
-  if (b.bite) e.biteMul *= b.bite;
-  if (b.spinDmg) e.spinMul = (e.spinMul || 1) * b.spinDmg;
-  // 연출: 파편·불티·번쩍임·짧은 정지·소리 + 부위 이름
-  G.chunksFX(at.clone(), 14, 1.0); G.burst(at.clone(), null, 60, 9, 0.7, 3, 0.8); G.flareFX(at.clone(), 1.6, 0.3, 0.03);
+  if (P.cut) for (const sp of e.sph) if (P.cut.includes(sp.boneName)) sp.cut = true;
+  if (L.stun) e.stunAt *= L.stun;
+  if (L.topple) e.toppleAt *= L.topple;
+  if (L.stam) e.stam = Math.min(e.stam, e.def.stamina.max * lossMul(e, 'stam'));
+  e.body.setBroken?.(id, true);   // 몸 애니메이션: 절뚝임·끌기·턱 늘어짐·꼬리 내림
+  // 연출: 파편·불티·짧은 정지·소리 + 부위 이름과 잃은 기능
+  G.chunksFX(at.clone(), 14, 1.0); G.burst(at.clone(), null, 60, 9, 0.7, 3, 0.8);
   G.addHitstop(0.12); G.addShake(0.45); G.setSlowmo(0.25);
   G.Snd.shatter(); G.Snd.play('ring', 0.45, 0.75) || G.Snd.metal(0.8); G.Snd.play('gore', 0.3, 0.8);
-  G.dmgNumber(e, 0, true, b.name || `${P.name} 파괴`);
-  G.banner(`${P.name} 파괴`, breakText(id, b));
-  if (P.reward) (e.loot ||= []).push({ id: P.reward[0], n: P.reward[1], why: `${P.name} 파괴` });
-  // 파괴는 큰 경직
+  G.dmgNumber(e, 0, true, `${P.name} 파괴`);
+  G.banner(`${P.name} 파괴`, P.loseText || '');
+  G.onPartBroken?.(e, id, at.clone());   // 사냥 모듈: 부위 전리품을 바닥에 떨어뜨림
+  // 파괴는 큰 경직 (넘어진 중이면 그대로)
   e.brain.flinch(e, 1.1);
-}
-function breakText(id, b) {
-  const t = [];
-  if (b.bite) t.push('물기 피해 감소'); if (b.stunAt) t.push('기절이 쉬워짐');
-  if (b.speed) t.push('움직임이 느려짐'); if (b.toppleAt) t.push('잘 넘어짐');
-  if (b.cut) t.push(b.spinDmg ? '꼬리 회전이 짧고 약해짐' : '꼬리 회전 공격이 짧아짐');
-  return t.join(' · ');
 }
 function dropPiece(e, g, at) {
   const piece = g.clone(true); piece.visible = true;
-  G.scene.add(piece); piece.position.copy(at).setY(0.12); piece.rotation.set(Math.PI / 2, Math.random() * 6, 0);
+  G.scene.add(piece); piece.position.copy(at).setY(0.15); piece.rotation.set(Math.random() * 0.6, Math.random() * 6, Math.random() * 0.6);
+  piece.scale.setScalar(e.def.size || 1);
   (e.debris ||= []).push(piece);
 }
 
-// 무기 피해 → 체력·부위. 돌려주는 값: 실제 피해
+// 무기 피해 → 체력·부위. 부위 내구도와 몬스터 체력은 따로 깎인다. 돌려주는 값: 몬스터 체력에서 깎을 피해
 export function hitPart(e, dmg, id, power) {
   const P = e.def.parts[id] || e.def.parts.body, st = e.partSt[id] || e.partSt.body;
-  dmg *= P.mul;
+  dmg *= P.mul * lossMul(e, 'guard');   // 몸통 갑주가 벗겨지면 어디를 맞아도 더 아프다
   st.hits++;
   if (P.hp > 0 && !st.broken) { st.dmg += dmg; if (st.dmg >= P.hp) breakPart(e, id); }
   // 짧은 경직: 한 부위에 쌓인 피해 (강타일수록 많이)

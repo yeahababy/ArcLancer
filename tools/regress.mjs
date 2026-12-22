@@ -34,7 +34,8 @@ let fail = 0;
 if (!r) {
   console.log('FAIL 테스트가 끝나지 않음 (540초) · 마지막 단계:');
   const p = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.__regLog||[])', returnByValue: true });
-  console.log(p.result?.result?.value); fail++;
+  for (const l of JSON.parse(p.result?.result?.value || '[]')) console.log('  ' + l);
+  fail++;
 }
 else if (r.result?.exceptionDetails) { console.log('FAIL 테스트 예외', r.result.exceptionDetails.exception?.description); fail++; }
 else for (const [name, ok, info] of r.result.result.value) { console.log(ok ? 'PASS' : 'FAIL', name, info ?? ''); if (!ok) fail++; }

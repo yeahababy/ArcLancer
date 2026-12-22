@@ -31,14 +31,23 @@ for (const s of steps) {
     (await import('node:fs')).writeFileSync(s.slice(5), Buffer.from(r.result.data, 'base64'));
     console.log('shot', s.slice(5)); continue;
   }
+  // PROFILE:<ms> — sample the page's CPU for ms and print the heaviest functions (self time)
+  if (s.startsWith('PROFILE:')) {
+    await send('Profiler.enable'); await send('Profiler.setSamplingInterval', { interval: 200 }); await send('Profiler.start');
+    await sleep(+s.slice(8)); const { result: { profile: pr } } = await send('Profiler.stop');
+    const self = {}, dt = pr.timeDeltas, byId = new Map(pr.nodes.map(n => [n.id, n]));
+    pr.samples.forEach((id, i) => { const f = byId.get(id).callFrame, k = `${f.functionName || '(anon)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`; self[k] = (self[k] || 0) + (dt[i] || 0); });
+    console.log('profile (self ms):'); Object.entries(self).sort((a, b) => b[1] - a[1]).slice(0, 25).forEach(([k, v]) => console.log(`  ${(v / 1000).toFixed(0).padStart(6)}  ${k}`));
+    continue;
+  }
   const p = send('Runtime.evaluate', { expression: s, returnByValue: true, awaitPromise: true });
-  const r = await Promise.race([p, sleep(150000).then(() => null)]);
+  const r = await Promise.race([p, sleep(+process.env.STEP_MS || 150000).then(() => null)]);
   if (!r) {
     await send('Debugger.pause'); await sleep(500);
     console.log('HANG in step:', s); console.log((pausedStack || ['(no stack)']).join('\n'));
     break;
   }
-  console.log('>', s.slice(0, 60), '=>', String(JSON.stringify(r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description)).slice(0, 1500));
+  console.log('>', s.slice(0, 60), '=>', String(JSON.stringify(r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description)).slice(0, +process.env.OUT_LEN || 1500));
 }
 ws.close(); ed.kill(); process.exit(0);
 

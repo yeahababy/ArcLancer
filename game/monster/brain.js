@@ -3,7 +3,8 @@
 //   → 공격(attack) · 경직(flinch) · 기절/넘어짐(down) · 피로(tired) · 물러나 숨 고르기(withdraw) · 분노(rage, 전투 중 겹침) → 사망(dead)
 // 계속 들이받지 않는다: 공격마다 쿨타임, 공격 뒤 빈틈, 공격 거리 밖에서는 선회하며 틈을 본다.
 import { G } from '../bridge.js';
-import { startAttack, updateAttack, endAttack } from './attacks.js';
+import { startAttack, updateAttack, endAttack, usable } from './attacks.js';
+import { intact, lost, lossMul } from './parts.js';
 
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -25,8 +26,11 @@ export function initBrain(e) {
   e.raging = () => e.rageT > 0;
   e.atkMul = () => (e.raging() ? D.rage.atkMul : 1);
   e.tellMul = () => (e.raging() ? D.rage.tellMul : 1) * (e.ms === 'tired' ? D.stamina.tiredTell : 1);
-  e.spd = () => e.speedMul * (e.raging() ? D.rage.speedMul : 1) * (e.ms === 'tired' ? D.stamina.tiredSpeed : 1);
+  // 이동 배율: 부서진 다리마다 느려진다(lose.move). 피로·분노가 겹친다
+  e.spd = () => e.speedMul * lossMul(e, 'move') * (e.raging() ? D.rage.speedMul : 1) * (e.ms === 'tired' ? D.stamina.tiredSpeed : 1);
+  e.stamMax = () => D.stamina.max * lossMul(e, 'stam');
   e.brain = { flinch, down, notice: wake };
+  e.hopCd = 2;
 }
 
 // 맞았을 때(parts.js·entity.js가 부름)
@@ -84,16 +88,21 @@ function roamPoint(e) {
   return { x: rand(-hw, hw) * 0.8, z: rand(-hd, hd * 0.2) };
 }
 
-function pickAttack(e, dist, ang) {
+// 쓸 수 있는 공격 중 거리·각도가 맞는 것을 무게대로 고른다. 파괴된 부위로 하는 공격은 아예 후보에 없다(usable)
+export function pickAttack(e, dist, ang) {
   const L = [];
   for (const [id, A] of Object.entries(e.def.attacks)) {
     if ((e.cdOf[id] || 0) > 0) continue;
-    if (A.rageOnly && !e.raging()) continue;
+    if (!usable(e, id)) continue;
     if (e.ms === 'tired' && (A.stam || 0) > 14) continue;     // 지치면 큰 공격을 못 한다
     if (dist < A.range[0] || dist > A.range[1]) continue;
     if (A.behind) { if (Math.abs(ang) < 1.0 && dist > 2.4) continue; }  // 꼬리: 옆·뒤나 아주 가까울 때
     else if (Math.abs(ang) > 1.3 && id !== 'pounce') continue;  // 앞 공격은 대충 앞을 보고 있을 때
-    L.push([id, A.weight * (A.behind && Math.abs(ang) > 1.2 ? 2 : 1)]);
+    // 남은 무기에 더 기댄다: 앞발이 하나 부서지면 물기를, 머리가 부서지면 할퀴기를 더 자주
+    let w = A.weight * (A.behind && Math.abs(ang) > 1.2 ? 2 : 1);
+    if ((id === 'snap' || id === 'lunge') && (!intact(e, 'leg_fl') || !intact(e, 'leg_fr'))) w *= 1.5;
+    if (id === 'clawX3' && !intact(e, 'head')) w *= 1.6;
+    L.push([id, w]);
   }
   if (!L.length) return null;
   let x = Math.random() * L.reduce((s, [, w]) => s + w, 0);
@@ -145,6 +154,17 @@ export function think(e, dt, dist, tYaw) {
       if (e.mt > e.flinchFor) setMS(e, e.stam <= 0 ? 'tired' : 'fight');
       break;
     }
+    case 'hop': { // 뒤로 껑충 (뒷다리가 둘 다 멀쩡할 때만): 낮게 웅크렸다가 포물선으로
+      const H = e.def.hop, k = Math.min(1, e.mt / H.dur);
+      e.av.pose = 'hop'; e.av.actK = k;
+      if (e.mt < dt * 1.5) { e.hopFrom = e.pos.clone(); e.hopDir = { x: -Math.sin(e.facing), z: -Math.cos(e.facing) }; G.Snd.whoosh?.(0, 0.2, 700, 300, 0.2); }
+      const s = 1 - (1 - k) * (1 - k);
+      e.pos.x = e.hopFrom.x + e.hopDir.x * H.dist * s; e.pos.z = e.hopFrom.z + e.hopDir.z * H.dist * s;
+      e.av.air = Math.sin(k * Math.PI) * 0.9; e.air = k < 0.95;
+      turn(e, tYaw, 3, dt);
+      if (k >= 1) { e.air = false; e.av.air = 0; G.smokeFX(e.pos.clone().setY(0.2), 3, 0.6, 0.8); setMS(e, 'fight'); e.decideT = Math.min(e.decideT, 0.35); }
+      break;
+    }
     case 'down': {
       e.av.pose = 'down';
       if (Math.random() < dt * 3) { const h = e.body.bones.head.getWorldPosition(new G.THREE.Vector3()); G.emitSpark(h.x, h.y + 0.5, h.z, rand(-1, 1), 1.5, rand(-1, 1), 0.6, 0.6); }
@@ -156,7 +176,7 @@ export function think(e, dt, dist, tYaw) {
       const r = G.RUN && G.RUN.room, hw = r ? r.hw - 2.5 : 10, hd = r ? r.hd - 2.5 : 10;
       e.wTo ||= { x: -Math.sign(P.pos.x || 1) * hw * 0.85, z: -Math.sign(P.pos.z || 1) * hd * 0.85 };
       const left = moveToward(e, e.wTo.x, e.wTo.z, sp.run * 0.9 * e.spd(), dt);
-      if (left < 1 || e.mt > D.withdraw.dur) { e.wTo = null; e.stam = Math.min(D.stamina.max, e.stam + 40); setMS(e, 'roar'); e.roarFor = 1.0; e.roarRage = false; }
+      if (left < 1 || e.mt > D.withdraw.dur) { e.wTo = null; e.stam = Math.min(e.stamMax(), e.stam + 40); setMS(e, 'roar'); e.roarFor = 1.0; e.roarRage = false; }
       break;
     }
     case 'attack': {
@@ -167,12 +187,19 @@ export function think(e, dt, dist, tYaw) {
     case 'tired': case 'fight': {
       if (e.wantWithdraw) { e.wantWithdraw = false; setMS(e, 'withdraw'); G.banner(`${D.name} 후퇴`, '상처를 입고 물러납니다'); break; }
       const tired = e.ms === 'tired';
-      if (tired && e.mt > D.stamina.tiredDur) { e.stam = D.stamina.max; setMS(e, 'fight'); break; }
+      if (tired && e.mt > D.stamina.tiredDur) { e.stam = e.stamMax(); setMS(e, 'fight'); break; }
       if (!tired && e.stam <= 0) { setMS(e, 'tired'); G.dmgNumber(e, 0, false, '지침'); break; }
       e.av.pose = tired ? 'tired' : e.raging() ? 'prowl' : 'idle';
       const [near, far] = D.keep, spd = e.spd();
-      turn(e, tYaw, (e.raging() ? 5 : 3.8) * (tired ? 0.6 : 1), dt);
-      e.decideT -= dt; e.strafeT -= dt;
+      // 돌기: 꼬리를 잃으면 뒤를 지킬 수단이 없어 몸을 더 빨리 돌려 정면으로 맞선다. 부서진 다리는 회전을 굼뜨게 한다
+      const legsLost = ['leg_fl', 'leg_fr', 'leg_bl', 'leg_br'].filter(p => !intact(e, p)).length;
+      const tr = (sp.turn || 3.8) * (e.raging() ? 1.3 : 1) * (tired ? 0.6 : 1) * (1 - 0.12 * legsLost) * (lost(e, 'tail') && Math.abs(ang) > 1.2 ? 1.5 : 1);
+      turn(e, tYaw, tr, dt);
+      e.decideT -= dt; e.strafeT -= dt; e.hopCd -= dt;
+      // 너무 붙으면 뒤로 껑충 — 뒷다리가 부서지면 못 하고 뒷걸음질만 한다
+      if (dist < near - 1.2 && e.hopCd <= 0 && !tired && e.def.hop && e.def.hop.needs.every(p => intact(e, p)) && Math.abs(ang) < 1.0 && Math.random() < dt * 1.5) {
+        e.hopCd = e.def.hop.cd; setMS(e, 'hop'); break;
+      }
       if (e.strafeT <= 0) { e.strafe = -e.strafe; e.strafeT = rand(1.2, 2.8); }
       // 공격 기회: 쿨타임이 끝난 공격 중 거리·각도가 맞는 것
       if (e.decideT <= 0) {

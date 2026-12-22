@@ -2,7 +2,7 @@
 async () => {
   const A = window.__arc, out = [], wait = ms => new Promise(r => setTimeout(r, ms));
   const T0 = performance.now(); window.__regLog = [];
-  const ok = (name, cond, info) => { out.push([name, !!cond, info]); window.__regLog.push(`${((performance.now() - T0) / 1000).toFixed(0)}s ${name}`); };
+  const ok = (name, cond, info) => { out.push([name, !!cond, info]); window.__regLog.push(`${((performance.now() - T0) / 1000).toFixed(0)}s ${cond ? 'PASS' : 'FAIL'} ${name} ${info ?? ''}`); };
   const fwdOf = f => ({ x: Math.sin(f), z: Math.cos(f) });
   const startRun = async () => {
     A.toTitle(); await wait(50);
@@ -96,12 +96,26 @@ async () => {
     A.P.pos.set(m.pos.x, 0, m.pos.z + 15); m.ms = 'fight'; m.decideT = 99; m.mt = 0; const d0 = m.pos.distanceTo(A.P.pos);
     A.tick(60); const d1 = m.pos.distanceTo(A.P.pos);
     ok('기준2 몬스터가 플레이어를 추적', d1 < d0 - 2, `${d0.toFixed(1)}m → ${d1.toFixed(1)}m`);
-    // 3 위험 신호: 예고 중 바닥 경고 + 몸 흰 깜빡임, 경고 크기 = 판정
-    m.pos.set(0, 0, -4); m.facing = 0; A.P.pos.set(0, 0, 2); A.P.inv = 0; m.ms = 'attack'; AT.startAttack(m, 'lunge'); A.tick(33);
-    const warnOn = !!(m.atk && m.atk.warn && m.atk.warn.g.parent), white = m.mats[1].emissive.r > 0.5 && m.mats[1].emissive.b > 0.4;
-    ok('기준3 공격 전 위험 신호', m.state === 'windup' && warnOn && white, `state ${m.state} 경고 ${warnOn} 흰빛 ${white}`);
+    // 3 위험 신호: 빨강 한 색 · 투명도만 — 준비(아주 옅게) → 임박(점점 진하게) → 직전(거의 불투명) → 타격(완전히 선명) → 사라짐.
+    //   몸 색은 바뀌지 않고(흰 깜빡임 없음), 경고 색도 그대로
+    m.pos.set(0, 0, -4); m.facing = 0; A.P.pos.set(0, 0, 2); A.P.inv = 99; m.ms = 'attack'; AT.startAttack(m, 'lunge');
+    const tellOps = []; let actOp = null, bodyWhite = 0, colSame = true; const w0 = m.atk.warn || null; let wref = null, col0 = null;
+    for (let i = 0; i < 90 && m.atk; i++) {
+      A.tick(1);
+      const a = m.atk; if (!a) break;
+      const w = a.warn; if (w && !wref) { wref = w; col0 = w.g.children[0].material.color.getHex(); }
+      if (wref && wref.g.children[0].material.color.getHex() !== col0) colSame = false;
+      bodyWhite = Math.max(bodyWhite, m.mats[1].emissive.b);
+      if (a.ph === 'tell' && w) tellOps.push(w.op); else if (a.ph === 'act' && actOp == null) actOp = w ? w.op : null;
+    }
+    const mono = tellOps.every((o, i) => i === 0 || o >= tellOps[i - 1] - 1e-6);
+    A.tick(30); const faded = !wref || !wref.g.parent;
+    ok('기준3 공격 전 위험 신호(투명도)', tellOps[0] < 0.2 && mono && tellOps[tellOps.length - 1] >= 0.85 && actOp === 1 && faded && colSame && bodyWhite < 0.3,
+      `처음 ${tellOps[0]?.toFixed(2)} → 직전 ${tellOps[tellOps.length - 1]?.toFixed(2)} (계속 진해짐 ${mono}) → 타격 ${actOp} → 사라짐 ${faded} · 색 그대로 ${colSame} · 몸 흰빛 ${bodyWhite.toFixed(2)}`);
+    A.tick(60); A.P.inv = 0;
     // 4 회피: 같은 돌진을 구르기로 흘리면 무피해, 서 있으면 맞음
-    const hp0 = A.P.hp; A.P.state = 'idle'; A.tick(16); // 판정 시작 직전
+    m.pos.set(0, 0, -4); m.facing = 0; A.P.pos.set(0, 0, 2); m.ms = 'attack'; AT.startAttack(m, 'lunge'); A.tick(33);
+    const hp0 = A.P.hp; A.P.state = 'idle'; A.tick(13); // 판정 시작 직전
     A.act('dash'); A.tick(30);
     const dodgedHp = A.P.hp, dodged = m.atk ? m.atk.dodged : null; A.tick(90);
     A.P.pos.set(0, 0, 2); m.pos.set(0, 0, -4); m.facing = 0; m.ms = 'attack'; A.P.inv = 0; AT.startAttack(m, 'lunge'); A.tick(80);
@@ -114,22 +128,102 @@ async () => {
     for (let i = 0; i < 24; i++) { A.P.pos.set(0, 0, 3.2); A.P.state === 'idle' && A.act('light'); A.tick(10); m.pos.set(0, 0, 0); m.facing = 0; }
     ok('기준5 특정 부위 집중 공격', lockedHead && m.partSt.head.hits > h0, `락온 ${LK.LOCK.part} · 머리 ${m.partSt.head.hits - h0}회 · 몸통 ${m.partSt.body.hits - b0}회`);
     m.speedMul = 1;
-    // 6 부위 파괴 → 행동 변화: 꼬리 회전 경고 반경, 앞다리 속도, 머리 물기 피해
+    // 회피 타이밍 검증(실제 플레이 봇): 경고의 진하기만 보고 구르는 봇. 공격마다 세 가지로 3번씩
+    //   신호(거의 불투명해질 때, 진하기 ≥ 0.7에서 구름) · 너무 일찍(경고가 막 보일 때 구름) · 안 피함
+    const PT = await import('/game/monster/parts.js'), LT = await import('/game/systems/loot.js');
+    const opOf = a => !a ? 0 : a.warn ? a.warn.op : a.warns ? Math.max(0, ...Object.values(a.warns).map(w => w.op)) : 0;
+    const SET = { lunge: [0, -5.5, 0, 0.5], snap: [0, -2.2, 0, 0], clawX3: [0, -2.6, 0, 0], tailSpin: [0, 0, 2.3, 0], pounce: [0, -7, 0, 0] };
+    async function trial(id, strat, j) {
+      if (m.atk) AT.endAttack(m);
+      const [mx, mz, px, pz] = SET[id];
+      m.pos.set(mx + j * 0.3, 0, mz); m.facing = id === 'tailSpin' ? 0 : 0; m.ms = 'attack'; m.mt = 0; m.stam = 100; m.rageT = id === 'pounce' ? 30 : 0; m.cdOf = {};
+      // 시험마다 체력을 채운다 (앞 시험에서 쌓인 피해로 쓰러져 있으면 「안 맞음」으로 잘못 나옴)
+      A.P.hp = 100; A.P.pos.set(px + j * 0.3, 0, pz); A.P.inv = 0; A.P.state = 'idle'; A.P.dashCd = 0; A.P.kv.set(0, 0, 0);
+      A.tick(1); m.ms = 'attack'; m.mt = 0; m.decideT = 99; m.pos.set(mx + j * 0.3, 0, mz); m.facing = 0; A.P.pos.set(px + j * 0.3, 0, pz);
+      const hp0 = A.P.hp; AT.startAttack(m, id); let rolls = 0, prev = 0;
+      for (let f = 0; f < 240 && m.atk; f++) {
+        const a = m.atk, op = opOf(a), rising = op > prev + 1e-4; prev = op;
+        const ready = A.P.state !== 'dash' && A.P.dashCd <= 0 && A.P.hurtT <= 0;
+        const go = strat === 'cue' ? ready && op >= 0.7 && op < 0.999 && rising : strat === 'early' ? ready && rolls === 0 && op > 0 : false;
+        if (go) {
+          // 구르는 방향: 돌진은 옆으로, 나머지는 몬스터 반대쪽
+          A.P.facing = id === 'lunge' ? m.facing + Math.PI / 2 : Math.atan2(A.P.pos.x - m.pos.x, A.P.pos.z - m.pos.z);
+          A.act('dash'); rolls++;
+        }
+        A.tick(1);
+      }
+      A.tick(20);
+      return Math.round(hp0 - A.P.hp);
+    }
+    const dodgeRows = [];
+    let cueClean = true, noneHit = true, earlyHits = 0, earlyN = 0;
+    for (const id of ['lunge', 'snap', 'clawX3', 'tailSpin', 'pounce']) {
+      const r = {};
+      for (const s of ['cue', 'early', 'none']) { r[s] = []; for (let j = 0; j < 3; j++) r[s].push(await trial(id, s, j - 1)); }
+      if (r.cue.some(d => d > 0)) cueClean = false;
+      if (r.none.some(d => d <= 0)) noneHit = false;
+      earlyHits += r.early.filter(d => d > 0).length; earlyN += 3;
+      dodgeRows.push(`${id}: 신호 ${r.cue.join('/')} · 일찍 ${r.early.join('/')} · 안 피함 ${r.none.join('/')}`);
+    }
+    m.rageT = 0; if (m.atk) AT.endAttack(m); m.ms = 'fight';
+    ok('회피 타이밍: 진해질 때 구르면 모두 피함', cueClean && noneHit, dodgeRows.join(' | '));
+    ok('회피 타이밍: 너무 일찍 구르면 대부분 맞음', earlyHits >= earlyN * 0.6, `일찍 구른 ${earlyN}번 중 ${earlyHits}번 맞음`);
+    window.__dodgeRows = dodgeRows;
+
+    // 부위 내구도가 따로 깎인다 (몬스터 체력과도 별개)
+    const st0 = JSON.stringify(Object.fromEntries(Object.entries(m.partSt).map(([k, s]) => [k, s.dmg]))), hpA = m.hp;
+    for (let i = 0; i < 3; i++) { A.GAME.damageMonster(m, 10, V(0, 1).normalize(), 2, 'leg_fl'); A.tick(1); }
+    const others = Object.entries(m.partSt).filter(([k]) => k !== 'leg_fl').every(([k, s]) => s.dmg === JSON.parse(st0)[k]);
+    ok('부위 내구도 독립', m.partSt.leg_fl.dmg > 0 && others && m.hp < hpA && PT.durability(m, 'leg_fl') > m.hp / m.maxHp - 1,
+      `왼앞 ${Math.round(PT.durability(m, 'leg_fl') * 100)}% · 다른 부위 그대로 ${others} · 몸 체력 ${Math.round(m.hp / m.maxHp * 100)}%`);
+
+    // 6 부위 파괴 → 기능 상실·행동 변화. 부위마다 부수고, 그 부위로 하는 공격이 후보에서 빠지는지 · 대신 남은 부위로 공격하는지
+    // (플레이어는 멀리 세워 둔다: 가까우면 떨어진 전리품을 바로 주워서 개수가 흔들림)
+    const brk = pid => { for (let i = 0; i < 60 && !m.partSt[pid].broken; i++) { A.P.pos.set(m.pos.x + 14, 0, m.pos.z); A.GAME.damageMonster(m, 25, V(0, 1).normalize(), 5, pid); A.tick(1); } A.P.pos.set(m.pos.x + 14, 0, m.pos.z); A.tick(70); };
+    const U = id => AT.usable(m, id);
     const ringOf = () => { m.ms = 'attack'; AT.startAttack(m, 'tailSpin'); A.tick(4); const r = m.atk && m.atk.r; AT.endAttack(m); m.ms = 'fight'; return r; };
-    const r0 = ringOf(), sp0 = m.speedMul, bite0 = m.biteMul;
-    for (const pid of ['tail', 'foreleg', 'head']) for (let i = 0; i < 30 && !m.partSt[pid].broken; i++) { A.GAME.damageMonster(m, 25, V(0, 1).normalize(), 5, pid); A.tick(2); }
-    A.tick(60); m.ms = 'fight';
-    const r1 = ringOf();
-    ok('기준6 부위 파괴 → 행동이 달라짐', r1 < r0 * 0.85 && (m.spinMul || 1) < 1 && m.speedMul < sp0 && m.biteMul < bite0,
-      `꼬리 회전 반경 ${r0?.toFixed(2)}→${r1?.toFixed(2)}m·피해 ×${(m.spinMul || 1).toFixed(2)} · 속도 ×${m.speedMul.toFixed(2)} · 물기 ×${m.biteMul.toFixed(2)} · 꼬리 칼날 ${m.body.plates.blade.visible ? '붙어 있음' : '떨어짐'}`);
-    // 7 소재: 쓰러뜨리고 갈무리 3번 → 결과에 소재
+    const r0 = ringOf(), spd0 = m.spd(), drops0 = LT.DROPS.length;
+    const before = { lunge: U('lunge'), snap: U('snap'), ram: U('ram'), tailSpin: U('tailSpin') };
+    brk('head');
+    const headRes = !U('lunge') && !U('snap') && U('ram') && !m.body.plates.helm.visible;
+    brk('tail');
+    const tailRes = !U('tailSpin') && !m.body.plates.blade.visible;
+    brk('leg_fl');
+    m.ms = 'attack'; AT.startAttack(m, 'clawX3'); const seq = m.atk.seq.join(','); AT.endAttack(m); m.ms = 'fight';
+    const flRes = !seq.includes('leg_fl') && m.spd() < spd0;
+    m.rageT = 30; const pounce0 = U('pounce'); brk('leg_bl'); const blRes = pounce0 && !U('pounce'); m.rageT = 0;
+    ok('기준6 부위 파괴 → 그 부위 기능 상실', before.lunge && before.snap && !before.ram && before.tailSpin && headRes && tailRes && flRes && blRes,
+      `머리: 물기·돌진물기 ${U('lunge') || U('snap') ? '남음(X)' : '불가'}, 대신 박치기 ${U('ram')} · 꼬리: 회전 ${U('tailSpin') ? '남음(X)' : '불가'} · 왼앞: 할퀴기 순서 ${seq} · 속도 ×${(m.spd() / spd0).toFixed(2)} · 왼뒤: 도약 ${blRes ? '불가' : '남음(X)'}`);
+    ok('부위 파괴 → 그 자리에 전리품', LT.DROPS.length >= drops0 + 4 && LT.DROPS.some(d => d.id === 'wolf_fang') && LT.DROPS.some(d => d.id === 'wolf_tail') && LT.DROPS.some(d => d.rank >= 2 && d.beam),
+      LT.DROPS.map(d => `${d.id}(${d.rank})`).join(' '));
+    // 남은 부위로만 싸우는지: 60초 동안 AI가 고른 공격을 기록
+    const used = {}; let hopSeen = false;
+    A.P.pos.set(m.pos.x, 0, m.pos.z + 4); m.ms = 'fight'; m.decideT = 0.2; m.rageT = 40; A.P.hp = A.P.maxHp;
+    for (let f = 0; f < 3600; f++) {
+      if (m.atk) used[m.atk.id] = (used[m.atk.id] || 0) + 1; if (m.ms === 'hop') hopSeen = true;
+      if (f % 90 === 0) { const a = Math.random() * 6.28, d = 2 + Math.random() * 6; A.P.pos.set(m.pos.x + Math.sin(a) * d, 0, m.pos.z + Math.cos(a) * d); }
+      if (m.ms === 'dead') break; A.P.inv = 99; A.tick(1);
+    }
+    m.rageT = 0;
+    const bad = ['lunge', 'snap', 'tailSpin', 'pounce'].filter(k => used[k]);
+    ok('AI가 남은 부위로만 공격', !bad.length && Object.keys(used).length > 0 && !hopSeen, `쓴 공격 ${Object.keys(used).join(', ')} · 부서진 부위 공격 ${bad.join(',') || '없음'} · 뒤로 뛰기 ${hopSeen ? '함(X)' : '안 함'}`);
+    // 애니메이션: 부서진 뒷다리는 끌고(발이 덜 들림), 부서진 앞다리 쪽으로 몸이 기움
+    // 발이 한 걸음 동안 오르내리는 폭(최고 − 최저): 끄는 다리는 거의 안 들린다
+    const lift = (pid) => { let mx = -9, mn = 9; const v = new A.THREE.Vector3(); for (let i = 0; i < 120; i++) { m.body.update({ pose: 'idle', vx: 0, vz: 1.6, yawRate: 0 }, 1 / 60); m.root.updateMatrixWorld(true); m.body.bones['paw_' + pid].getWorldPosition(v); if (i > 30) { mx = Math.max(mx, v.y); mn = Math.min(mn, v.y); } } return mx - mn; };
+    const liftBl = lift('bl'), liftBr = lift('br');
+    ok('부서진 다리 → 걸음이 달라짐', liftBl < liftBr * 0.6, `왼뒤(부서짐) 발 들림 폭 ${liftBl.toFixed(2)}m · 오른뒤(정상) ${liftBr.toFixed(2)}m`);
+    // 꼬리 회전 반경(참고): 꼬리를 자르기 전 r0
+    void r0;
+
+    // 7 소재: 토벌하면 전리품이 쏟아짐 → 직접 걸어가 주움 → 결과에 소재
     for (let i = 0; i < 80 && !m.dead; i++) { A.GAME.damageMonster(m, 200, V(0, 1).normalize(), 5, 'body'); A.tick(2); }
-    A.tick(120);
-    const carveState = HU.HUNT.state;
-    for (let i = 0; i < 3; i++) { A.P.pos.set(m.pos.x + 1.5, 0, m.pos.z + 1.5); A.P.state = 'idle'; HU.tryCarve(); A.tick(70); }
+    A.tick(90);
+    const lootState = HU.HUNT.state, nDrop = LT.DROPS.length;
+    for (let k = 0; k < 40 && LT.DROPS.length; k++) { const d = LT.DROPS[0]; A.P.pos.set(d.root.position.x, 0, d.root.position.z); A.P.state = 'idle'; A.tick(20); }
+    const picked = HU.HUNT.loot ? HU.HUNT.loot.length : 0;
     A.tick(200);
     const sv = A.GAME.save, mats = Object.entries(sv.inv).map(([k, n]) => `${k}×${n}`).join(' ');
-    ok('기준7 잡으면 소재가 나옴', carveState === 'carve' && !HU.HUNT.on && Object.keys(sv.inv).length > 0 && sv.money > 0, `${carveState} · ${mats} · ${sv.money}G`);
+    ok('기준7 잡으면 소재가 나옴(바닥 드롭 → 직접 줍기)', lootState === 'loot' && nDrop > 0 && !HU.HUNT.on && Object.keys(sv.inv).length > 0 && sv.money > 0, `${lootState} · 떨어진 것 ${nDrop}개 · 주운 것 ${picked}개 · ${mats} · ${sv.money}G`);
     const resShown = !!document.querySelector('.hb [data-hub]');
     ok('결과 화면', resShown);
     // 8 제작: 소재로 장비 → 장착하면 공격력 반영 (모자란 소재는 시험용으로 채움)
@@ -138,8 +232,10 @@ async () => {
     for (const [k, n] of Object.entries({ wolf_claw: 2, wolf_scale: 3, wolf_fang: 1 })) if (INV.count(sv, k) < n) INV.add(sv, k, n - INV.count(sv, k));
     sv.money = Math.max(sv.money, 600);
     const atk0 = A.GAME.atkMul();
-    document.querySelector('.hb [data-hub]').click(); await wait(50);
-    document.querySelector('.hb [data-tab="forge"]').click(); await wait(50);
+    const lap = n => window.__regLog.push(`${((performance.now() - T0) / 1000).toFixed(1)}s · ${n}`);
+    lap('거점 버튼 누르기 전');
+    document.querySelector('.hb [data-hub]').click(); lap('거점 버튼 누름'); await wait(50); lap('50ms 대기 끝');
+    document.querySelector('.hb [data-tab="forge"]').click(); await wait(50); lap('대장간 탭');
     const btn = document.querySelector('.hb [data-craft="crusher_wolf"]'), enabled = btn && !btn.disabled; btn && btn.click(); await wait(50);
     const atk1 = A.GAME.atkMul();
     ok('기준8 소재로 장비 제작 · 장착', enabled && INV.weaponOf(sv, 'crusher') === 'crusher_wolf' && atk1 > atk0, `처음 ${lack0.ok ? '바로 가능' : '잠김(' + lack0.why + ')'} · 공격력 ×${atk0.toFixed(2)}→×${atk1.toFixed(2)}`);

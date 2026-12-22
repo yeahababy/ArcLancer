@@ -39,9 +39,14 @@ export function makeMonster(id, x, z) {
 // 엔진 updateEnemies가 부름 (밀어내기·벽 처리 전)
 export function monsterAI(e, dt, dist, tYaw) {
   e._dt = dt;
-  const before = e.facing;
+  const before = e.facing, px = e.pos.x, pz = e.pos.z;
   think(e, dt, dist, tYaw);
   e.av.yawRate = dt > 0 ? Math.atan2(Math.sin(e.facing - before), Math.cos(e.facing - before)) / dt : 0;
+  // 몸 기준 이동 속도(옆걸음·뒷걸음을 발이 제대로 디디게): 앞 = +z, 왼쪽 = +x
+  if (dt > 0) {
+    const vx = (e.pos.x - px) / dt, vz = (e.pos.z - pz) / dt, c = Math.cos(e.facing), s = Math.sin(e.facing);
+    e.av.vx = vx * c - vz * s; e.av.vz = vx * s + vz * c;
+  }
 }
 
 // 엔진 animAny가 부름 (위치가 정해진 뒤): 몸 자세 → 판정 구 갱신 → 색(피격 붉은빛·예고 흰빛·분노)
@@ -55,7 +60,7 @@ export function animMonster(e) {
   if (rage && !dead) e.heat = Math.max(e.heat, 0.1 + 0.06 * Math.sin(G.time * 6)); // 은은하게: 몸 전체가 달아오르면 형태가 안 읽힘
   if (rage && !dead && Math.random() < dt * 4) { const h = e.body.bones.head.getWorldPosition(new G.THREE.Vector3()); G.smokeFX(h, 1, 0.2, 0.8, 0x6a2a20, false); }
   if (e.ms === 'tired' && Math.random() < dt * 2) { const h = e.body.bones.jaw.getWorldPosition(new G.THREE.Vector3()); G.emitSpark(h.x, h.y, h.z, 0, -1, 0, 0.5, 0.15); }
-  if (!dead) G.applyHeat(e, e.state === 'windup' ? 0.25 * Math.min(1, e.t / e.windDur) : 0);
+  if (!dead) G.applyHeat(e, 0); // 예고 중에도 몸 색은 그대로 (예고는 바닥 경고의 투명도로만)
   else e.mats.forEach(m => { m.emissive.setRGB(0, 0, 0); });
 }
 
@@ -75,6 +80,8 @@ export function damageMonster(e, dmg, dir, power, part, prefer) {
   e.heat = Math.min(0.7, e.heat + 0.06 + power * 0.012); // 기사보다 약하게: 연타에 몸 전체가 달아오르면 형태가 안 읽힘
   e.sq = Math.max(e.sq || 0, Math.min(0.12, 0.04 + power * 0.008)); e.sqV = 0;
   e.kv.addScaledVector(dir, power * 0.12);
+  // 몸이 맞은 쪽에서 밀리는 반동 (몸 기준 방향 + 부위) → 몸 애니메이션의 스프링에 충격으로
+  { const c = Math.cos(e.facing), s = Math.sin(e.facing); e.body.impulse?.(dir.x * c - dir.z * s, dir.x * s + dir.z * c, Math.min(1, 0.25 + power * 0.06), part); }
   G.onMonsterHit(e, part, dealt);
   if (e.hp <= 0) { e.hp = 0; G.killEnemy(e, dir); return true; }
   onHurt(e, dealt);

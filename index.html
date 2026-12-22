@@ -6689,9 +6689,10 @@ try {
   });
 } catch (e) { console.warn('game modules not loaded', e); }
 
-let last = performance.now(), noRender = false;
+let last = performance.now(), noRender = false, stepping = false;
 function frame(now) {
-  requestAnimationFrame(frame);
+  // __arc.tick drives frame() by hand: it must not queue another rAF loop each step (12/23 — 1 tick left 1 extra loop running forever)
+  if (!stepping) requestAnimationFrame(frame);
   // clamp both ways: a rAF timestamp can predate `last`, and time must never run backwards
   const rdt = clamp((now - last) / 1000, 0, 0.05); last = Math.max(last, now); sp.frameN = 0;
   if (paused || cardOpen) { renderFrame(); return; }
@@ -6730,7 +6731,7 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
     r.play('Idle', { from: 0.4 }); r.update(0.016); return x0 + i * gap;
   }), start: () => $('startBtn').click(), get RUN() { return RUN; }, enterRoom, roomCleared, confine, rollTier, CARD_POOL, revealCard, pickClass, loadClassBody, skillDown, skillUp, get CLS() { return CLS; }, get CARDS() { return CARDS; }, get cardOpen() { return cardOpen; },
   // headless runs get no animation frames: advance the game by n fixed 60 fps steps
-  tick: n => { const was = noRender; noRender = true; for (let i = 0; i < n; i++) frame(last + 1000 / 60); noRender = was; },
+  tick: n => { const was = noRender; noRender = true; stepping = true; try { for (let i = 0; i < n; i++) frame(last + 1000 / 60); } finally { stepping = false; noRender = was; } },
   setRender: on => { noRender = !on; },
   // hold the game still (frames only redraw) so a screenshot catches an exact moment
   hold: on => { paused = on; },

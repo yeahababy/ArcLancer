@@ -58,6 +58,44 @@ const CSS = `
 .hprompt{position:fixed;left:50%;bottom:calc(120px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:7;font-family:var(--f-display);font-size:18px;color:var(--ink);background:rgba(10,12,16,.85);border:2px solid #ffd27a;box-shadow:3px 3px 0 #000;padding:6px 14px;pointer-events:none}
 .hprompt kbd{font-family:var(--f-mono);font-size:13px;border:1px solid #ffd27a;color:#ffd27a;padding:0 5px;margin-right:4px}
 #touch .pad.hunt{border-color:#ffd27a}
+/* 탭 창 뒤에도 캠프 그림 (어둡게) */
+.hb{background:linear-gradient(rgba(6,7,10,.8),rgba(6,7,10,.8)),#07080b url(assets/hub/camp_night.png) center/cover no-repeat}
+/* 캠프 화면: 480×270 그림 1픽셀 = 내부 1px, 정수배 확대(fitCamp). 글꼴 = 갈무리(SIL OFL, assets/fonts/Galmuri-LICENSE.txt)
+   색은 그림 팔레트에서: 슬레이트 판 + 횃불 주황 하나만 강조. 반투명 없음 */
+@font-face{font-family:'HubPx11';src:url(assets/fonts/Galmuri11.woff2) format('woff2')}
+@font-face{font-family:'HubPx11';font-weight:700;src:url(assets/fonts/Galmuri11-Bold.woff2) format('woff2')}
+@font-face{font-family:'HubPx9';src:url(assets/fonts/Galmuri9.woff2) format('woff2')}
+.hb.camp{background:#07080b;padding:0}
+.hc-stage{--k-ink:#0b0d12;--k-panel:#141821;--k-hi:#1f2532;--k-frame:#4a5266;--k-lo:#262c3a;--k-text:#d8d0c0;--k-dim:#7d8594;--k-acc:#ffb050;--k-acc-lo:#8a4a1c;
+  position:relative;width:480px;height:270px;flex:none;background:url(assets/hub/camp_night.png) 0 0/480px 270px no-repeat;image-rendering:pixelated;
+  font-family:'HubPx11',monospace;font-size:12px;line-height:1;color:var(--k-text);-webkit-font-smoothing:none;user-select:none}
+.hc-panel{position:absolute;background:var(--k-panel);box-shadow:inset 0 0 0 1px var(--k-frame),inset 0 0 0 2px var(--k-ink);
+  clip-path:polygon(1px 0,calc(100% - 1px) 0,100% 1px,100% calc(100% - 1px),calc(100% - 1px) 100%,1px 100%,0 calc(100% - 1px),0 1px)}
+.hc-menu{left:12px;top:12px;width:100px;padding:6px 0}
+.hc-menu h1{margin:0 0 1px;padding:0 7px;font-size:12px;font-weight:700;color:var(--k-text)}
+.hc-menu .sub{padding:0 7px 5px;font-family:'HubPx9';font-size:10px;color:var(--k-dim)}
+.hc-menu hr{border:0;height:1px;margin:0 5px 3px;background:var(--k-lo)}
+.hc-menu ul{list-style:none;margin:0;padding:0}
+.hc-menu li{position:relative;height:15px;padding:2px 0 0 14px;box-sizing:border-box;cursor:pointer;white-space:nowrap}
+.hc-menu li.on{color:var(--k-acc);background:var(--k-hi)}
+.hc-menu li.on::before{content:'';position:absolute;left:6px;top:4px;width:3px;height:5px;background:var(--k-acc);clip-path:polygon(0 0,1px 0,3px 2px,3px 3px,1px 5px,0 5px);animation:hcnudge .8s steps(1) infinite}
+.hc-menu li.press{transform:translateY(1px);color:var(--k-acc-lo)}
+.hc-menu li.go{margin:4px 5px 0;padding-left:9px;height:16px;box-shadow:inset 0 0 0 1px var(--k-frame)}
+.hc-menu li.go.on{box-shadow:inset 0 0 0 1px var(--k-acc)}
+.hc-menu li.go.on::before{left:2px;top:5px}
+@keyframes hcnudge{50%{transform:translateX(1px)}}
+.hc-desc{left:12px;bottom:10px;width:236px;height:16px;padding:3px 7px 0;box-sizing:border-box;font-family:'HubPx9';font-size:10px;line-height:11px;white-space:nowrap;overflow:hidden}
+.hc-desc b{color:var(--k-acc);font-weight:400}
+.hc-keys{position:absolute;left:256px;bottom:13px;font-family:'HubPx9';font-size:10px;line-height:11px;color:var(--k-dim);white-space:nowrap}
+.hc-keys kbd{font:inherit;color:var(--k-text);padding:0 2px;box-shadow:inset 0 0 0 1px var(--k-frame);background:var(--k-panel)}
+.hc-status{right:12px;top:12px;height:16px;padding:3px 7px 0;box-sizing:border-box;font-family:'HubPx9';font-size:10px;line-height:11px;white-space:nowrap}
+.hc-status span{color:var(--k-dim);margin-right:3px}.hc-status b{font-weight:400;margin-right:8px}.hc-status b:last-child{margin-right:0}
+.hc-mark{position:absolute;width:7px;height:6px;transform:translate(-3px,-6px);animation:hcbob .9s steps(1) infinite;pointer-events:none}
+.hc-mark i{position:absolute;inset:0;background:var(--k-ink);clip-path:polygon(0 0,100% 0,100% 2px,4px 6px,3px 6px,0 2px)}
+.hc-mark i+i{inset:1px;background:var(--k-acc);clip-path:polygon(0 0,100% 0,100% 1px,3px 4px,2px 4px,0 1px)}
+.hc-tag{position:absolute;transform:translate(-50%,-19px);padding:2px 3px 1px;font-family:'HubPx9';font-size:10px;color:var(--k-acc);background:var(--k-panel);box-shadow:inset 0 0 0 1px var(--k-acc-lo);white-space:nowrap;animation:hcbob .9s steps(1) infinite;pointer-events:none}
+.hc-tag.right{transform:translate(-3px,-19px)}
+@keyframes hcbob{50%{margin-top:-1px}}
 @media (max-width:640px){.hb-box{padding:12px}.hb-top h2{font-size:26px}.parthud{width:150px;top:calc(70px + env(safe-area-inset-top,0px))}}
 `;
 export function injectStyle() {

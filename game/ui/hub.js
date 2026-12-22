@@ -11,7 +11,77 @@ import { statsOf } from '../systems/stats.js';
 import { icon } from './icons.js';
 
 let save = null, persist = null, root = null, tab = 'quest', selQuest = null, onClose = null;
+let mode = 'camp', campFocus = 0;   // camp = 캠프 그림 + 왼쪽 메뉴, panel = 탭 창, result = 사냥 결과
 export function initHub(s, p) { save = s; persist = p; }
+
+// 캠프 메뉴 = 그림 속 장소. at = 그림(assets/hub/camp_night.png, 480×270)의 픽셀 좌표, 화살표가 그 위에 선다.
+// 상점은 기능이 생기면 넣는다(빈 메뉴 없음).
+const CAMP = [
+  { tab: 'quest', label: '퀘스트 게시판', place: '게시판', at: [193, 144], desc: '의뢰를 고르고 사냥감을 정합니다' },
+  { tab: 'forge', label: '대장간', place: '대장간', at: [412, 124], desc: '소재로 장비를 만들고 강화합니다' },
+  { tab: 'equip', label: '장비', place: '보급 통', at: [346, 185], desc: '직업·무기·방어구를 바꿉니다' },
+  { tab: 'items', label: '소지품', place: '보급 통', at: [346, 185], desc: '모은 소재를 봅니다' },
+  { tab: 'book', label: '몬스터 도감', place: '탑 서고', at: [397, 68], desc: '만난 몬스터의 약점과 소재를 봅니다' },
+  { go: true, label: '출발', place: '성문', at: [126, 131], right: true },
+];
+function ensureRoot() {
+  if (!root) { root = document.createElement('div'); root.className = 'hb'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); document.body.appendChild(root); }
+  root.hidden = false;
+}
+// 화면에 들어가는 가장 큰 정수배 (480보다 좁은 화면은 그 비율대로 줄임)
+function fitCamp() {
+  const st = root && root.querySelector('.hc-stage'); if (!st) return;
+  const r = Math.min(innerWidth / 480, innerHeight / 270);
+  st.style.zoom = r >= 1 ? Math.floor(r) : r;
+}
+addEventListener('resize', fitCamp);
+
+function openCamp() {
+  mode = 'camp'; ensureRoot(); root.classList.add('camp');
+  const cls = G.CLASSES[G.classId];
+  root.innerHTML = `<div class="hc-stage">
+    <div class="hc-panel hc-menu"><h1>성채 야영지</h1><div class="sub">밤 · 사냥 준비</div><hr>
+      <ul>${CAMP.map((c, i) => `<li data-i="${i}"${c.go ? ' class="go"' : ''}>${c.label}</li>`).join('')}</ul></div>
+    <div class="hc-panel hc-status"><span>직업</span><b>${cls.name}</b><span>보상금</span><b>${fmt(save.money)} G</b></div>
+    <div class="hc-panel hc-desc"></div>
+    <div class="hc-keys"><kbd>↑↓</kbd> 선택 <kbd>Enter</kbd> 결정 <kbd>ESC</kbd> 타이틀</div>
+    <div class="hc-tag"></div><div class="hc-mark"><i></i><i></i></div></div>`;
+  root.querySelectorAll('.hc-menu li').forEach(li => {
+    const i = +li.dataset.i;
+    li.addEventListener('mouseenter', () => campSet(i));
+    li.addEventListener('pointerdown', () => li.classList.add('press'));
+    li.addEventListener('pointerleave', () => li.classList.remove('press'));
+    li.addEventListener('click', () => campPick(i));
+  });
+  campSet(campFocus, true); fitCamp();
+}
+function campSet(i, quiet) {
+  const n = CAMP.length; i = (i + n) % n;
+  if (i !== campFocus && !quiet) G.Snd.servo?.(0, 1.4, 0.25);
+  campFocus = i;
+  const c = CAMP[i], q = selQuest && QUESTS[selQuest];
+  root.querySelectorAll('.hc-menu li').forEach((li, k) => li.classList.toggle('on', k === i));
+  const mk = root.querySelector('.hc-mark'), tg = root.querySelector('.hc-tag');
+  mk.style.left = tg.style.left = c.at[0] + 'px'; mk.style.top = tg.style.top = c.at[1] + 'px';
+  tg.textContent = c.place; tg.classList.toggle('right', !!c.right);
+  const desc = c.go ? (q ? `${q.name}, 준비를 마치고 사냥터로 나갑니다` : '먼저 게시판에서 의뢰를 고르세요') : c.desc;
+  root.querySelector('.hc-desc').innerHTML = `<b>${c.label}</b> — ${desc}`;
+}
+function campPick(i) {
+  const c = CAMP[i];
+  if (!c.go) return openHub(c.tab);
+  if (!selQuest) return openHub('quest');
+  root.hidden = true; onClose = null; G.startHunt(selQuest);
+}
+/** ESC: 탭 창 → 캠프, 캠프 → 타이틀 */
+export function hubBack() { if (mode === 'panel') { G.Snd.servo?.(0, 1.2, 0.3); openCamp(); } else closeHub(); }
+// 캠프 화면의 키 (엔진 키는 hubOpen일 때 쉬므로 여기서만 받는다)
+addEventListener('keydown', e => {
+  if (!root || root.hidden || mode !== 'camp' || e.repeat && e.key === 'Enter') return;
+  if (e.key === 'ArrowDown' || e.code === 'KeyS') { campSet(campFocus + 1); e.preventDefault(); }
+  else if (e.key === 'ArrowUp' || e.code === 'KeyW') { campSet(campFocus - 1); e.preventDefault(); }
+  else if (e.key === 'Enter' || e.code === 'Space') { e.preventDefault(); campPick(campFocus); }
+});
 
 const REGION = { keep: '잊힌 성채', snow: '눈 덮인 숲', canyon: '붉은 협곡', coast: '가라앉은 해안' };
 const fmt = n => n.toLocaleString('ko-KR');
@@ -20,24 +90,26 @@ const mat = id => MATERIALS[id] || { name: id, col: '#888', icon: 'scale', desc:
 const pct = v => `${Math.round(v * 100)}%`;
 
 function shell(title, body, foot) {
-  if (!root) { root = document.createElement('div'); root.className = 'hb'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); document.body.appendChild(root); }
-  root.hidden = false;
+  ensureRoot(); root.classList.remove('camp');
   root.innerHTML = `<div class="hb-box">
     <div class="hb-top"><h2>${title}</h2><span class="money">${icon('coin', '#ffd27a', 18)}${fmt(save.money)} G</span></div>
     ${body}
     <div class="hb-foot">${foot}</div></div>`;
 }
 
-export function openHub(t = tab, close) {
-  tab = t; if (close) onClose = close;
+/** 탭 없이 부르면 캠프 화면, 탭을 주면 그 탭 창 */
+export function openHub(t, close) {
+  if (close) onClose = close;
+  if (!t) return openCamp();
+  tab = t; mode = 'panel';
   const T = [['quest', '퀘스트'], ['forge', '대장간'], ['equip', '장비'], ['items', '소지품'], ['book', '도감']];
   const cls = G.CLASSES[G.classId];
-  shell('거점 · 숲가 캠프',
+  shell('거점 · 성채 야영지',
     `<div class="hb-tabs" role="tablist">${T.map(([k, n]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join('')}</div>
      <div class="hb-body">${({ quest: questTab, forge: forgeTab, equip: equipTab, items: itemsTab, book: bookTab })[tab]()}</div>`,
-    `<span class="hb-tag" style="margin-right:auto">직업 ${cls.name} · 무기 ${WEAPONS[weaponOf(save, G.classId)].name}</span><button type="button" class="hb-btn" data-act="close">타이틀로 <kbd>ESC</kbd></button>`);
+    `<span class="hb-tag" style="margin-right:auto">직업 ${cls.name} · 무기 ${WEAPONS[weaponOf(save, G.classId)].name}</span><button type="button" class="hb-btn" data-act="close">야영지로 <kbd>ESC</kbd></button>`);
   root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { G.Snd.servo?.(0, 1.4, 0.3); openHub(b.dataset.tab); }));
-  root.querySelector('[data-act="close"]').addEventListener('click', closeHub);
+  root.querySelector('[data-act="close"]').addEventListener('click', hubBack);
   wire();
   (root.querySelector(`[data-tab="${tab}"]`))?.focus({ preventScroll: true });
 }
@@ -143,6 +215,7 @@ function refreshClassStats() { G.refreshStats?.(); }
 // ---------- 결과 화면
 export function showResult(r) {
   const M = MONSTERS[r.q.target];
+  mode = 'result';
   const loot = r.loot.length ? `<div class="hb-inv">${r.loot.map(({ id, n }) => { const m = mat(id); return `<div>${icon(m.icon, m.col, 28)}<span>${m.name}<small>${m.rank >= 3 ? '희귀' : m.rank === 2 ? '상위' : '하위'} 소재</small></span><b>×${n}</b></div>`; }).join('')}</div>` : '<p class="hb-empty">가져온 소재가 없습니다.</p>';
   shell(r.ok ? '사냥 성공' : '사냥 실패',
     `<div class="hb-res"><div class="big${r.ok ? '' : ' fail'}">${r.ok ? `${M.name} 토벌` : r.why}</div>

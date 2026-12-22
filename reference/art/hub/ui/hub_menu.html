@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Arc Lancer — 거점 메뉴 시안</title>
+<style>
+/* 거점(메뉴형 캠프) 시안. 내부 해상도 480×270 = 배경 그림 1픽셀, 화면에는 정수배로 키운다.
+   글꼴: 갈무리(Galmuri, SIL OFL 1.1, fonts/LICENSE.txt). 색은 배경 팔레트에서: 슬레이트 판 + 횃불 주황 하나만 강조. */
+@font-face { font-family: 'Galmuri11'; src: url('fonts/Galmuri11.woff2') format('woff2'); }
+@font-face { font-family: 'Galmuri11'; font-weight: 700; src: url('fonts/Galmuri11-Bold.woff2') format('woff2'); }
+@font-face { font-family: 'Galmuri9'; src: url('fonts/Galmuri9.woff2') format('woff2'); }
+:root {
+  --ink: #0b0d12; --panel: #141821; --panel-hi: #1f2532; --frame: #4a5266; --frame-lo: #262c3a;
+  --text: #d8d0c0; --dim: #7d8594; --accent: #ffb050; --accent-lo: #8a4a1c;
+}
+html, body { margin: 0; height: 100%; background: #07080b; overflow: hidden; }
+body { display: grid; place-items: center; }
+#stage {
+  position: relative; width: 480px; height: 270px; zoom: var(--k, 4);
+  background: url('../camp_night_v2_480x270.png') 0 0 / 480px 270px no-repeat;
+  image-rendering: pixelated; font-family: 'Galmuri11', monospace; font-size: 12px; line-height: 1; color: var(--text);
+  -webkit-font-smoothing: none; font-smooth: never; user-select: none;
+}
+/* 판: 모서리를 1px 깎은 어두운 판, 바깥 테 1px + 안쪽 선 1px. 반투명 없음(팔레트 밖 탁한 색이 생김) */
+.panel {
+  position: absolute; background: var(--panel); box-shadow: inset 0 0 0 1px var(--frame), inset 0 0 0 2px var(--ink);
+  clip-path: polygon(1px 0, calc(100% - 1px) 0, 100% 1px, 100% calc(100% - 1px), calc(100% - 1px) 100%, 1px 100%, 0 calc(100% - 1px), 0 1px);
+}
+#menu { left: 12px; top: 12px; width: 100px; padding: 6px 0 6px; }
+#menu h1 { margin: 0 0 1px; padding: 0 7px; font-size: 12px; font-weight: 700; color: var(--text); letter-spacing: 0; }
+#menu .sub { padding: 0 7px 5px; font-family: 'Galmuri9'; font-size: 10px; color: var(--dim); }
+#menu hr { border: 0; height: 1px; margin: 0 5px 3px; background: var(--frame-lo); }
+#menu ul { list-style: none; margin: 0; padding: 0; }
+#menu li { position: relative; height: 15px; padding: 2px 0 0 14px; box-sizing: border-box; color: var(--text); cursor: pointer; white-space: nowrap; }
+#menu li.on { color: var(--accent); background: var(--panel-hi); }
+#menu li.on::before { /* 커서 ▶: 3×5 픽셀 */
+  content: ''; position: absolute; left: 6px; top: 4px; width: 3px; height: 5px; background: var(--accent);
+  clip-path: polygon(0 0, 1px 0, 3px 2px, 3px 3px, 1px 5px, 0 5px); animation: nudge 0.8s steps(1) infinite;
+}
+#menu li.press { transform: translateY(1px); color: var(--accent-lo); }
+#menu li.go { margin: 4px 5px 0; padding-left: 9px; height: 16px; box-shadow: inset 0 0 0 1px var(--frame); }
+#menu li.go.on { box-shadow: inset 0 0 0 1px var(--accent); background: var(--panel-hi); }
+#menu li.go.on::before { left: 2px; top: 5px; }
+@keyframes nudge { 50% { transform: translateX(1px); } }
+
+/* 아래 설명 띠: 어두운 앞 돌무더기 위 */
+#desc { left: 12px; bottom: 10px; width: 236px; height: 16px; padding: 3px 7px 0; box-sizing: border-box; font-family: 'Galmuri9'; font-size: 10px; line-height: 11px; white-space: nowrap; color: var(--text); }
+#desc b { color: var(--accent); font-weight: 400; }
+#keys { position: absolute; left: 256px; bottom: 13px; line-height: 11px; font-family: 'Galmuri9'; font-size: 10px; color: var(--dim); }
+#keys kbd { font: inherit; color: var(--text); padding: 0 2px; box-shadow: inset 0 0 0 1px var(--frame); background: var(--panel); }
+
+/* 오른쪽 위 상태 */
+#status { right: 12px; top: 12px; height: 16px; padding: 3px 7px 0; box-sizing: border-box; font-family: 'Galmuri9'; font-size: 10px; line-height: 11px; white-space: nowrap; }
+#status span { color: var(--dim); } #status b { font-weight: 400; color: var(--text); margin-right: 8px; } #status b:last-child { margin-right: 0; }
+
+/* 장면 속 표시: 고른 메뉴의 장소 위 7×5 화살표, 1px씩 끊어서 위아래 */
+#mark { position: absolute; width: 7px; height: 6px; transform: translate(-3px, -6px); animation: bob 0.9s steps(1) infinite; }
+#mark i { position: absolute; inset: 0; background: var(--ink); clip-path: polygon(0 0, 100% 0, 100% 2px, 4px 6px, 3px 6px, 0 2px); }
+#mark i + i { inset: 1px 1px 1px 1px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 1px, 3px 4px, 2px 4px, 0 1px); }
+#tag { position: absolute; transform: translate(-50%, -19px); padding: 2px 3px 1px; font-family: 'Galmuri9'; font-size: 10px; color: var(--accent); background: var(--panel); box-shadow: inset 0 0 0 1px var(--accent-lo); white-space: nowrap; animation: bob 0.9s steps(1) infinite; }
+@keyframes bob { 50% { margin-top: -1px; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="menu" class="panel">
+    <h1>성채 야영지</h1>
+    <div class="sub">밤 · 사냥 준비</div>
+    <hr>
+    <ul id="items"></ul>
+  </div>
+  <div id="status" class="panel"><span>HR</span> <b>3</b><span>보상금</span> <b>1,240 G</b></div>
+  <div id="desc" class="panel"></div>
+  <div id="keys"><kbd>↑↓</kbd> 선택 <kbd>Enter</kbd> 결정</div>
+  <div id="tag"></div>
+  <div id="mark"><i></i><i></i></div>
+</div>
+<script>
+// 메뉴 항목 = 장면 속 장소. at: 배경 그림(480×270)의 픽셀 좌표, 화살표가 그 위에 선다.
+const ITEMS = [
+  { id: 'board', label: '퀘스트 게시판', place: '게시판', at: [193, 144], desc: '의뢰를 고르고 사냥감을 정합니다' },
+  { id: 'smith', label: '대장간', place: '대장간', at: [412, 124], desc: '소재로 장비를 만들고 강화합니다' },
+  { id: 'shop', label: '상점', place: '천막 상점', at: [269, 139], desc: '소모품을 사고 소재를 팝니다' },
+  { id: 'gear', label: '장비', place: '보급 통', at: [346, 185], desc: '무기와 방어구를 바꿔 입습니다' },
+  { id: 'bag', label: '인벤토리', place: '보급 통', at: [346, 185], desc: '가진 소재와 소모품을 봅니다' },
+  { id: 'book', label: '몬스터 도감', place: '탑 서고', at: [397, 68], desc: '만난 몬스터의 약점과 소재를 봅니다' },
+  { id: 'go', label: '출발', place: '성문', at: [126, 131], right: true, desc: '준비를 마치고 사냥터로 나갑니다', go: true },
+];
+const $ = (s) => document.querySelector(s), ul = $('#items');
+let focus = Number(new URLSearchParams(location.search).get('f') ?? 0) || 0;
+ITEMS.forEach((it, i) => {
+  const li = document.createElement('li');
+  li.textContent = it.label; if (it.go) li.className = 'go';
+  li.onmouseenter = () => set(i);
+  li.onmousedown = () => li.classList.add('press');
+  li.onmouseup = li.onmouseleave = () => li.classList.remove('press');
+  ul.append(li);
+});
+function set(i) {
+  focus = (i + ITEMS.length) % ITEMS.length;
+  [...ul.children].forEach((li, k) => li.classList.toggle('on', k === focus));
+  const it = ITEMS[focus];
+  $('#mark').style.left = it.at[0] + 'px'; $('#mark').style.top = it.at[1] + 'px';
+  $('#tag').style.left = it.at[0] + 'px'; $('#tag').style.top = it.at[1] + 'px'; $('#tag').textContent = it.place; $('#tag').style.transform = it.right ? 'translate(-3px, -19px)' : '';
+  $('#desc').innerHTML = `<b>${it.label}</b> — ${it.desc}`;
+}
+addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') set(focus + 1);
+  if (e.key === 'ArrowUp') set(focus - 1);
+  if (e.key === 'Enter') { const li = ul.children[focus]; li.classList.add('press'); setTimeout(() => li.classList.remove('press'), 120); }
+});
+// 화면에 맞는 가장 큰 정수배
+const fit = () => document.documentElement.style.setProperty('--k', Math.max(1, Math.floor(Math.min(innerWidth / 480, innerHeight / 270))));
+addEventListener('resize', fit); fit(); set(focus);
+</script>
+</body>
+</html>

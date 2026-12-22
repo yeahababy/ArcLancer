@@ -7,7 +7,7 @@ import { monsterAI, animMonster, damageMonster, killMonster } from './monster/en
 import { sweepContact, nearestPart } from './monster/parts.js';
 import { cycleLock, lockPoint, lockPart, release } from './systems/lockon.js';
 import { HUNT, initHunt, beginHunt, huntUpdate, huntFaint, abortHunt, tryCarve, onDiscover, onMonsterKilled, onMonsterHit, onPerfectDodge } from './hunt.js';
-import { initHub, openHub, closeHub, hubOpen, showResult } from './ui/hub.js';
+import { initHub, openHub, closeHub, hubOpen, hubBack, showResult } from './ui/hub.js';
 import { injectStyle } from './ui/style.js';
 import { QUESTS } from './data/quests.js';
 
@@ -34,13 +34,13 @@ export function init(api) {
   if (row) {
     const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.id = 'hubBtn'; b.textContent = '사냥 · 거점';
     b.style.background = '#ffd27a';
-    b.addEventListener('click', () => { G.Snd.init?.(); openHub('quest'); });
+    b.addEventListener('click', () => { G.Snd.init?.(); openHub(); });   // 캠프 화면부터
     row.appendChild(b);
   }
 
-  // 키: Tab = 부위 락온, G = 갈무리, ESC = 거점 닫기. 휠 클릭 = 락온
+  // 키: Tab = 부위 락온, G = 갈무리, ESC = 거점에서 한 단계 뒤로(탭 창 → 캠프 → 타이틀). 휠 클릭 = 락온
   addEventListener('keydown', e => {
-    if (hubOpen()) { if (e.key === 'Escape' && !G.running && !document.querySelector('.hb [data-again]')) { closeHub(); e.preventDefault(); } return; }
+    if (hubOpen()) { if (e.key === 'Escape' && !G.running && !document.querySelector('.hb [data-again]')) { hubBack(); e.preventDefault(); } return; }
     if (!G.running || G.paused) return;
     if (e.code === 'Tab') { e.preventDefault(); if (HUNT.on) cycleLock(); }
     else if (e.code === 'KeyG' && !e.repeat) tryCarve();

@@ -3821,6 +3821,7 @@ function updateAim() {
   if (aimLock != null) { targetYaw = aimLock; return; }
   if (ED.open) { targetYaw = ED.yaw; return; } // the editor turntable
   if (hub && hub.lookAt) { targetYaw = hub.lookAt; return; } // talking: face the guide
+  if (CAMP) { targetYaw = CAMP.yaw; return; } // the hub's camp: she stands by the fire
   if (!isTouch && !mouseAim()) {
     // walking faces the way it goes; standing or charging turns to the target
     const mv = getMove();
@@ -5184,7 +5185,7 @@ function placeTorches(r, off) {
   const spots = [];
   for (const x of [-hw * 0.55, hw * 0.55]) if (!(r.doors.N && Math.abs(x) < DOOR_W / 2 + 0.6)) spots.push([x, -hd + off, 0]);
   for (const z of [-hd * 0.55, hd * 0.55]) if (!(r.doors.W && Math.abs(z) < DOOR_W / 2 + 0.6)) spots.push([-hw + off, z, 1]);
-  TORCH.forEach((t, i) => { const sp = spots[i]; t.g.visible = !!sp; t.fl.visible = !!sp; t.L.visible = true; t.pole.visible = off > 0.3; if (sp) t.g.position.set(sp[0], 1.55, sp[1]); });
+  TORCH.forEach((t, i) => { const sp = spots[i]; t.g.visible = !!sp; t.fl.visible = !!sp; t.g.children[0].visible = true; /* the camp hides some sticks */ t.L.visible = true; t.pole.visible = off > 0.3; if (sp) t.g.position.set(sp[0], 1.55, sp[1]); });
 }
 function dressRoom(r) {
   const { hw, hd } = r, add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; roomGroup.add(m); return m; };
@@ -5330,7 +5331,8 @@ function buildRoom(r) {
     doorMesh[s] = { ...gate, arrow, k: doorState(s) === 'open' ? 1 : 0 };
   }
   if (!OPT.pixel) for (const t of TORCH) t.g.visible = false;
-  if (open) buildOutdoor(r); else if (OPT.pixel) dressRoom(r);
+  if (r.type === 'camp') { dressCamp(r); if (doorMesh.N) { doorMesh.N.k = 1; doorMesh.N.bars.visible = false; } } // the gate stands open
+  else if (open) buildOutdoor(r); else if (OPT.pixel) dressRoom(r);
 }
 function buildRoomIfAny() { if (RUN && RUN.room) buildRoom(RUN.room); }
 // 'open' once the room is clear; the boss door stays 'seal'ed while any mid-boss lives
@@ -5455,7 +5457,7 @@ async function beginHunt(qid) {
   Snd.init();
   if (!PM.rig.cls) { const body = await loadClassBody(classId); if (body && !PM.rig.cls) PM = buildPlayer(PM.look, PM); }
   paused = false; $('pause').hidden = true; $('overlay').hidden = true;
-  GAME.huntAbort(); clearArena(); resetFeel();
+  leaveCamp(); GAME.huntAbort(); clearArena(); resetFeel();
   const room = { key: 'arena', x: 0, y: 0, doors: {}, depth: 2, type: 'hunt', cleared: false, visited: false, seen: false, hw: q.arena.hw, hd: q.arena.hd };
   RUN = { region: q.region, rooms: { arena: room }, list: [room], cur: null, room: null, boss: null, hunt: { ...q, id: qid } };
   score = 0; GAME.refreshStats(); P.maxHp = CLS.hp + GAME.hpBonus(); P.hp = P.maxHp; P.ultCd = 0;
@@ -5475,6 +5477,105 @@ function huntRespawn(x, z) { // fainted in a hunt: back on her feet at the camp
 function endHunt() { // the result screen takes over; the arena stays behind it until the player leaves
   running = false; paused = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
   stopCharge(); buffer = null; chargeHeld = false; for (const k in keys) keys[k] = false;
+}
+/* ---- the hub's camp (game/ui/hub.js, 12/23): a walled yard in the keep, built like a room and seen through the same
+   iso camera, so the hub looks like the game. Nothing fights here: the heroine stands by the fire, each menu entry is a
+   place in the yard (board, forge, supplies, shelf, gate) and the menu covers the left of the screen. */
+let CAMP = null;
+const CAMP_ROOM = { hw: 6.5, hd: 5 };
+// world points over each place, for the menu's tags (hub.js names them by key)
+const CAMP_AT = { board: [-6.05, 1.95, -2.2], forge: [-3.7, 1.75, -4.2], supply: [-5.6, 1.15, 2.1], shelf: [4.3, 2.15, -4.6], gate: [0, 2.0, -5.3], fire: [0.9, 0.6, 0.7] };
+function showCamp() {
+  GAME?.huntAbort(); endHub(); clearArena(); resetFeel();
+  paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true; $('overlay').hidden = true; $('minimap').hidden = true;
+  const room = { key: 'camp', x: 0, y: 0, doors: { N: 'gate' }, depth: 0, type: 'camp', cleared: true, visited: true, seen: true, ...CAMP_ROOM };
+  RUN = { region: 'keep', rooms: { camp: room, gate: { key: 'gate', type: 'hunt', doors: {} } }, list: [room], cur: 'camp', room, boss: null };
+  raid = { mode: 'camp', clear: true, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
+  buildRoom(room);
+  P.pos.set(-0.5, 0, 0.9); P.kv.set(0, 0, 0); P.vel.set(0, 0, 0); P.walkV.set(0, 0, 0); P.hp = P.maxHp; setState('idle');
+  CAMP = { yaw: 0.75, pad: 0 };
+  P.facing = targetYaw = CAMP.yaw;
+  document.body.classList.add('camping');
+  campCam(true);
+}
+function leaveCamp() { if (!CAMP) return; CAMP = null; document.body.classList.remove('camping'); }
+// the camera looks at the yard's middle, pushed right by half the menu's width (pad, CSS px, set by hub.js)
+function campCam(snap) {
+  const k = innerWidth / innerHeight < 0.8 ? 1.45 : 1, u = viewH(ISO.vh * k) / (innerHeight / PIX.px) / PIX.px;
+  const want = new V3(0, 0, -0.6).addScaledVector(_isoR, -(CAMP.pad / 2) * u);
+  if (snap) camTarget.copy(want); else camTarget.lerp(want, 0.2);
+}
+// a world point → CSS px on screen (the iso view is drawn small and blown up, so go through its pixel grid)
+function toScreen(x, y, z) {
+  const v = new V3(x, y, z).project(camera);
+  if (camera !== isoCam) return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
+  const b = upMat.uniforms.base.value, px = PIX.px;
+  return { x: ((v.x + 1) / 2 * PIX.lw - b.x - PIX.off.x) * px, y: innerHeight - ((v.y + 1) / 2 * PIX.lh - b.y - PIX.off.y) * px };
+}
+function dressCamp(r) {
+  const { hw, hd } = r, g = roomGroup;
+  const add = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+  const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, ...o });
+  const M = { stone: std(0x41454f), dark: std(0x2c2f36), iron: std(0x6a7384, { roughness: 0.45, metalness: 0.6 }), wood: CLUT.wood, plank: std(0x5a3d26),
+    paper: std(0xd8cfb8), note: std(0xc98a4a), cloth: std(0x6a5a46), clothD: std(0x3e342a), coal: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.62, 0.16), toneMapped: false }),
+    ember: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.1, 0.3), toneMapped: false }) };
+  // lights: the light count is fixed (4 torches), so two stay on the walls and two become the forge's and the fire's
+  const T = [[2.4, 1.55, -hd + 0.12, 1], [-hw + 0.12, 1.55, 0.2, 1], [-3.7, 0.7, -3.35, 0], [0.9, 0.12, 0.7, 2]];
+  TORCH.forEach((t, i) => { const [x, y, z, kind] = T[i]; t.g.visible = true; t.g.position.set(x, y, z); t.pole.visible = false; t.fl.visible = kind !== 0; t.L.visible = true;
+    t.g.children[0].visible = kind === 1; t.fl.scale.setScalar(kind === 2 ? 1.6 : 1); });
+  // the fire: a ring of stones round three crossed logs
+  const [fx, , fz] = CAMP_AT.fire;
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; add(new THREE.DodecahedronGeometry(rand(0.13, 0.18), 0), M.stone, fx + Math.cos(a) * 0.55, 0.08, fz + Math.sin(a) * 0.55).rotation.set(rand(0, 3), rand(0, 3), 0); }
+  for (let i = 0; i < 3; i++) { const l = add(new THREE.CylinderGeometry(0.06, 0.07, 0.8, 6), M.plank, fx, 0.1, fz, i * 1.05); l.rotation.z = Math.PI / 2 - 0.25; }
+  add(new THREE.BoxGeometry(0.34, 0.05, 0.34), M.ember, fx, 0.05, fz);
+  // the quest board on the west wall: two posts, a plank board, notices pinned on it
+  const bx = -hw + 0.32, bz = -2.2;
+  for (const dz of [-0.85, 0.85]) add(new THREE.BoxGeometry(0.12, 1.7, 0.12), M.plank, bx, 0.85, bz + dz);
+  add(new THREE.BoxGeometry(0.08, 0.95, 1.85), M.wood, bx + 0.04, 1.2, bz);
+  add(new THREE.BoxGeometry(0.16, 0.1, 2.0), M.plank, bx + 0.04, 1.72, bz);
+  [[0.3, -0.5, 0.36, 0.3, M.paper], [0.05, 0.05, 0.3, 0.42, M.paper], [0.35, 0.5, 0.34, 0.26, M.note], [-0.25, -0.35, 0.28, 0.22, M.paper]].forEach(([y, z, h, w, m]) => add(new THREE.BoxGeometry(0.02, h, w), m, bx + 0.09, 1.2 + y * 0.8, bz + z));
+  // the forge against the north wall: a stone hearth with a glowing mouth, a chimney, the anvil in front
+  const kx = -3.7, kz = -hd + 0.75;
+  add(new THREE.BoxGeometry(1.8, 1.25, 1.3), M.stone, kx, 0.625, kz);
+  add(new THREE.BoxGeometry(1.95, 0.12, 1.42), M.dark, kx, 1.3, kz);
+  add(new THREE.BoxGeometry(0.75, 1.3, 0.7), M.stone, kx, 2.0, kz - 0.25);
+  add(new THREE.BoxGeometry(0.8, 0.45, 0.06), M.coal, kx, 0.48, kz + 0.64);
+  add(new THREE.BoxGeometry(0.95, 0.08, 0.1), M.dark, kx, 0.75, kz + 0.66);
+  const ax = -2.9, az = -2.75;
+  add(new THREE.CylinderGeometry(0.2, 0.26, 0.42, 8), M.plank, ax, 0.21, az);
+  add(new THREE.BoxGeometry(0.34, 0.14, 0.24), M.iron, ax, 0.48, az, 0.5);
+  add(new THREE.BoxGeometry(0.72, 0.13, 0.3), M.iron, ax, 0.6, az, 0.5);
+  if (SC.axe) { const a = scClone('axe'); a.position.set(-4.85, 0, -3.3); a.rotation.set(0, 0.6, -0.35); g.add(a); }
+  // supplies on the west wall: barrels and a chest
+  const put = (n, x, z, ry = 0, s = 1) => { if (!SC[n]) return; const m = scClone(n); m.position.set(x, 0, z); m.rotation.y = ry; m.scale.setScalar(s); g.add(m); return m; };
+  put('barrel', -5.8, 1.5, 0.4); put('barrel', -5.85, 2.2, 2.1, 0.9); put('barrel', -5.2, 1.85, 1.2, 0.85); put('chest', -5.75, 3.1, Math.PI / 2);
+  add(new THREE.BoxGeometry(0.55, 0.45, 0.55), M.plank, -5.0, 0.225, 2.7, 0.3);
+  // the shelf on the north wall, right of the gate: a frame of books and scrolls
+  const sx = 4.3, sz = -hd + 0.3;
+  add(new THREE.BoxGeometry(1.7, 2.0, 0.5), M.plank, sx, 1.0, sz);
+  const bookC = [0x7a3a2c, 0x34506a, 0x8a7a4a, 0x4a6a3a, 0x5c3a5a, 0x9a8a6a].map(c => std(c));
+  for (let row = 0; row < 3; row++) {
+    add(new THREE.BoxGeometry(1.5, 0.5, 0.06), M.dark, sx, 0.35 + row * 0.6, sz + 0.2);
+    let x = sx - 0.68;
+    while (x < sx + 0.62) { const w = rand(0.08, 0.15), h = rand(0.3, 0.44); add(new THREE.BoxGeometry(w, h, 0.32), bookC[Math.floor(rand(0, 6))], x + w / 2, 0.12 + row * 0.6 + h / 2, sz + 0.1); x += w + 0.015; }
+  }
+  // a tent and a bedroll on the east side, the open side of the yard
+  // an open three-sided tube lying along z, apex up = an A-frame tent whose near end is open
+  add(new THREE.CylinderGeometry(1.0, 1.0, 2.0, 3, 1, true).rotateX(-Math.PI / 2), std(0x6a5a46, { side: THREE.DoubleSide }), 4.3, 0.5, 1.2);
+  add(new THREE.BoxGeometry(0.06, 1.55, 0.06), M.plank, 4.3, 0.77, 0.2); add(new THREE.BoxGeometry(0.06, 1.55, 0.06), M.plank, 4.3, 0.77, 2.2);
+  add(new THREE.BoxGeometry(0.7, 0.06, 1.6), M.clothD, 2.6, 0.03, 2.3, 0.2);
+  // a weapon rack by the gate
+  for (const dx of [-0.35, 0.35]) add(new THREE.BoxGeometry(0.08, 1.2, 0.08), M.plank, -2.0 + dx, 0.6, -hd + 0.4);
+  add(new THREE.BoxGeometry(0.9, 0.08, 0.1), M.plank, -2.0, 1.05, -hd + 0.4);
+  if (SC.lance) { const l = scClone('lance'); l.position.set(-2.1, 0.05, -hd + 0.5); l.rotation.set(0.12, 0, 0.1); l.scale.setScalar(0.8); g.add(l); }
+  if (SC.sword) { const s = scClone('sword'); s.position.set(-1.85, 0.05, -hd + 0.5); s.rotation.set(0.1, 0, -0.12); g.add(s); }
+  // grass and loose stones along the edges, off the paths
+  for (let i = 0; i < 46; i++) {
+    const x = rand(-hw + 0.4, hw - 0.4), z = rand(-hd + 0.4, hd - 0.4);
+    if (Math.abs(x) < hw * 0.62 && Math.abs(z) < hd * 0.62) continue;
+    if (Math.random() < 0.7) for (let m = 0; m < 3; m++) { const t = add(new THREE.BoxGeometry(0.04, rand(0.1, 0.22), 0.04), CLUT.grass[m], x + rand(-0.08, 0.08), 0.07, z + rand(-0.08, 0.08)); t.rotation.z = rand(-0.3, 0.3); }
+    else add(new THREE.DodecahedronGeometry(rand(0.07, 0.16), 0), CLUT.stone, x, 0.05, z).rotation.set(rand(0, 3), rand(0, 3), 0);
+  }
 }
 
 /* ---------------- augment cards ----------------
@@ -5997,8 +6098,11 @@ function updateCamera(dt) {
   // the prologue is a conversation: the camera comes in closer
   const k = (innerWidth / innerHeight < 0.8 ? 1.45 : 1) * (hub ? 0.62 : 1);
   const want = P.pos.clone();
-  if (!isTouch && P.state !== 'dead') { const a = new V3().subVectors(aimPoint, P.pos).setY(0); if (a.length() > 6) a.setLength(6); want.addScaledVector(a, 0.16); }
-  camTarget.lerp(want, 1 - Math.exp(-6 * dt));
+  if (CAMP) campCam(false); // the hub's camp: a fixed view of the yard
+  else {
+    if (!isTouch && P.state !== 'dead') { const a = new V3().subVectors(aimPoint, P.pos).setY(0); if (a.length() > 6) a.setLength(6); want.addScaledVector(a, 0.16); }
+    camTarget.lerp(want, 1 - Math.exp(-6 * dt));
+  }
   if (OPT.pixel) {
     camera = isoCam;
     shake = Math.max(0, shake - dt * 1.7);
@@ -6508,6 +6612,7 @@ function confirmTwice(btn, fn) {
 }
 function toTitle() {
   GAME?.huntAbort(); // a hunt left half-way: its monster and body go, no reward
+  leaveCamp();
   if (ED.open) closeEditor(false);
   endHub(); if (!LOOK && PM.armed) PM = buildPlayer(null, PM);
   paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
@@ -6578,6 +6683,7 @@ try {
     addShake: v => { shake = Math.min(1.2, shake + v); }, addHitstop: v => { hitstop = Math.max(hitstop, v); }, setSlowmo: v => { slowmo = Math.max(slowmo, v); },
     banner(t, s) { $('bannerT').textContent = t; $('bannerS').textContent = s; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); },
     $, CLASSES, pickClass, applyHeat, setState, toast, toTitle, startHunt: beginHunt, huntRespawn, endHunt, get paused() { return paused; },
+    showCamp, toScreen, CAMP_AT, get campOn() { return !!CAMP; }, campPad(px) { if (CAMP) CAMP.pad = px; },
     setWave(w, label) { wave = w; $('stageL').textContent = label; lastHud = ''; },
     raidClear() { raid.clear = true; raid.clearT = 0; }
   });

@@ -1,4 +1,4 @@
-﻿// 거점(메뉴형 캠프): 퀘스트 · 대장간 · 장비 · 소지품 · 도감, 그리고 사냥 결과 화면.
+// 거점(메뉴형 캠프): 퀘스트 · 대장간 · 장비 · 소지품 · 도감, 그리고 사냥 결과 화면.
 // 보이는 버튼은 모두 실제로 동작한다. 만들 수 없는 장비는 이유와 함께 잠긴다.
 import { G } from '../bridge.js';
 import { QUESTS } from '../data/quests.js';
@@ -185,7 +185,7 @@ function equipTab() {
 // ---------- 소지품
 function itemsTab() {
   const ids = Object.keys(save.inv).filter(id => save.inv[id] > 0);
-  if (!ids.length) return '<p class="hb-empty">아직 소재가 없습니다. 퀘스트에서 부위를 부수거나 토벌한 뒤 바닥에 떨어진 전리품을 주우면 여기에 쌓입니다.</p>';
+  if (!ids.length) return '<p class="hb-empty">아직 소재가 없습니다. 퀘스트에서 몬스터를 토벌하고 갈무리하면 여기에 쌓입니다.</p>';
   return `<div class="hb-inv">${ids.map(id => { const M = mat(id); return `<div>${icon(M.icon, M.col, 28)}<span>${M.name}<small>${M.desc}</small></span><b>×${count(save, id)}</b></div>`; }).join('')}</div>`;
 }
 
@@ -195,7 +195,7 @@ function bookTab() {
     const b = save.book[id];
     if (!b || !b.seen) return `<div class="hb-card"><h3>???</h3><p>아직 만나지 못한 몬스터.</p></div>`;
     const parts = Object.entries(M.parts).filter(([, P]) => P.hp > 0).map(([pid, P]) => `<span>${P.name} 파괴 <b>${b.breaks[pid] || 0}</b></span>`).join('');
-    const drops = [...new Set([...M.drops.kill.map(t => t[0]), ...Object.values(M.parts).flatMap(P => (P.drop || []).map(d => d[0]))])];
+    const drops = [...new Set([...M.carve.table.map(t => t[0]), ...Object.values(M.parts).filter(P => P.reward).map(P => P.reward[0])])];
     return `<div class="hb-card"><h3>${M.name} <span class="hb-tag">${M.title}</span></h3><p>${M.desc}</p>
       <div class="hb-stat"><span>토벌 <b>${b.kills}</b></span>${parts}</div><p style="color:#8b909b">${M.weakHint}</p>
       <div class="hb-row">${drops.map(d => `<span title="${mat(d).name}">${icon(mat(d).icon, mat(d).col, 20)}</span>`).join('')}</div></div>`;
@@ -226,7 +226,7 @@ export function showResult(r) {
   const loot = r.loot.length ? `<div class="hb-inv">${r.loot.map(({ id, n }) => { const m = mat(id); return `<div>${icon(m.icon, m.col, 28)}<span>${m.name}<small>${m.rank >= 3 ? '희귀' : m.rank === 2 ? '상위' : '하위'} 소재</small></span><b>×${n}</b></div>`; }).join('')}</div>` : '<p class="hb-empty">가져온 소재가 없습니다.</p>';
   shell(r.ok ? '사냥 성공' : '사냥 실패',
     `<div class="hb-res"><div class="big${r.ok ? '' : ' fail'}">${r.ok ? `${M.name} 토벌` : r.why}</div>
-      <div class="hb-stat"><span>걸린 시간 <b>${fmtT(r.time)}</b></span><span>쓰러짐 <b>${r.faints}/${r.q.faints}</b></span>${r.ok ? `<span>보상금 <b>+${fmt(r.money)} G</b></span>` : ''}<span>부위 파괴 <b>${r.breaks.length ? r.breaks.join(' · ') : '없음'}</b></span>${r.missed ? `<span>놓친 전리품 <b>${r.missed}</b></span>` : ''}</div></div>
+      <div class="hb-stat"><span>걸린 시간 <b>${fmtT(r.time)}</b></span><span>쓰러짐 <b>${r.faints}/${r.q.faints}</b></span>${r.ok ? `<span>보상금 <b>+${fmt(r.money)} G</b></span>` : ''}<span>부위 파괴 <b>${r.breaks.length ? r.breaks.join(' · ') : '없음'}</b></span></div></div>
      <div class="hb-body"><div class="hb-sec">${r.ok ? '획득한 소재 — 대장간에서 장비를 만들 수 있습니다' : '실패하면 보상과 소재를 가져오지 못합니다'}</div>${loot}</div>`,
     `<button type="button" class="hb-btn" data-again>같은 퀘스트 다시</button><button type="button" class="hb-btn go" data-hub>거점으로</button>`, `사냥 결과 · ${r.q.name}`);
   root.querySelector('[data-hub]').addEventListener('click', () => { G.toTitle(); openHub(r.ok ? 'forge' : 'quest', null); });

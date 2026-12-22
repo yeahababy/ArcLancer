@@ -2975,6 +2975,7 @@ function makeWeapon(kind, offset = 0, tipMat = matTip, shaftMat = matShaft) {
 function pickClass(id) {
   if (!CLASSES[id]) return;
   classId = id; CLS = CLASSES[id]; try { localStorage.setItem('arcLancerClass', id); } catch (e) {}
+  GAME?.refreshStats(); // the class's own forged weapon
   PM = buildPlayer(PM.look, PM); renderClassPick(); renderKeys();
   if (!CLASS_READY[id]) loadClassBody(id).then(b => { if (b && classId === id) PM = buildPlayer(PM.look, PM); });
   const b = document.querySelector(`[data-cls="${id}"]`); if (b) b.focus();
@@ -3167,6 +3168,7 @@ const P = {
 };
 let chargeSnd = null, chargeFlare = null, buffer = null, chargeHeld = false, wheel = null;
 let running = false, wave = 0, waveTimer = 1, score = 0, hitCombo = 0, comboTimer = 0, hitstop = 0, shake = 0, time = 0;
+let GAME = null; // game/ modules (hunting rework), loaded near the end of this script
 let dimLevel = 0, dimTarget = 0;
 let spawnQueue = [], deadTimer = 0;
 let best = 0; try { best = +localStorage.getItem('arcLancerBest') || 0; } catch (e) {}
@@ -3232,7 +3234,7 @@ function startSweep(from, to) { P.swFrom = from; P.swTo = to; P.swT = 0; }
 function doAction(a) {
   buffer = null;
   if (charging()) stopCharge();
-  if (keyAim()) targetYaw = autoYaw(a === 'throw' ? 14 : 9) ?? targetYaw; // keyboard: turn to the target as the attack starts
+  if (keyAim() || (GAME?.lockPoint() && a !== 'dash')) targetYaw = autoYaw(a === 'throw' ? 14 : 9) ?? targetYaw; // keyboard (or a lock-on): turn to the target as the attack starts
   P.facing = targetYaw; P.attackYaw = P.facing;
   const NC = PM.rig.cls;
   if (a === 'light' && NC) {
@@ -3351,7 +3353,9 @@ function hit(contacts, power, sound = true) {
 }
 // returns false when the blow glanced off (no damage): callers then give it no contact, no hit-stop layer, no combo
 let glanceT = -1;
-function damageEnemy(e, dmg, dir, power) {
+function damageEnemy(e, dmg, dir, power, part) {
+  // hunting monsters: parts, stun, topple and breaks live in game/monster (part = the part the weapon touched)
+  if (e.kind === 'monster') return GAME ? GAME.damageMonster(e, dmg, dir, power, part) : false;
   if (e.invuln > 0) { // phase change: blows glance off — a short tick and a dull ring, nothing that reads as a landed hit
     const c = e.pos.clone().addScaledVector(dir, -e.radius).setY(1.2 * e.scale);
     if (e.shield) e.shield.hit(dir); else burst(c, dir.clone().negate(), 6, 5, 0.8, 1, 0.3, 0.6);
@@ -3359,7 +3363,7 @@ function damageEnemy(e, dmg, dir, power) {
     if (time - glanceT > 0.08) { glanceT = time; Snd.metal(0.22); }
     return false;
   }
-  dmg *= CLS.dmg; // class damage
+  dmg *= CLS.dmg * (GAME ? GAME.atkMul() : 1); // class damage × the forged weapon (1 with the starting weapon)
   const crit = Math.random() < CRIT_CHANCE;
   if (crit) { dmg *= CRIT_MULT; impactFlash(); }
   dmgNumber(e, dmg, crit);
@@ -3397,7 +3401,9 @@ function damageEnemy(e, dmg, dir, power) {
   return true;
 }
 function killEnemy(e, dir) {
-  e.dead = true; disposeEnemy(e);
+  e.dead = true;
+  if (e.kind === 'monster') { GAME.killMonster(e, dir); return; } // the body stays for carving
+  disposeEnemy(e);
   const c = e.pos.clone().setY(1.1 * e.scale);
   burst(c, null, 70, 10, 0.6, 3, 0.9);
   burst(c, dir, 40, 13, 0.4, 2, 0.8);
@@ -3445,7 +3451,7 @@ function attackCone(range, half, dmg, power, yaw = P.attackYaw, center = P.pos, 
     const dir = new V3().subVectors(e.pos, center).setY(0);
     if (dir.lengthSq() < 0.001) dir.copy(f); dir.normalize();
     const at = e.pos.clone().addScaledVector(dir, -e.radius).setY(1.15 * e.scale);
-    if (damageEnemy(e, dmg, dir, power)) contacts.push({ at, dir });
+    if (damageEnemy(e, dmg, dir, power, e.kind === 'monster' ? GAME.partAt(e, at.clone().setY(1)) : undefined)) contacts.push({ at, dir });
   }
   hit(contacts, power);
   return hits.length;
@@ -3462,7 +3468,7 @@ function attackLine(origin, dir, len, width, dmg, power) {
   const contacts = [];
   for (const e of hits) {
     const at = e.pos.clone().setY(1.15 * e.scale);
-    if (damageEnemy(e, dmg, dir, power)) contacts.push({ at, dir: dir.clone() });
+    if (damageEnemy(e, dmg, dir, power, e.kind === 'monster' ? GAME.partAt(e, e.pos.clone().addScaledVector(dir, -e.radius * 0.5).setY(1)) : undefined)) contacts.push({ at, dir: dir.clone() });
   }
   hit(contacts, power);
   return hits.length;
@@ -3495,8 +3501,10 @@ function comboContact(M, t) {
     const sw = new V3().subVectors(o.t, o.pt).setY(0); if (sw.lengthSq() < 1e-6) sw.copy(fwd(P.attackYaw)); sw.normalize();
     for (const e of enemies) {
       if (gone(e) || P.hitSet.has(e)) continue;
-      let at = null;
-      for (let k = 1; k <= 4 && !at; k++) {
+      let at = null, part;
+      // a monster is struck on the part the weapon touched (its part spheres), not a single circle
+      if (e.kind === 'monster') { const c = GAME.contactMonster(e, o); if (c) { at = c.at; part = c.part; } }
+      else for (let k = 1; k <= 4 && !at; k++) {
         _ctA.lerpVectors(o.pg, o.g, k / 4); _ctB.lerpVectors(o.pt, o.t, k / 4);
         for (const s of [1, 0.8, 0.6, 0.4]) {
           _ctP.lerpVectors(_ctA, _ctB, s);
@@ -3507,7 +3515,7 @@ function comboContact(M, t) {
       if (!at) continue;
       P.hitSet.add(e); at.y = clamp(at.y, 0.3, 1.9 * e.scale);
       const away = new V3().subVectors(e.pos, P.pos).setY(0); if (away.lengthSq() < 1e-4) away.copy(sw); away.normalize();
-      if (damageEnemy(e, dmg, away.lerp(sw, 0.4).normalize(), pw)) contacts.push({ at, dir: sw.clone() });
+      if (damageEnemy(e, dmg, away.lerp(sw, 0.4).normalize(), pw, part)) contacts.push({ at, dir: sw.clone() });
     }
     // the hammer meets the floor on its way down
     if (classId === 'crusher' && !P.groundHit && o.t.y < 0.3 && o.pt.y - o.t.y > 0.004) { P.groundHit = true; groundImpact(o.t.clone().setY(0.04), sw, pw, dmg, contacts); }
@@ -3527,7 +3535,7 @@ function groundImpact(at, dir, pw, dmg, contacts) {
     const d = new V3().subVectors(e.pos, at).setY(0); if (d.length() > 0.55 + e.radius) continue;
     P.hitSet.add(e); if (d.lengthSq() > 1e-4) d.normalize(); else d.copy(dir);
     const at2 = e.pos.clone().addScaledVector(d, -e.radius).setY(0.5);
-    if (damageEnemy(e, dmg * 0.7, d, pw)) contacts.push({ at: at2, dir: d });
+    if (damageEnemy(e, dmg * 0.7, d, pw, e.kind === 'monster' ? GAME.partAt(e, at2) : undefined)) contacts.push({ at: at2, dir: d });
   }
   // nobody there: the floor alone still answers with a thud and a jolt
   if (!contacts.length && dmg) { shake = Math.min(1.1, shake + 0.12 + pw * 0.015); hitstop = Math.max(hitstop, 0.03); zoomPunch = Math.max(zoomPunch, 0.01 + pw * 0.003); Snd.hit(0.6 + pw * 0.04, 'crusher', 1); }
@@ -3794,6 +3802,7 @@ const mouseAim = () => mouseSeen && moveBy !== 'arrow';
 const keyAim = () => !isTouch && !mouseAim() && aimLock == null && !ED.open && !hub;
 // keyboard aim: the nearest enemy, preferring the one toward the held direction; else the held direction; else null
 function autoYaw(maxD) {
+  const lp = GAME?.lockPoint(); if (lp) return Math.atan2(lp.x - P.pos.x, lp.z - P.pos.z); // locked on: swing at that part
   const mv = getMove(), moving = mv.lengthSq() > 0.04, my = Math.atan2(mv.x, mv.z);
   let yaw = moving ? my : null, bs = Infinity;
   for (const e of enemies) {
@@ -3822,7 +3831,7 @@ function updateAim() {
     ray.setFromCamera(mouseNDC, camera);
     if (ray.ray.intersectPlane(groundPlane, aimPoint)) targetYaw = Math.atan2(aimPoint.x - P.pos.x, aimPoint.z - P.pos.z);
   } else {
-    const b = nearestEnemy(9);
+    const b = GAME?.lockPoint() ? { pos: GAME.lockPoint() } : nearestEnemy(9);
     if (b) targetYaw = Math.atan2(b.pos.x - P.pos.x, b.pos.z - P.pos.z);
     else { const mv = getMove(); if (mv.lengthSq() > 0.04) targetYaw = Math.atan2(mv.x, mv.z); } // camera-relative, like the walk
   }
@@ -4163,8 +4172,10 @@ function updateEnemies(dt) {
     e.pos.addScaledVector(e.kv, dt); e.kv.multiplyScalar(Math.exp(-7 * dt));
     e.moving = 0;
     if (P.state === 'dead') { /* idle */ }
+    else if (e.kind === 'monster') GAME.monsterAI(e, dt, dist, tYaw);
     else if (e.kind === 'lancer') lancerAI(e, dt, d, dist, tYaw);
     else swordAI(e, dt, d, dist, tYaw);
+    if (e.kind === 'monster' && P.state === 'dead') GAME.monsterAI(e, dt, dist, tYaw); // monsters lose interest and roam
     if (!e.air) {
       for (const o of enemies) {
         if (o === e || o.dead || o.air) continue;
@@ -4208,10 +4219,11 @@ function animEnemy(e) {
   applyHeat(e, e.state === 'windup' ? 0.25 * (e.t / e.windDur) : 0);
 }
 function disposeEnemy(e) {
+  if (e.dispose) { if (!e.disposed) e.dispose(); return; } // a monster frees its own body
   scene.remove(e.root); e.rig.mixer.stopAllAction();
   e.mats.forEach(m => m.dispose()); e.ringMat.dispose(); (e.extra || []).forEach(m => m.dispose());
 }
-function animAny(e) { (e.kind === 'lancer' ? animLancer : animEnemy)(e); }
+function animAny(e) { (e.kind === 'monster' ? GAME.animMonster : e.kind === 'lancer' ? animLancer : animEnemy)(e); }
 function spawnEnemy(type, x, z) {
   const p = new V3(x, 0, z); confine(p, 1.0, false); x = p.x; z = p.z;
   if (type === 'boss') return bossIntro(x, z);
@@ -4660,6 +4672,7 @@ function updateRaid(dt) {
   }
   if (!running || hub || !RUN || !RUN.room) return;
   raid.time += dt;
+  if (RUN.hunt) { GAME.huntUpdate(dt); return; } // a hunt runs its own flow (game/hunt.js)
   if (raid.clear) {
     if (raid.clearT < 50) {
       raid.clearT += dt;
@@ -4737,7 +4750,7 @@ const miniTotal = () => RUN.list.filter(r => r.type === 'mini').length;
 function newRun() {
   const d = genDungeon();
   RUN = { region: regionId, rooms: d.rooms, list: d.list, cur: null, room: null, boss: BOSSES[0] };
-  score = 0; P.maxHp = CLS.hp; P.hp = P.maxHp; P.ultCd = 0;
+  score = 0; P.maxHp = CLS.hp + (GAME ? GAME.hpBonus() : 0); P.hp = P.maxHp; P.ultCd = 0;
   raid = { mode: 'none', clear: true, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
 }
 
@@ -5435,6 +5448,34 @@ function roomCleared() {
   if (!Snd.play('clear', 0.45)) Snd.ready(); renderMinimap();
 }
 function startRun() { clearRoom(); resetFeel(); newRun(); enterRoom(RUN.list[0].key, null); }
+/* ---- a hunt (game/hunt.js): one walled arena in the quest's region, no doors. The monster, carving and the result
+   screen come from the module; this side only builds the room and puts the heroine at the camp. */
+async function beginHunt(qid) {
+  const q = GAME && GAME.QUESTS[qid]; if (!q) return;
+  Snd.init();
+  if (!PM.rig.cls) { const body = await loadClassBody(classId); if (body && !PM.rig.cls) PM = buildPlayer(PM.look, PM); }
+  paused = false; $('pause').hidden = true; $('overlay').hidden = true;
+  GAME.huntAbort(); clearArena(); resetFeel();
+  const room = { key: 'arena', x: 0, y: 0, doors: {}, depth: 2, type: 'hunt', cleared: false, visited: false, seen: false, hw: q.arena.hw, hd: q.arena.hd };
+  RUN = { region: q.region, rooms: { arena: room }, list: [room], cur: null, room: null, boss: null, hunt: { ...q, id: qid } };
+  score = 0; GAME.refreshStats(); P.maxHp = CLS.hp + GAME.hpBonus(); P.hp = P.maxHp; P.ultCd = 0;
+  raid = { mode: 'hunt', clear: false, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 2 };
+  enterRoom('arena', null);
+  const [cx, cz] = GAME.beginHunt(qid);
+  P.pos.set(cx, 0, cz); P.facing = Math.PI; targetYaw = Math.PI; camTarget.copy(P.pos);
+  $('minimap').hidden = true;
+  const T = REGIONS[q.region]; if (T.rule) toast(T.rule);
+}
+function huntRespawn(x, z) { // fainted in a hunt: back on her feet at the camp
+  stopCharge(); buffer = null; chargeHeld = false;
+  P.hp = P.maxHp; setState('idle'); P.pos.set(x, 0, z); P.kv.set(0, 0, 0); P.vel.set(0, 0, 0); P.walkV.set(0, 0, 0);
+  P.inv = 2; P.facing = Math.PI; targetYaw = Math.PI; deadTimer = 0; dimTarget = 0; running = true; camTarget.copy(P.pos);
+  smokeFX(P.pos.clone().setY(0.3), 4, 0.5, 1.2); Snd.play('ok', 0.3) || Snd.ready();
+}
+function endHunt() { // the result screen takes over; the arena stays behind it until the player leaves
+  running = false; paused = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
+  stopCharge(); buffer = null; chargeHeld = false; for (const k in keys) keys[k] = false;
+}
 
 /* ---------------- augment cards ----------------
    After a room boss falls, three face-down cards rise. Each rolls its own tier (silver 40 · gold 40 · diamond 15 ·
@@ -5592,7 +5633,7 @@ addEventListener('keydown', e => {
 });
 // minimap: rooms seen so far on their grid, the current room lit, the boss marked once found
 function renderMinimap() {
-  const el = $('minimap'); if (!RUN) { el.hidden = true; return; }
+  const el = $('minimap'); if (!RUN || RUN.hunt) { el.hidden = true; return; } // a hunt arena is one open room: no map
   const known = RUN.list.filter(r => r.visited || r.seen), CW = 22, CH = 15, GX = 28, GY = 21;
   const xs = known.map(r => r.x), ys = known.map(r => r.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
   let html = '';
@@ -5647,7 +5688,7 @@ function animLancer(e) {
 // no knockdown/stun reactions: the user dropped them (12/21); STUN stays empty so canAct/SPEED_MUL keep working
 const STUN = {};
 function hurtPlayer(dmg, dir) {
-  dmg *= (1 - CLS.def) * hurtMul(); // class defense; the lancer's openings
+  dmg *= (1 - CLS.def) * hurtMul() * (GAME ? GAME.defMul() : 1); // class defense; the lancer's openings; worn armor
   P.hp -= dmg; P.inv = 0.6; if (P.state !== 'full') P.kv.addScaledVector(dir, 7); // a full charge holds its ground
   P.redT = HURT_TINT_T; P.hurtDir = dir.clone(); P.hurtT = 0.35; P.hurtId = (P.hurtId || 0) + 1;
   shake = Math.min(1.2, shake + 0.5); hitstop = Math.max(hitstop, 0.08);
@@ -6014,8 +6055,8 @@ function updateHUD(dt) {
   if (keyReadyT > 0) cg.style.transform = 'scaleX(1)';
   $('ult').parentNode.classList.toggle('ready', P.ultCd <= 0);
   // the bar follows the raid boss, or a room's mid-boss; it lingers at 0% for a moment after the kill
-  const boss = enemies.find(e => (e.type === 'boss' || e.type === 'mini') && !e.dead && e.state !== 'drop');
-  if (boss) raid.barOf = { name: boss.name, mini: boss.type === 'mini', phases: boss.phases, phaseN: boss.phaseN };
+  const boss = enemies.find(e => (e.type === 'boss' || e.type === 'mini' || (e.type === 'monster' && e.aware)) && !e.dead && e.state !== 'drop');
+  if (boss) raid.barOf = { name: boss.name, mini: boss.type !== 'boss', phases: boss.type === 'monster' ? 1 : boss.phases, phaseN: boss.phaseN, monster: boss.type === 'monster', rage: boss.raging?.() };
   const bb = $('bossbar'), show = !!boss || (!!raid.barOf && raid.clear && raid.clearT < (raid.mode === 'boss' ? 2.5 : 1.4));
   bb.hidden = !show;
   if (show) {
@@ -6027,7 +6068,7 @@ function updateHUD(dt) {
     $('bossName').textContent = info.name;
     // early boss: one phase, no ticks · mid-boss: tick at 50%, "PHASE 1/2" · raid boss: ticks at 33/66%
     const n = info.mini ? 1 : boss ? boss.phaseN : 3;
-    $('bossPhase').textContent = !info.mini ? `PHASE ${n}` : info.phases === 1 ? '초반 보스' : `중간 보스 · PHASE ${info.phaseN}/2`;
+    $('bossPhase').textContent = info.monster ? (info.rage ? '분노' : '사냥 대상') : !info.mini ? `PHASE ${n}` : info.phases === 1 ? '초반 보스' : `중간 보스 · PHASE ${info.phaseN}/2`;
     bb.classList.toggle('mini', info.mini); bb.classList.toggle('ph1', info.mini && info.phases === 1);
     bb.classList.toggle('mp2', info.mini && info.phaseN >= 2);
     bb.classList.toggle('p2', !info.mini && n === 2); bb.classList.toggle('p3', !info.mini && n >= 3);
@@ -6435,7 +6476,9 @@ function showPausePage(p) {
   disarm();
   const opt = p === 'opt';
   $('pMain').hidden = opt; $('pOptPage').hidden = !opt;
-  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : raid.mode === 'boss' ? `일시 정지 · 보스 PHASE ${wave}` : `일시 정지 · 중간 보스 ${wave}`;
+  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : RUN && RUN.hunt ? `일시 정지 · ${RUN.hunt.name} · 쓰러짐 ${wave}` : raid.mode === 'boss' ? `일시 정지 · 보스 PHASE ${wave}` : `일시 정지 · 중간 보스 ${wave}`;
+  $('pRestart').dataset.label = RUN && RUN.hunt ? '퀘스트 다시 시작' : '새 원정 시작'; if (!$('pRestart').classList.contains('armed')) $('pRestart').textContent = $('pRestart').dataset.label;
+  $('pQuit').dataset.label = RUN && RUN.hunt ? '퀘스트 포기 · 타이틀로' : '타이틀로 나가기'; if (!$('pQuit').classList.contains('armed')) $('pQuit').textContent = $('pQuit').dataset.label;
   $('pTitle').textContent = opt ? 'OPTIONS' : 'PAUSED';
   const owned = (RUN && RUN.cards) || [];
   $('pCards').hidden = opt || !owned.length;
@@ -6464,6 +6507,7 @@ function confirmTwice(btn, fn) {
   disarm(); btn.classList.add('armed'); btn.innerHTML = `${btn.dataset.label} <small>진행이 사라져요 · 한 번 더</small>`;
 }
 function toTitle() {
+  GAME?.huntAbort(); // a hunt left half-way: its monster and body go, no reward
   if (ED.open) closeEditor(false);
   endHub(); if (!LOOK && PM.armed) PM = buildPlayer(null, PM);
   paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
@@ -6481,7 +6525,7 @@ $('pauseBtn').addEventListener('click', pauseGame);
 $('pResume').addEventListener('click', resumeGame);
 $('pOpt').addEventListener('click', () => showPausePage('opt'));
 $('pBack').addEventListener('click', () => showPausePage('main'));
-$('pRestart').addEventListener('click', e => confirmTwice(e.currentTarget, () => { resumeGame(); startRun(); }));
+$('pRestart').addEventListener('click', e => confirmTwice(e.currentTarget, () => { resumeGame(); if (RUN && RUN.hunt) beginHunt(RUN.hunt.id); else startRun(); }));
 $('pQuit').addEventListener('click', e => confirmTwice(e.currentTarget, toTitle));
 $('oSound').addEventListener('click', toggleMute);
 $('oShake').addEventListener('click', () => { OPT.shake = !OPT.shake; saveOpt(); syncOptUI(); });
@@ -6524,7 +6568,6 @@ function showGameOver() {
 /* ---------------- game/ modules (헌팅 리워크 · docs/rework-hunting.md) ----------------
    New systems live in game/*.js and reach the engine only through this object (no new globals here).
    If the modules fail to load, the castle raid still runs as before. */
-let GAME = null;
 try {
   GAME = (await import('./game/main.js')).init({
     THREE, scene, renderer, get camera() { return camera; }, P, enemies, FEEL, Snd, OPT,
@@ -6534,7 +6577,9 @@ try {
     get PM() { return PM; }, get RUN() { return RUN; }, get raid() { return raid; },
     addShake: v => { shake = Math.min(1.2, shake + v); }, addHitstop: v => { hitstop = Math.max(hitstop, v); }, setSlowmo: v => { slowmo = Math.max(slowmo, v); },
     banner(t, s) { $('bannerT').textContent = t; $('bannerS').textContent = s; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); },
-    $
+    $, CLASSES, pickClass, applyHeat, setState, toast, toTitle, startHunt: beginHunt, huntRespawn, endHunt, get paused() { return paused; },
+    setWave(w, label) { wave = w; $('stageL').textContent = label; lastHud = ''; },
+    raidClear() { raid.clear = true; raid.clearT = 0; }
   });
 } catch (e) { console.warn('game modules not loaded', e); }
 
@@ -6556,7 +6601,7 @@ function frame(now) {
   updateEnemies(dt);
   updateRaid(dt);
   updateDoors(dt);
-  if (P.state === 'dead' && deadTimer > 0) { deadTimer -= rdt; if (deadTimer <= 0) showGameOver(); }
+  if (P.state === 'dead' && deadTimer > 0) { deadTimer -= rdt; if (deadTimer <= 0) { if (!(RUN && RUN.hunt && GAME.huntFaint())) showGameOver(); } }
   updateFX(dt);
   updateTorches(rdt);
   updateSnow(dt); updateWind(dt); updateClouds(dt); updateSea(dt);

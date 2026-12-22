@@ -1,17 +1,76 @@
 // game/ 모듈의 입구. index.html이 한 번 부른다:  const GAME = (await import('./game/main.js')).init({...엔진});
-// 여기서 엔진을 G에 연결하고 저장을 읽는다. 새 시스템(몬스터·제작·거점)은 이 파일에서 이어 붙인다.
+// 엔진을 G에 연결하고 저장을 읽은 뒤, 엔진이 부를 함수 묶음(GAME)을 돌려준다.
 import { connect, G } from './bridge.js';
 import { loadSave, writeSave, SAVE_V } from './systems/save.js';
+import { statsOf } from './systems/stats.js';
+import { monsterAI, animMonster, damageMonster, killMonster } from './monster/entity.js';
+import { sweepContact, nearestPart } from './monster/parts.js';
+import { cycleLock, lockPoint, lockPart, release } from './systems/lockon.js';
+import { HUNT, initHunt, beginHunt, huntUpdate, huntFaint, abortHunt, tryCarve, onDiscover, onMonsterKilled, onMonsterHit, onPerfectDodge } from './hunt.js';
+import { initHub, openHub, closeHub, hubOpen, showResult } from './ui/hub.js';
+import { injectStyle } from './ui/style.js';
+import { QUESTS } from './data/quests.js';
 
 export function init(api) {
   connect(api);
   const { save, note } = loadSave();
   if (note && note !== '새 저장') console.warn('[save]', note);
+  const persist = () => writeSave(save);
+  let S = statsOf(save, G.classId);
+  const refreshStats = () => { S = statsOf(save, G.classId); };
+
+  // 모듈 → 엔진 방향으로 쓰는 것도 G에 둔다 (몬스터·사냥 코드가 G.이름으로 부름)
+  Object.assign(G, { atkMul: () => S.atk, onPerfectDodge, onDiscover, onMonsterKilled, onMonsterHit, refreshStats });
+  injectStyle();
+  initHunt(save, persist, showResult);
+  initHub(save, persist);
+
+  // 갈무리 안내 문구
+  const prompt = document.createElement('div'); prompt.className = 'hprompt'; prompt.hidden = true; document.body.appendChild(prompt);
+  G.setPrompt = html => { if (prompt.innerHTML !== html) prompt.innerHTML = html; prompt.hidden = !html || !G.running; };
+
+  // 타이틀의 「거점」 버튼
+  const row = document.querySelector('.title-row');
+  if (row) {
+    const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.id = 'hubBtn'; b.textContent = '사냥 · 거점';
+    b.style.background = '#ffd27a';
+    b.addEventListener('click', () => { G.Snd.init?.(); openHub('quest'); });
+    row.appendChild(b);
+  }
+
+  // 키: Tab = 부위 락온, G = 갈무리, ESC = 거점 닫기. 휠 클릭 = 락온
+  addEventListener('keydown', e => {
+    if (hubOpen()) { if (e.key === 'Escape' && !G.running && !document.querySelector('.hb [data-again]')) { closeHub(); e.preventDefault(); } return; }
+    if (!G.running || G.paused) return;
+    if (e.code === 'Tab') { e.preventDefault(); if (HUNT.on) cycleLock(); }
+    else if (e.code === 'KeyG' && !e.repeat) tryCarve();
+  });
+  addEventListener('pointerdown', e => { if (e.button === 1 && G.running && HUNT.on) { e.preventDefault(); cycleLock(); } });
+
+  // 모바일: 사냥 중에만 보이는 락온·갈무리 버튼
+  const pads = document.querySelector('#touch .pads');
+  const huntPads = [];
+  if (pads) for (const [txt, fn] of [['락온', () => cycleLock()], ['갈무리', () => tryCarve()]]) {
+    const p = document.createElement('div'); p.className = 'pad hunt'; p.textContent = txt; p.hidden = true;
+    p.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); fn(); });
+    pads.appendChild(p); huntPads.push(p);
+  }
+
   const GAME = {
-    G, save, SAVE_V,
-    persist() { return writeSave(save); },
-    // 성채 토벌(기존 던전) 최고 점수: 옛 키(arcLancerBest)도 그대로 쓰고, 저장에도 남긴다
-    castleScore(score) { if (score > save.records.castleBest) { save.records.castleBest = score; writeSave(save); } }
+    G, save, SAVE_V, persist, HUNT, QUESTS,
+    castleScore(score) { if (score > save.records.castleBest) { save.records.castleBest = score; persist(); } },
+    // 장비 수치 (엔진의 피해·피격·체력 계산에 곱해짐). 장비가 없으면 1 · 1 · 0
+    atkMul: () => S.atk, defMul: () => 1 - S.def, hpBonus: () => S.hp, refreshStats,
+    // 몬스터
+    monsterAI, animMonster, damageMonster: (e, dmg, dir, power, part) => damageMonster(e, dmg, dir, power, part, lockPart(e)), killMonster,
+    contactMonster: (e, o) => sweepContact(e, o, lockPart(e)),
+    partAt: (e, pt) => nearestPart(e, pt, lockPart(e)),
+    lockPoint: () => (HUNT.on ? lockPoint() : null),
+    // 사냥
+    beginHunt, huntUpdate(dt) { huntUpdate(dt); for (const p of huntPads) p.hidden = !HUNT.on; }, huntFaint,
+    huntAbort() { abortHunt(); release(); for (const p of huntPads) p.hidden = true; },
+    get hunting() { return HUNT.on; },
+    openHub, closeHub, hubOpen
   };
   return GAME;
 }

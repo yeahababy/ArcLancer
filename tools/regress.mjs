@@ -27,11 +27,18 @@ const send = (method, params = {}) => new Promise(r => { const i = ++id; pend[i]
 await send('Runtime.enable');
 await send('Page.navigate', { url });
 for (let i = 0; i < 150; i++) { const r = await send('Runtime.evaluate', { expression: "!!window.__arc && !document.getElementById('startBtn').disabled", returnByValue: true }); if (r.result?.result?.value) break; await sleep(200); }
-const r = await Promise.race([send('Runtime.evaluate', { expression: `(${body})()`, returnByValue: true, awaitPromise: true }), sleep(240000).then(() => null)]);
+if (process.env.ONLY) await send('Runtime.evaluate', { expression: `window.__regOnly = ${JSON.stringify(process.env.ONLY)}` });
+const t0 = Date.now();
+const r = await Promise.race([send('Runtime.evaluate', { expression: `(${body})()`, returnByValue: true, awaitPromise: true }), sleep(540000).then(() => null)]);
 let fail = 0;
-if (!r) { console.log('FAIL 테스트가 끝나지 않음 (240초)'); fail++; }
+if (!r) {
+  console.log('FAIL 테스트가 끝나지 않음 (540초) · 마지막 단계:');
+  const p = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.__regLog||[])', returnByValue: true });
+  console.log(p.result?.result?.value); fail++;
+}
 else if (r.result?.exceptionDetails) { console.log('FAIL 테스트 예외', r.result.exceptionDetails.exception?.description); fail++; }
 else for (const [name, ok, info] of r.result.result.value) { console.log(ok ? 'PASS' : 'FAIL', name, info ?? ''); if (!ok) fail++; }
+console.log(`(${Math.round((Date.now() - t0) / 1000)}초)`);
 // 로딩 중 경고(소리·텍스처 대체)는 빼고 진짜 오류만
 const real = errors.filter(e => !/not loaded|load failed|favicon/i.test(e));
 for (const e of real) console.log('ERR', e);

@@ -2,7 +2,12 @@
 
 다른 컴퓨터에서 이어서 작업할 때 이 문서부터 봅니다.
 
-**12/22 방향 전환:** 헌팅 액션 RPG(몬스터헌터식 사냥·소재·제작)로 리워크 예정. 분석·설계·단계 계획은 [rework-hunting.md](rework-hunting.md). 아직 코드는 안 바뀜.
+**12/22 방향 전환:** 헌팅 액션 RPG(몬스터헌터식 사냥·소재·제작)로 리워크 중. 분석·설계·단계 계획은 [rework-hunting.md](rework-hunting.md).
+
+- **0단계 끝**: 새 코드는 `game/` 모듈(index.html은 연결 몇 줄 + `beginHunt`/`huntRespawn`/`endHunt`). 저장 `arcLancerSave` v1(백업 `.bak`). 증강 카드는 `AUGMENTS = false`로 숨김.
+- **1단계 끝(철갑 늑대 첫 사냥)**: 타이틀 「사냥 · 거점」 → 퀘스트 「철갑 늑대 토벌」(눈 덮인 숲 사냥터). 늑대 몸 `game/monster/bodies/wolf.js`(코드 조립 + 다리 IK), 행동 `brain.js`, 공격 `attacks.js`(예고 → 판정 구 → 빈틈), 부위 `parts.js`, 데이터 `game/data/*.js`. Tab 부위 락온, G 갈무리, 거점 5탭(퀘스트·대장간·장비·소지품·도감).
+- **회귀 테스트**: `npx serve -l 3000 .` 켜고 `node tools/regress.mjs` (약 8분, 45개). 사냥만 `ONLY=hunt` (약 40초). 사용자 완성도 기준 8개가 「기준1~8」 항목.
+- 다음: 2단계(무기별 강공격·완벽 회피 반격·고유 스킬·궁극기 게이지·스태미나).
 
 ## 시작하기
 

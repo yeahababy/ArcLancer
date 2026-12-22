@@ -3144,7 +3144,8 @@ function makeEnemy(type, x, z) {
     kind: 'sword', rig, root: rig.root, mats: [armor, under, trim], ring, ringMat, line, lineMat, extra: [lineMat], type, big, scale: s,
     hp: big ? 110 : 40, pos: new V3(x, 0, z), prev: new V3(x, 0, z), mv: new V3(), kv: new V3(), facing: 0, state: 'rise', t: 0, cd: rand(0.6, 1.6),
     flash: 0, heat: 0, stagger: 0, hitId: 0, phase: Math.random() * 6, moving: 0,
-    speed: (big ? 1.25 : 1.9) + Math.min(raid.depth || 0, 10) * 0.05, // room depth: `wave` is a display string ("2/4") and gave NaN radius: big ? 0.75 : 0.5, dmg: big ? 18 : 10,
+    speed: (big ? 1.25 : 1.9) + Math.min(raid.depth || 0, 10) * 0.05, // room depth: `wave` is a display string ("2/4") and gave NaN
+    radius: big ? 0.75 : 0.5, dmg: big ? 18 : 10, // (12/22: these two had slid into the comment above → radius undefined → NaN positions)
     windDur: big ? 0.8 : 0.55, attack: 'overhead'
   };
   e.speed *= rand(0.88, 1.12);
@@ -4664,7 +4665,7 @@ function updateRaid(dt) {
       raid.clearT += dt;
       if (raid.mode === 'boss' && raid.clearT > 2.2) { raid.clearT = 99; running = false; showVictory(); }
       // a room boss down: the augment cards rise once the banner has had its moment
-      else if (raid.mode === 'mini' && raid.clearT > 1.4 && P.state !== 'dead') { raid.clearT = 99; openCards(); }
+      else if (raid.mode === 'mini' && raid.clearT > 1.4 && P.state !== 'dead') { raid.clearT = 99; if (AUGMENTS) openCards(); }
     }
     return;
   }
@@ -5440,7 +5441,9 @@ function startRun() { clearRoom(); resetFeel(); newRun(); enterRoom(RUN.list[0].
    prism 5 %), may be rerolled once, and one is kept for the rest of the run. The reveal follows five beats:
    build-up (tier-coloured light leaks out, a rumble swells — longer for rarer tiers), a slow flip that hangs edge-on
    and then snaps, a light burst with a ring across the floor, a foil sweep, and the sound (rumble → whoosh → boom).
-   Effects are not designed yet: each card is a placeholder slot in CARD_POOL waiting for its effect. */
+   Effects are not designed yet: each card is a placeholder slot in CARD_POOL waiting for its effect.
+   12/22: hidden during the hunting rework (no placeholder features on screen). Set AUGMENTS = true to bring them back. */
+const AUGMENTS = false;
 const TIERS = {
   silver: { name: '실버', rank: 0, build: 0.45, hang: 0.03 },
   gold: { name: '골드', rank: 1, build: 0.75, hang: 0.05 },
@@ -6490,6 +6493,7 @@ $('pause').addEventListener('pointerdown', e => { if (e.target === $('pause')) r
 syncOptUI();
 function showVictory() {
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
+  GAME?.castleScore(score);
   $('pauseBtn').hidden = true;
   $('ovEyebrow').textContent = `${REGIONS[RUN.region].name} · ${raid.boss ? raid.boss.name : '보스'} 격파`;
   $('ovTitle').innerHTML = 'RAID<br><em>CLEAR</em>';
@@ -6507,6 +6511,7 @@ function showVictory() {
 function showGameOver() {
   $('rWaveL').textContent = raid.mode === 'boss' ? '보스 페이즈' : '중간 보스'; $('pauseBtn').hidden = true; $('minimap').hidden = true;
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
+  GAME?.castleScore(score);
   $('ovEyebrow').textContent = '쓰러짐 · 전투 기록';
   $('ovTitle').innerHTML = 'SYSTEM<br><em>DOWN</em>';
   $('ovText').textContent = '원정이 끝났습니다. 다음 원정은 새로 만들어진 던전의 입구부터 시작합니다. 붉은 원은 돌진(Space)으로 피하세요.';
@@ -6515,6 +6520,23 @@ function showGameOver() {
   $('startBtn').textContent = '새 원정';
   $('overlay').hidden = false;
 }
+
+/* ---------------- game/ modules (헌팅 리워크 · docs/rework-hunting.md) ----------------
+   New systems live in game/*.js and reach the engine only through this object (no new globals here).
+   If the modules fail to load, the castle raid still runs as before. */
+let GAME = null;
+try {
+  GAME = (await import('./game/main.js')).init({
+    THREE, scene, renderer, get camera() { return camera; }, P, enemies, FEEL, Snd, OPT,
+    hit, damageEnemy, killEnemy, hurtPlayer, telegraph, dangerMat, confine, disposeEnemy,
+    burst, chunksFX, smokeFX, flareFX, arcFX, streakFX, scorchFX, emitSpark, dmgNumber,
+    get classId() { return classId; }, get CLS() { return CLS; }, get running() { return running; }, get time() { return time; },
+    get PM() { return PM; }, get RUN() { return RUN; }, get raid() { return raid; },
+    addShake: v => { shake = Math.min(1.2, shake + v); }, addHitstop: v => { hitstop = Math.max(hitstop, v); }, setSlowmo: v => { slowmo = Math.max(slowmo, v); },
+    banner(t, s) { $('bannerT').textContent = t; $('bannerS').textContent = s; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); },
+    $
+  });
+} catch (e) { console.warn('game modules not loaded', e); }
 
 let last = performance.now(), noRender = false;
 function frame(now) {
@@ -6562,6 +6584,7 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
   // hold the game still (frames only redraw) so a screenshot catches an exact moment
   hold: on => { paused = on; },
   get raid() { return raid; },
+  get gpuMem() { return { ...renderer.info.memory }; }, get GAME() { return GAME; },
   // gameplay audit checks (12/21)
   FEEL, doorState, rushHits, autoYaw, startRun, get spawnQueue() { return spawnQueue; }, get hitCombo() { return hitCombo; }, get feel() { return { shake, zoomPunch, hitstop, slowmo, kick: camKick.length(), redT: P.redT, dashCd: P.dashCd }; }, setShake: v => { shake = v; zoomPunch = v; camKick.set(v, 0, 0); P.redT = v; P.dashCd = v; },
   // prologue + editor

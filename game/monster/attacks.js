@@ -63,6 +63,7 @@ export function tickWarnings(dt) {
   }
 }
 export function clearWarnings() { for (const f of FADING) f.w.dispose(); FADING.length = 0; }
+export const fadingWarnings = () => FADING.length; // 회귀 테스트: 방을 옮긴 뒤 남은 경고 수
 
 // ---- 판정: 공격 뼈의 구 vs 플레이어(원기둥). 구르기 무적이면 「완벽 회피」 한 번
 // sweep: 이번 프레임에 몸이 돈 각(라디안). 빨리 도는 공격은 구가 한 프레임에 1m 넘게 건너뛰므로 그 사이를 잘게 나눠 본다

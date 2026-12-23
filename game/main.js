@@ -10,6 +10,11 @@ import { HUNT, initHunt, beginHunt, huntUpdate, huntFaint, abortHunt, onDiscover
 import { initHub, openHub, closeHub, hubOpen, hubBack, showResult } from './ui/hub.js';
 import { injectStyle } from './ui/style.js';
 import { QUESTS } from './data/quests.js';
+import { CONTENT } from './data/content.js';
+import { newBuild, endBuild } from './systems/run.js';
+import { clearDrops } from './systems/loot.js';
+import { clearWarnings } from './monster/attacks.js';
+import { hideLockHud } from './systems/lockon.js';
 
 export function init(api) {
   connect(api);
@@ -29,10 +34,10 @@ export function init(api) {
   const prompt = document.createElement('div'); prompt.className = 'hprompt'; prompt.hidden = true; document.body.appendChild(prompt);
   G.setPrompt = html => { if (prompt.innerHTML !== html) prompt.innerHTML = html; prompt.hidden = !html || !G.running; };
 
-  // 타이틀의 「거점」 버튼
+  // 타이틀의 「거점」 버튼 (사냥을 뺀 뒤에도 거점 = 야영지 → 출발하면 성채 던전)
   const row = document.querySelector('.title-row');
   if (row) {
-    const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.id = 'hubBtn'; b.textContent = '사냥 · 거점';
+    const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.id = 'hubBtn'; b.textContent = CONTENT.hunt ? '사냥 · 거점' : '거점';
     b.style.background = '#ffd27a';
     b.addEventListener('click', () => { G.Snd.init?.(); openHub(); });   // 캠프 화면부터
     row.appendChild(b);
@@ -56,8 +61,18 @@ export function init(api) {
     pads.appendChild(p); huntPads.push(p);
   }
 
+  // 방을 떠날 때 모듈 쪽 방 물건(바닥 드롭·사라지는 중인 경고)을 치운다. 엔진 clearArena가 부름
+  const clearRoomObjects = () => { clearDrops(); clearWarnings(); };
+
   const GAME = {
-    G, save, SAVE_V, persist, HUNT, QUESTS,
+    G, save, SAVE_V, persist, HUNT, QUESTS, CONTENT,
+    // 런 한 판 (systems/run.js): 엔진 newRun이 build를 받고, 판이 끝나는 모든 길(시작·사망·클리어·거점·타이틀)이 endRun을 부른다
+    newBuild, clearRoomObjects,
+    endRun(why) {
+      endBuild(G.RUN && G.RUN.build, why);
+      GAME.huntAbort();
+      clearRoomObjects(); hideLockHud(); G.setPrompt('');
+    },
     castleScore(score) { if (score > save.records.castleBest) { save.records.castleBest = score; persist(); } },
     // 장비 수치 (엔진의 피해·피격·체력 계산에 곱해짐). 장비가 없으면 1 · 1 · 0
     atkMul: () => S.atk, defMul: () => 1 - S.def, hpBonus: () => S.hp, refreshStats,

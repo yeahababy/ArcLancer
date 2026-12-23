@@ -1,5 +1,6 @@
 // 회귀 테스트: node tools/regress.mjs [url]   (저장소 루트에서 npx serve -l 3000 . 먼저)
 // 헤드리스 Edge에서 #test 훅(__arc)으로 다섯 직업·던전·지역·저장·메모리를 확인하고 PASS/FAIL을 찍는다.
+// ONLY=run = 로그라이크 0단계(런 시작·종료·거점·방 왕복·저장)만, ONLY=hunt = 보관 코드(늑대 부위·공격·AI)만.
 // 테스트 본문은 tools/regress-page.js (페이지 안에서 실행).
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -7,7 +8,7 @@ const url = process.argv[2] || 'http://localhost:3000/#test';
 const body = readFileSync(new URL('./regress-page.js', import.meta.url), 'utf8');
 const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const prof = process.env.TEMP + '/regprof' + Date.now();
-const port = 9334;
+const port = +(process.env.PORT || 9334); // 다른 세션 브라우저가 9334를 쓰면 PORT=9344 처럼 바꿔서
 const ed = spawn(edge, ['--headless=new', '--use-angle=d3d11', '--enable-gpu', '--remote-debugging-port=' + port, '--user-data-dir=' + prof, '--window-size=1280,760', 'about:blank'], { stdio: 'ignore' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ws;
@@ -37,7 +38,12 @@ if (!r) {
   for (const l of JSON.parse(p.result?.result?.value || '[]')) console.log('  ' + l);
   fail++;
 }
-else if (r.result?.exceptionDetails) { console.log('FAIL 테스트 예외', r.result.exceptionDetails.exception?.description); fail++; }
+else if (r.result?.exceptionDetails) {
+  // 예외로 멈추면 그 전까지 통과·실패한 항목도 보여 준다 (예전엔 예외 한 줄만 나와 어디까지 됐는지 몰랐음)
+  const p = await send('Runtime.evaluate', { expression: 'JSON.stringify(window.__regLog||[])', returnByValue: true });
+  for (const l of JSON.parse(p.result?.result?.value || '[]')) console.log('  ' + l);
+  console.log('FAIL 테스트 예외', r.result.exceptionDetails.exception?.description); fail++;
+}
 else for (const [name, ok, info] of r.result.result.value) { console.log(ok ? 'PASS' : 'FAIL', name, info ?? ''); if (!ok) fail++; }
 console.log(`(${Math.round((Date.now() - t0) / 1000)}초)`);
 // 로딩 중 경고(소리·텍스처 대체)는 빼고 진짜 오류만

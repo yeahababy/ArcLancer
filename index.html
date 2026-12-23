@@ -1546,6 +1546,8 @@ function mk(geo, mat, x, y, z, parent, shadow = true) {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m;
 }
 // spear model along +z; offset = z of the grip
+// the lance's glowing tip: one shared cone (each knight's spear made its own and none was ever freed, 12/23)
+const lanceTipGeo = new THREE.ConeGeometry(0.09, 0.67, 4);
 function makeSpear(offset, tipMat = matTip, shaftMat = matShaft) {
   const spear = new THREE.Group();
   if (SC.lance) {
@@ -1554,7 +1556,7 @@ function makeSpear(offset, tipMat = matTip, shaftMat = matShaft) {
     const L = scClone('lance'); L.rotation.x = Math.PI / 2; L.scale.set(1.05, 1.45, 1.05); L.position.z = -offset; spear.add(L);
     L.traverse(o => { if (o.isMesh && (o.name === 'shaft' || o.parent.name === 'shaft')) o.material = shaftMat; });
     const own = L.getObjectByName('tip'); if (own) own.visible = false;
-    const tip = mk(new THREE.ConeGeometry(0.09, 0.67, 4), tipMat, 0, 0, 2.17 - offset, spear, false); tip.rotation.x = Math.PI / 2;
+    const tip = mk(lanceTipGeo, tipMat, 0, 0, 2.17 - offset, spear, false); tip.rotation.x = Math.PI / 2;
     return { spear, tip };
   }
   mk(new THREE.CylinderGeometry(0.028, 0.028, 3.0, 8), shaftMat, 0, 0, 0.6 - offset, spear).rotation.x = Math.PI / 2;
@@ -1863,15 +1865,19 @@ function addSpear(rig, tipMat, shaftMat = matShaft, kind = 'spear') {
   rig.weapon = hold;
   return { hold, spear, tip, tipAnchor, midAnchor, tipZ: W.tipZ };
 }
+// the greatsword's parts are the same size on every knight: one shared set (each knight made its own six and none
+// was ever freed, 12/23)
+let gswordGeo = null;
 function addGreatsword(rig, m) {
+  const G = gswordGeo ??= { grip: Bx(0.04, 0.04, 0.26), guard: Bx(0.34, 0.045, 0.055), collar: Bx(0.13, 0.06, 0.08), blade: Bx(0.09, 0.022, 1.15), fuller: Bx(0.018, 0.03, 1.05), point: new THREE.ConeGeometry(0.065, 0.18, 4) };
   const g = new THREE.Group(); g.position.set(0, 0.085, 0); rig.bones.hand_r.add(g);
-  sm(Bx(0.04, 0.04, 0.26), matLeather, g, [0, 0, -0.05]);
+  sm(G.grip, matLeather, g, [0, 0, -0.05]);
   sm(SPH, m.trim || m.armor, g, [0, 0, -0.2], 0.04);
-  sm(Bx(0.34, 0.045, 0.055), m.armor, g, [0, 0, 0.1]);
-  sm(Bx(0.13, 0.06, 0.08), m.armor, g, [0, 0, 0.13], null, null, false);
-  sm(Bx(0.09, 0.022, 1.15), m.armor, g, [0, 0, 0.7]);
-  sm(Bx(0.018, 0.03, 1.05), m.under, g, [0, 0, 0.66]);
-  sm(new THREE.ConeGeometry(0.065, 0.18, 4), m.armor, g, [0, 0, 1.36], [1, 1, 0.35], [Math.PI / 2, 0, 0]);
+  sm(G.guard, m.armor, g, [0, 0, 0.1]);
+  sm(G.collar, m.armor, g, [0, 0, 0.13], null, null, false);
+  sm(G.blade, m.armor, g, [0, 0, 0.7]);
+  sm(G.fuller, m.under, g, [0, 0, 0.66]);
+  sm(G.point, m.armor, g, [0, 0, 1.36], [1, 1, 0.35], [Math.PI / 2, 0, 0]);
   rig.weapon = g; rig.fwdBias = 0.25;
   return g;
 }
@@ -4316,6 +4322,9 @@ function disposeEnemy(e) {
   if (e.dispose) { if (!e.disposed) e.dispose(); return; } // a monster frees its own body
   scene.remove(e.root); e.rig.mixer.stopAllAction();
   e.mats.forEach(m => m.dispose()); e.ringMat.dispose(); (e.extra || []).forEach(m => m.dispose());
+  // the rig's clone made its own skeletons, each with a bone texture on the GPU (2 per knight were left behind, 12/23).
+  // Geometry is shared with the source model: not freed here
+  e.root.traverse(o => { if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); });
 }
 function animAny(e) { (e.kind === 'monster' ? GAME.animMonster : e.kind === 'lancer' ? animLancer : animEnemy)(e); }
 function spawnEnemy(type, x, z) {
@@ -4477,10 +4486,11 @@ function shieldFX(e, o = {}) {
 /* boss entrance: growing shadow -> 0.5s silence -> drop -> slow-mo landing with letterbox, cracks, shockwave, name */
 const shadowTex = cnv(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.92)'); gr.addColorStop(0.55, 'rgba(0,0,0,.7)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
 let introBusy = 0, slowmo = 0, letterbox = 0;
+const introShadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); // shared: a new one per intro was never freed
 function bossIntro(x, z) {
   introBusy++;
   const smat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0 });
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), smat); sh.position.set(x, 0.025, z); scene.add(sh);
+  const sh = new THREE.Mesh(introShadowGeo, smat); sh.position.set(x, 0.025, z); scene.add(sh);
   const rmat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 0.25, 0.08), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const rg = new THREE.Mesh(ringGeo, rmat); rg.position.set(x, 0.03, z); scene.add(rg);
   Snd.rise(); Snd.servo(0, 0.35, 1.5); Snd.play('braam', 0.55);
@@ -4871,7 +4881,8 @@ const minisLeft = () => RUN.list.filter(r => r.type === 'mini' && !r.cleared).le
 const miniTotal = () => RUN.list.filter(r => r.type === 'mini').length;
 function newRun() {
   const d = genDungeon();
-  RUN = { region: regionId, rooms: d.rooms, list: d.list, cur: null, room: null, boss: BOSSES[0] };
+  // kind: 'dungeon' | 'camp' | 'hunt' (game/systems/run.js). build = this run's own growth (items, coins…), never saved
+  RUN = { kind: 'dungeon', region: regionId, rooms: d.rooms, list: d.list, cur: null, room: null, boss: BOSSES[0], build: GAME ? GAME.newBuild() : null };
   score = 0; P.maxHp = CLS.hp + (GAME ? GAME.hpBonus() : 0); P.hp = P.maxHp; P.ultCd = 0;
   raid = { mode: 'none', clear: true, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
 }
@@ -4893,9 +4904,12 @@ const arrowMat = c => new THREE.MeshBasicMaterial({ map: arrowTex, color: c, tra
 const ARROW = { shut: arrowMat(0xcfc6b4), open: arrowMat(0xffd27a), boss: arrowMat(0xff6a4a) };
 let doorMesh = {};
 let throneAt = null; // wall ('N' | 'W') the current room's throne stands against
+// materials made for one room only (the camp's, 12/23): freed with the room. Shared materials (wallMat, CLUT…) never go here
+const roomMats = [];
 function clearRoom() {
   throneAt = null;
   for (const c of [...roomGroup.children]) { roomGroup.remove(c); if (c.isInstancedMesh) { c.dispose(); continue; } c.traverse(o => o.geometry && o.geometry.dispose()); }
+  for (const m of roomMats) m.dispose(); roomMats.length = 0;
   POOL = [];
   doorMesh = {};
 }
@@ -5529,6 +5543,19 @@ function clearArena() {
   stopCharge(); clearFX();
   hitCombo = 0; buffer = null; lastHud = ''; dimTarget = 0; $('combo').classList.remove('on');
   clearDmgNumbers();
+  GAME?.clearRoomObjects(); // floor drops and fading warnings (game/) go with the room
+}
+/* one clean-up for every way a run starts or ends (로그라이크 0단계, 12/23): a new run, death, a cleared raid, the hub,
+   the title. The module side ends RUN.build and clears its objects (hunt, drops, warnings, lock HUD, prompt);
+   this side closes the temporary UI and, unless keepScene, empties the room. The result screens (death, clear) keep
+   the last room behind them: keepScene, and the next start or the title clears it. */
+function resetRun(why, keepScene) {
+  GAME?.endRun(why);
+  if (cardOpen || CARDS) { $('cards').hidden = true; $('cards').classList.remove('closing'); cardOpen = false; CARDS = null; }
+  leaveCamp(); endHub();
+  if (keepScene) return;
+  clearArena(); clearRoom();
+  $('fade').classList.remove('on'); moving = false;
 }
 function enterRoom(key, from) {
   const r = RUN.rooms[key]; RUN.cur = key; RUN.room = r; r.visited = true;
@@ -5570,7 +5597,7 @@ function roomCleared() {
   const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   if (!Snd.play('clear', 0.45)) Snd.ready(); renderMinimap();
 }
-function startRun() { clearRoom(); resetFeel(); newRun(); enterRoom(RUN.list[0].key, null); }
+function startRun() { resetRun('start'); resetFeel(); newRun(); enterRoom(RUN.list[0].key, null); }
 /* ---- a hunt (game/hunt.js): one walled arena in the quest's region, no doors. The monster, carving and the result
    screen come from the module; this side only builds the room and puts the heroine at the camp. */
 async function beginHunt(qid) {
@@ -5578,9 +5605,9 @@ async function beginHunt(qid) {
   Snd.init();
   if (!PM.rig.cls) { const body = await loadClassBody(classId); if (body && !PM.rig.cls) PM = buildPlayer(PM.look, PM); }
   paused = false; $('pause').hidden = true; $('overlay').hidden = true;
-  leaveCamp(); GAME.huntAbort(); clearArena(); resetFeel();
+  resetRun('hunt'); resetFeel();
   const room = { key: 'arena', x: 0, y: 0, doors: {}, depth: 2, type: 'hunt', cleared: false, visited: false, seen: false, hw: q.arena.hw, hd: q.arena.hd };
-  RUN = { region: q.region, rooms: { arena: room }, list: [room], cur: null, room: null, boss: null, hunt: { ...q, id: qid } };
+  RUN = { kind: 'hunt', region: q.region, rooms: { arena: room }, list: [room], cur: null, room: null, boss: null, hunt: { ...q, id: qid }, build: null };
   score = 0; GAME.refreshStats(); P.maxHp = CLS.hp + GAME.hpBonus(); P.hp = P.maxHp; P.ultCd = 0;
   raid = { mode: 'hunt', clear: false, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 2 };
   enterRoom('arena', null);
@@ -5607,10 +5634,10 @@ const CAMP_ROOM = { hw: 6.5, hd: 5 };
 // world points over each place, for the menu's tags (hub.js names them by key)
 const CAMP_AT = { board: [-6.05, 1.95, -2.2], forge: [-3.7, 1.75, -4.2], supply: [-5.6, 1.15, 2.1], shelf: [4.3, 2.15, -4.6], gate: [0, 2.0, -5.3], fire: [0.9, 0.6, 0.7] };
 function showCamp() {
-  GAME?.huntAbort(); endHub(); clearArena(); resetFeel();
+  resetRun('hub'); resetFeel();
   paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true; $('overlay').hidden = true; $('minimap').hidden = true;
   const room = { key: 'camp', x: 0, y: 0, doors: { N: 'gate' }, depth: 0, type: 'camp', cleared: true, visited: true, seen: true, ...CAMP_ROOM };
-  RUN = { region: 'keep', rooms: { camp: room, gate: { key: 'gate', type: 'hunt', doors: {} } }, list: [room], cur: 'camp', room, boss: null };
+  RUN = { kind: 'camp', region: 'keep', rooms: { camp: room, gate: { key: 'gate', type: 'hunt', doors: {} } }, list: [room], cur: 'camp', room, boss: null, build: null };
   raid = { mode: 'camp', clear: true, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
   buildRoom(room);
   P.pos.set(-0.5, 0, 0.9); P.kv.set(0, 0, 0); P.vel.set(0, 0, 0); P.walkV.set(0, 0, 0); P.hp = P.maxHp; setState('idle');
@@ -5639,10 +5666,12 @@ function toScreen(x, y, z) {
 function dressCamp(r) {
   const { hw, hd } = r, g = roomGroup;
   const add = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; g.add(m); return m; };
-  const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, ...o });
+  // every material made here belongs to this visit's yard: roomMats frees them in clearRoom (they used to pile up per visit)
+  const own = m => { roomMats.push(m); return m; };
+  const std = (c, o = {}) => own(new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, ...o }));
   const M = { stone: std(0x41454f), dark: std(0x2c2f36), iron: std(0x6a7384, { roughness: 0.45, metalness: 0.6 }), wood: CLUT.wood, plank: std(0x5a3d26),
-    paper: std(0xd8cfb8), note: std(0xc98a4a), cloth: std(0x6a5a46), clothD: std(0x3e342a), coal: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.62, 0.16), toneMapped: false }),
-    ember: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.1, 0.3), toneMapped: false }) };
+    paper: std(0xd8cfb8), note: std(0xc98a4a), cloth: std(0x6a5a46), clothD: std(0x3e342a), coal: own(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.62, 0.16), toneMapped: false })),
+    ember: own(new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.1, 0.3), toneMapped: false })) };
   // lights: the light count is fixed (4 torches), so two stay on the walls and two become the forge's and the fire's
   const T = [[3.25, 1.55, -hd + 0.12, 1], [-hw + 0.12, 1.55, 0.2, 1], [-3.7, 0.7, -3.35, 0], [0.9, 0.12, 0.7, 2]];
   TORCH.forEach((t, i) => { const [x, y, z, kind] = T[i]; t.g.visible = true; t.g.position.set(x, y, z); t.pole.visible = false; t.fl.visible = kind !== 0; t.L.visible = true;
@@ -5718,7 +5747,7 @@ function dressCamp(r) {
   const gz = -hd - WALL_T - 0.05, sky = new THREE.PlaneGeometry(DOOR_W + 0.4, 1.7, 1, 4), sc = [];
   for (let i = 0, p = sky.attributes.position; i < p.count; i++) { const k = 1 - (p.getY(i) + 0.85) / 1.7; const q = k * k * k; sc.push(0.012 + 0.05 * q, 0.02 + 0.08 * q, 0.04 + 0.13 * q); }
   sky.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
-  add(sky, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 0, 0.85, gz).castShadow = false;
+  add(sky, own(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })), 0, 0.85, gz).castShadow = false;
   for (const x of [-2.5, 2.5]) {
     add(new THREE.BoxGeometry(0.66, 0.05, 0.05), M.iron, x, 2.28, -hd + 0.06);
     add(new THREE.BoxGeometry(0.56, 1.0, 0.03), std(0x6e2419), x, 1.76, -hd + 0.05);
@@ -6764,16 +6793,12 @@ function confirmTwice(btn, fn) {
   disarm(); btn.classList.add('armed'); btn.innerHTML = `${btn.dataset.label} <small>진행이 사라져요 · 한 번 더</small>`;
 }
 function toTitle() {
-  GAME?.huntAbort(); // a hunt left half-way: its monster and body go, no reward
-  leaveCamp();
+  resetRun('title'); // the run (or a hunt left half-way: no reward), its room, enemies, FX and temporary UI
   if (ED.open) closeEditor(false);
-  endHub(); if (!LOOK && PM.armed) PM = buildPlayer(null, PM);
+  if (!LOOK && PM.armed) PM = buildPlayer(null, PM);
   paused = false; running = false; $('pause').hidden = true; $('pauseBtn').hidden = true;
-  clearRoom(); RUN = null; applyTheme('keep'); $('minimap').hidden = true; $('fade').classList.remove('on'); clearDmgNumbers();
-  for (const e of enemies) disposeEnemy(e);
-  enemies.length = 0; spawnQueue = [];
-  if (wheel) catchWheel();
-  stopCharge(); clearFX(); resetFeel();
+  RUN = null; applyTheme('keep'); $('minimap').hidden = true;
+  resetFeel();
   P.pos.set(0, 0, 0); P.kv.set(0, 0, 0); P.maxHp = CLS.hp; P.hp = P.maxHp; setState('idle'); dimTarget = 0; hitCombo = 0; wave = 0; score = 0; lastHud = '';
   $('ovEyebrow').textContent = TITLE.eb; $('ovTitle').innerHTML = TITLE.t; $('ovText').textContent = TITLE.p;
   $('ovCtl').hidden = false; $('ovResult').hidden = true; refreshTitle();
@@ -6794,6 +6819,7 @@ $('oBgm').addEventListener('input', e => { OPT.bgm = e.target.value / 100; Snd.a
 $('pause').addEventListener('pointerdown', e => { if (e.target === $('pause')) resumeGame(); });
 syncOptUI();
 function showVictory() {
+  resetRun('clear', true);
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   GAME?.castleScore(score);
   $('pauseBtn').hidden = true;
@@ -6811,6 +6837,7 @@ function showVictory() {
   $('overlay').hidden = false;
 }
 function showGameOver() {
+  resetRun('dead', true);
   $('rWaveL').textContent = raid.mode === 'boss' ? '보스 페이즈' : '중간 보스'; $('pauseBtn').hidden = true; $('minimap').hidden = true;
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   GAME?.castleScore(score);
@@ -6837,6 +6864,7 @@ try {
     addShake: v => { shake = Math.min(1.2, shake + v); }, addHitstop: v => { hitstop = Math.max(hitstop, v); }, setSlowmo: v => { slowmo = Math.max(slowmo, v); },
     banner(t, s) { $('bannerT').textContent = t; $('bannerS').textContent = s; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); },
     $, CLASSES, pickClass, applyHeat, setState, toast, toTitle, startHunt: beginHunt, huntRespawn, endHunt, get paused() { return paused; },
+    startRun: () => $('startBtn').click(), get regionId() { return regionId; }, // the hub's gate: same as the title's start (waits for the class body)
     showCamp, toScreen, CAMP_AT, get campOn() { return !!CAMP; }, campPad(px, py = 0) { if (CAMP) { CAMP.pad = px; CAMP.padY = py; } },
     setWave(w, label) { wave = w; $('stageL').textContent = label; lastHud = ''; },
     raidClear() { raid.clear = true; raid.clearT = 0; }
@@ -6890,7 +6918,10 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
   // hold the game still (frames only redraw) so a screenshot catches an exact moment
   hold: on => { paused = on; },
   get raid() { return raid; },
-  get gpuMem() { return { ...renderer.info.memory }; }, get GAME() { return GAME; },
+  get gpuMem() { const pr = renderer.info.programs || []; return { ...renderer.info.memory, programs: pr.length, matUses: pr.reduce((s, p) => s + p.usedTimes, 0) }; }, get GAME() { return GAME; },
+  draw: () => renderFrame(), // one real draw: tick() skips drawing, so nothing would reach the GPU to be counted
+  // leftovers after a room change or a run's end (로그라이크 0단계 tests)
+  get leftovers() { const rg = new Set(); roomGroup.traverse(o => o.geometry && rg.add(o.geometry)); return { roomGeo: rg.size, fx: FX.length, enemies: enemies.length, spawnQueue: spawnQueue.length, room: roomGroup.children.length, roomMats: roomMats.length, introBusy, cardOpen, camp: !!CAMP, wheel: !!wheel }; }, showCamp, showGameOver,
   // gameplay audit checks (12/21)
   FEEL, doorState, rushHits, autoYaw, startRun, get spawnQueue() { return spawnQueue; }, get hitCombo() { return hitCombo; }, get feel() { return { shake, zoomPunch, hitstop, slowmo, kick: camKick.length(), redT: P.redT, dashCd: P.dashCd }; }, setShake: v => { shake = v; zoomPunch = v; camKick.set(v, 0, 0); P.redT = v; P.dashCd = v; },
   // prologue + editor

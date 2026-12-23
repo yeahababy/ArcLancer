@@ -9,6 +9,7 @@ import { check, craft, gearDef } from '../systems/craft.js';
 import { count, owns, weaponOf, armorOf, equipId, unequipArmor } from '../systems/inventory.js';
 import { statsOf } from '../systems/stats.js';
 import { icon } from './icons.js';
+import { CONTENT } from '../data/content.js';
 
 let save = null, persist = null, root = null, tab = 'quest', selQuest = null, onClose = null;
 let mode = 'camp', campFocus = 0;   // camp = 캠프 그림 + 왼쪽 메뉴, panel = 탭 창, result = 사냥 결과
@@ -16,14 +17,17 @@ export function initHub(s, p) { save = s; persist = p; }
 
 // 캠프 메뉴 = 야영지(엔진이 짓는 3D 방, index.html showCamp) 속 장소. at = G.CAMP_AT의 이름, 그 위에 이름표가 선다.
 // 상점은 기능이 생기면 넣는다(빈 메뉴 없음).
-const CAMP = [
-  { tab: 'quest', label: '퀘스트 게시판', place: '게시판', at: 'board', desc: '의뢰를 고르고 사냥감을 정합니다' },
-  { tab: 'forge', label: '대장간', place: '대장간', at: 'forge', desc: '소재로 장비를 만들고 강화합니다' },
+// hunt: 사냥 콘텐츠(CONTENT.hunt)가 꺼져 있으면 메뉴에서 빠진다 — 코드와 저장은 그대로 두고 보이지만 않게
+const CAMP_ALL = [
+  { tab: 'quest', label: '퀘스트 게시판', place: '게시판', at: 'board', desc: '의뢰를 고르고 사냥감을 정합니다', hunt: true },
+  { tab: 'forge', label: '대장간', place: '대장간', at: 'forge', desc: '소재로 장비를 만들고 강화합니다', hunt: true },
   { tab: 'equip', label: '장비', place: '보급품', at: 'supply', desc: '직업·무기·방어구를 바꿉니다' },
-  { tab: 'items', label: '소지품', place: '보급품', at: 'supply', desc: '모은 소재를 봅니다' },
-  { tab: 'book', label: '몬스터 도감', place: '서고', at: 'shelf', desc: '만난 몬스터의 약점과 소재를 봅니다' },
+  { tab: 'items', label: '소지품', place: '보급품', at: 'supply', desc: '모은 소재를 봅니다', hunt: true },
+  { tab: 'book', label: '몬스터 도감', place: '서고', at: 'shelf', desc: '만난 몬스터의 약점과 소재를 봅니다', hunt: true },
   { go: true, label: '출발', place: '성문', at: 'gate' },
 ];
+let CAMP = CAMP_ALL;
+const campList = () => (CAMP = CAMP_ALL.filter(c => CONTENT.hunt || !c.hunt));
 function ensureRoot() {
   if (!root) { root = document.createElement('div'); root.className = 'hb'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); document.body.appendChild(root); }
   root.hidden = false;
@@ -48,6 +52,7 @@ function trackTag() {
 function openCamp() {
   if (!G.campOn) G.showCamp();
   mode = 'camp'; ensureRoot(); root.classList.add('camp');
+  campList(); if (campFocus >= CAMP.length) campFocus = 0;
   const cls = G.CLASSES[G.classId];
   root.innerHTML = `<div class="hc-side">
       <div class="eyebrow">거점 · 잊힌 성채</div>
@@ -72,12 +77,13 @@ function campSet(i, quiet) {
   const c = CAMP[i], q = selQuest && QUESTS[selQuest];
   root.querySelectorAll('.hc-menu li').forEach((li, k) => li.classList.toggle('on', k === i));
   root.querySelector('.hc-tag b').textContent = c.place;
-  const desc = c.go ? (q ? `${q.name} · 준비를 마치고 사냥터로 나갑니다` : '먼저 게시판에서 의뢰를 고르세요') : c.desc;
+  const desc = c.go ? (!CONTENT.hunt ? `성채 던전으로 출발합니다 · ${REGION[G.regionId] || ''}` : q ? `${q.name} · 준비를 마치고 사냥터로 나갑니다` : '먼저 게시판에서 의뢰를 고르세요') : c.desc;
   root.querySelector('.hc-desc').textContent = desc;
 }
 function campPick(i) {
   const c = CAMP[i];
   if (!c.go) return openHub(c.tab);
+  if (!CONTENT.hunt) { root.hidden = true; onClose = null; G.startRun(); return; } // 사냥이 빠진 뒤: 출발 = 성채 던전
   if (!selQuest) return openHub('quest');
   root.hidden = true; onClose = null; G.startHunt(selQuest);
 }
@@ -111,10 +117,11 @@ export function openHub(t, close) {
   if (!t) return openCamp();
   if (!G.campOn) G.showCamp();   // 탭 창 뒤에도 야영지가 보인다
   tab = t; mode = 'panel';
-  const T = [['quest', '퀘스트'], ['forge', '대장간'], ['equip', '장비'], ['items', '소지품'], ['book', '도감']];
+  const T = [['quest', '퀘스트'], ['forge', '대장간'], ['equip', '장비'], ['items', '소지품'], ['book', '도감']].filter(([k]) => CONTENT.hunt || k === 'equip');
+  if (!T.some(([k]) => k === tab)) tab = 'equip';
   const cls = G.CLASSES[G.classId];
   shell(T.find(([k]) => k === tab)[1],
-    `<div class="hb-tabs" role="tablist">${T.map(([k, n]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join('')}</div>
+    `<div class="hb-tabs" role="tablist"${T.length < 2 ? ' style="display:none"' : ''}>${T.map(([k, n]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${n}</button>`).join('')}</div>
      <div class="hb-body">${({ quest: questTab, forge: forgeTab, equip: equipTab, items: itemsTab, book: bookTab })[tab]()}</div>`,
     `<span class="hb-tag" style="margin-right:auto">직업 ${cls.name} · 무기 ${WEAPONS[weaponOf(save, G.classId)].name}</span><button type="button" class="hb-btn" data-act="close">야영지로 <kbd>ESC</kbd></button>`);
   root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { G.Snd.servo?.(0, 1.4, 0.3); openHub(b.dataset.tab); }));
@@ -173,14 +180,14 @@ function equipTab() {
   const weapons = wl.map(id => `<button type="button" class="hb-btn${weaponOf(save, cls) === id ? ' go' : ''}" data-equip="${id}">${WEAPONS[id].name} · ${WEAPONS[id].atk}</button>`).join('');
   const armor = ARMOR_SLOTS.map(([slot, n]) => {
     const have = Object.keys(ARMOR).filter(id => ARMOR[id].slot === slot && owns(save, id)), cur = armorOf(save, slot);
-    return `<div class="hb-row"><span class="hb-tag">${n}</span><button type="button" class="hb-btn${!cur ? ' go' : ''}" data-unarmor="${slot}">없음</button>${have.map(id => `<button type="button" class="hb-btn${cur === id ? ' go' : ''}" data-equip="${id}">${ARMOR[id].name}</button>`).join('')}${have.length ? '' : '<span class="hb-why" style="color:var(--dim)">대장간에서 만들 수 있음</span>'}</div>`;
+    return `<div class="hb-row"><span class="hb-tag">${n}</span><button type="button" class="hb-btn${!cur ? ' go' : ''}" data-unarmor="${slot}">없음</button>${have.map(id => `<button type="button" class="hb-btn${cur === id ? ' go' : ''}" data-equip="${id}">${ARMOR[id].name}</button>`).join('')}${have.length || !CONTENT.hunt ? '' : '<span class="hb-why" style="color:var(--dim)">대장간에서 만들 수 있음</span>'}</div>`;
   }).join('');
   const base = G.CLASSES[cls];
   return `<div class="hb-sec">직업</div><div class="hb-row">${classes}</div>
     <div class="hb-sec">무기</div><div class="hb-row">${weapons}</div>
     <div class="hb-sec">방어구</div><div style="display:grid;gap:6px">${armor}</div>
     <div class="hb-sec">능력치</div>
-    <div class="hb-stat"><span>공격력 <b>×${(base.dmg * S.atk).toFixed(2)}</b> (직업 ×${base.dmg} · 장비 ×${S.atk.toFixed(2)})</span><span>체력 <b>${base.hp + S.hp}</b></span><span>받는 피해 <b>-${pct(1 - (1 - base.def) * (1 - S.def))}</b></span><span>숙련 <b>${save.mastery[cls] || 0}회 사냥</b></span></div>
+    <div class="hb-stat"><span>공격력 <b>×${(base.dmg * S.atk).toFixed(2)}</b> (직업 ×${base.dmg} · 장비 ×${S.atk.toFixed(2)})</span><span>체력 <b>${base.hp + S.hp}</b></span><span>받는 피해 <b>-${pct(1 - (1 - base.def) * (1 - S.def))}</b></span>${CONTENT.hunt ? `<span>숙련 <b>${save.mastery[cls] || 0}회 사냥</b></span>` : ''}</div>
     ${S.bonus.length ? `<div class="hb-stat" style="margin-top:6px">${S.bonus.map(b => `<span>세트 <b>${b.set} ${b.n}벌 · ${b.name}</b> ${b.desc}</span>`).join('')}</div>` : ''}`;
 }
 

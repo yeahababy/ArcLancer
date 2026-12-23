@@ -78,8 +78,127 @@ async () => {
   } else ok('메모리 훅', false, '__arc.gpuMem 없음');
   } // !only
 
-  // 7 · 첫 사냥(철갑 늑대): 사용자 완성도 기준 8개
-  if (A.GAME) {
+  // 6b · 로그라이크 0단계(12/23): 런 시작·종료 통일 정리 · 거점 반복 · 방 20회 왕복 · 보스전 · 저장 보존
+  // 메모리는 renderer 수치만 보지 않고 만든 수(id 카운터)와 해제한 수(dispose)를 같이 센다: 살아 있는 수 = 만든 수 − 해제한 수
+  if (!only || only === 'run') {
+    const T3 = A.THREE, LT = await import('/game/systems/loot.js'), AT = await import('/game/monster/attacks.js'), EN = await import('/game/monster/entity.js');
+    const SV = await import('/game/systems/save.js'), CT = await import('/game/data/content.js');
+    const freed = { geo: 0, mat: 0, tex: 0 };
+    for (const [C, k] of [[T3.BufferGeometry, 'geo'], [T3.Material, 'mat'], [T3.Texture, 'tex']]) {
+      const od = C.prototype.dispose;
+      C.prototype.dispose = function () { if (!this.__freed) { this.__freed = 1; freed[k]++; } return od.call(this); };
+    }
+    // 판정은 GPU에 올라가 아직 살아 있는 것: renderer의 지오메트리·텍스처 수 + 셰이더를 쓰는 재질 수(programs.usedTimes 합).
+    // 만든 수·해제한 수(id 카운터·dispose)는 함께 적는다 — 잠깐 만들고 버린 임시 객체는 GC가 거두므로 그 차이만으로 누수라 하지 않는다
+    const made = C => { const o = new C(); const id = o.id; o.dispose(); return id + 1; };
+    const live = () => { A.draw(); const g = A.gpuMem; return { geo: g.geometries, tex: g.textures, mat: g.matUses,
+      mk: { geo: made(T3.BufferGeometry), mat: made(T3.Material) }, fr: { geo: freed.geo, mat: freed.mat } }; };
+    const sg = v => (v >= 0 ? '+' : '') + v;
+    const dl = (a, b) => `GPU geo ${a.geo}→${b.geo} · tex ${a.tex}→${b.tex} · 재질 ${a.mat}→${b.mat} | 만든 geo ${sg(b.mk.geo - a.mk.geo)}·해제 ${sg(b.fr.geo - a.fr.geo)} · 만든 재질 ${sg(b.mk.mat - a.mk.mat)}·해제 ${sg(b.fr.mat - a.fr.mat)}`;
+    const small = (a, b, g = 4, m = 4, t = 2) => b.geo - a.geo <= g && b.mat - a.mat <= m && b.tex - a.tex <= t;
+    const clean = () => { const L = A.leftovers; return L.enemies === 0 && L.spawnQueue === 0 && L.fx === 0 && !L.cardOpen && !L.wheel && LT.DROPS.length === 0 && AT.fadingWarnings() === 0; };
+    const leftTxt = () => { const L = A.leftovers; return `적 ${L.enemies} · 이펙트 ${L.fx} · 드롭 ${LT.DROPS.length} · 경고 ${AT.fadingWarnings()} · 방 물건 ${L.room} · 방 재질 ${L.roomMats} · 카드 ${L.cardOpen} · 야영지 ${L.camp}`; };
+
+    ok('사냥 콘텐츠 꺼짐 · 타이틀 버튼은 「거점」', !CT.CONTENT.hunt && document.getElementById('hubBtn')?.textContent === '거점', document.getElementById('hubBtn')?.textContent);
+
+    // 기존 사용자 저장: 사냥 소재·보상금이 있는 v1 저장 → 이 단계의 어떤 흐름을 돌아도 그대로여야 한다
+    const sv = A.GAME.save;
+    sv.inv.wolf_claw = (sv.inv.wolf_claw || 0) + 7; sv.inv.wolf_fang = (sv.inv.wolf_fang || 0) + 2; sv.money += 1234; sv.mastery.crusher = (sv.mastery.crusher || 0) + 3;
+    A.GAME.persist();
+    const pick = s => JSON.stringify({ v: s.v, money: s.money, inv: s.inv, gear: s.gear, equip: s.equip, mastery: s.mastery, hunts: s.hunts, book: s.book, quests: s.quests });
+    const saved0 = pick(JSON.parse(localStorage.getItem('arcLancerSave')));
+
+    // 런 시작·종료 10번: 시작마다 새 빈 build, 끝나면 이전 판 물건이 안 남음 (타이틀 · 사망 번갈아)
+    A.pickClass('spear'); await A.loadClassBody('spear'); A.pickClass('spear');
+    await startRun(); A.toTitle(); A.tick(5);
+    let r0 = live(), buildsOk = true, cleanOk = true, ends = [], prevN = 0;
+    for (let i = 0; i < 10; i++) {
+      if (i === 2) { A.toTitle(); A.tick(5); r0 = live(); } // 처음 두 판은 직업 몸·적·늑대·드롭이 GPU에 처음 올라가는 몫
+      await startRun();
+      const b = A.RUN.build;
+      if (!b || A.RUN.kind !== 'dungeon' || b.items.length || Object.keys(b.stacks).length || b.coins || b.active || b.over || b.n <= prevN) buildsOk = false;
+      prevN = b ? b.n : prevN;
+      // 남을 만한 것들을 일부러 만든다: 적 · 바닥 드롭 · 사라지는 중인 경고
+      const [x, z] = ahead(3); A.spawnEnemy('brute', x, z); A.tick(20);
+      LT.spawnDrop('wolf_claw', new T3.Vector3(1, 1, 1), '테스트');
+      const m = EN.makeMonster('ironwolf', -3, -3); A.tick(2); m.ms = 'attack'; AT.startAttack(m, 'lunge'); A.tick(10); A.draw();
+      if (i % 2) { A.P.inv = 0; A.P.hp = 1; A.hurtPlayer(50, new T3.Vector3(1, 0, 0)); for (let k = 0; k < 400 && document.getElementById('overlay').hidden; k++) A.tick(1); }
+      else A.toTitle();
+      ends.push(b.over);
+      if (!(LT.DROPS.length === 0 && AT.fadingWarnings() === 0 && !A.leftovers.cardOpen)) cleanOk = false;
+      if (i % 2 === 0 && !(clean() && A.RUN === null && A.leftovers.room === 0)) cleanOk = false;
+    }
+    A.toTitle(); A.tick(5);
+    const r1 = live();
+    ok('런 시작마다 새 빈 build (RUN.build)', buildsOk, `판 번호 ${prevN}`);
+    ok('런 종료(타이틀·사망) 뒤 잔류 없음', cleanOk && ends.every((w, i) => w === (i % 2 ? 'dead' : 'title')), `끝난 이유 ${ends.join(',')} · ${leftTxt()}`);
+    ok('메모리(런 10판 시작·종료)', small(r0, r1, 8, 6), dl(r0, r1));
+
+    // 거점 들어갔다 나오기 10번: 야영지 재질이 방과 같이 해제되는지
+    let h0 = live(), campOk = true, menuTxt = '', matsIn = 0; const hubTrail = [];
+    for (let i = 0; i < 10; i++) {
+      if (i === 1) h0 = live(); // 첫 방문은 야영지 소품(통·상자 모델)이 GPU에 처음 올라가는 몫
+      hubTrail.push(live().mat);
+      A.GAME.openHub(); A.tick(5); A.draw();
+      matsIn = A.leftovers.roomMats; menuTxt = [...document.querySelectorAll('.hb .hc-menu li')].map(l => l.textContent).join('/');
+      if (!A.leftovers.camp || A.RUN?.kind !== 'camp' || A.RUN.build !== null) campOk = false;
+      A.GAME.closeHub(); A.tick(5);
+      if (A.leftovers.camp || A.leftovers.roomMats || A.leftovers.room || A.RUN !== null) campOk = false;
+    }
+    const h1 = live();
+    ok('거점 진입·퇴장 반복', campOk, `메뉴 ${menuTxt} · 야영지 재질 ${matsIn}개 → 나가면 ${A.leftovers.roomMats}`);
+    ok('거점 메뉴에 사냥 항목 없음', !/퀘스트|대장간|도감|소지품/.test(menuTxt) && /출발/.test(menuTxt), menuTxt);
+    ok('메모리(거점 10번)', small(h0, h1), `${dl(h0, h1)} · 방문마다 재질 ${hubTrail.join(',')}`);
+    // 거점 → 출발 = 성채 던전
+    A.GAME.openHub(); A.tick(5);
+    [...document.querySelectorAll('.hb .hc-menu li')].find(l => l.textContent === '출발')?.click();
+    for (let i = 0; i < 100 && A.RUN?.kind !== 'dungeon'; i++) await wait(50);
+    ok('거점 출발 → 성채 던전', A.RUN?.kind === 'dungeon' && !!A.RUN.build && !A.leftovers.camp && document.querySelector('.hb').hidden, A.RUN?.kind);
+
+    // 방 20회 왕복: 시작 방 ↔ 옆 방(중간 보스). 옆 방에서 적·드롭·경고를 남긴 채 나간다
+    await startRun();
+    const R = A.RUN, st = R.list[0], dir = Object.keys(st.doors)[0], nb = R.rooms[st.doors[dir]];
+    const OPP = { N: 'S', S: 'N', E: 'W', W: 'E' };
+    A.P.hp = A.P.maxHp = 1e6;
+    const g0 = live(), geoTrail = []; let roomOk = true, worst = '';
+    for (let i = 0; i < 20; i++) {
+      A.enterRoom(nb.key, OPP[dir]); A.tick(90); // 중간 보스가 나올 만큼
+      LT.spawnDrop('wolf_fang', new T3.Vector3(0, 1, 0), '테스트');
+      const m = EN.makeMonster('ironwolf', 2, -2); A.tick(2); m.ms = 'attack'; AT.startAttack(m, 'lunge'); A.tick(10); A.draw();
+      A.enterRoom(st.key, dir); // 이 순간 이전 방 물건은 모두 사라져야 한다
+      if (!clean()) { roomOk = false; worst = leftTxt(); }
+      A.tick(120); // 이펙트가 가라앉은 뒤 잰다
+      if (i === 1) Object.assign(g0, live()); // 처음 두 번은 공유 지오메트리·셰이더가 처음 만들어지는 몫
+      if (i >= 1) geoTrail.push(live().geo - A.leftovers.roomGeo); // 지금 방 자체의 지오메트리(장식 수가 무작위)는 빼고
+    }
+    const g1 = live();
+    // 시작 방은 지을 때마다 장식 수가 무작위라 GPU 지오메트리가 ±10쯤 흔들린다: 방 자체 몫을 빼고, 끝점 둘이 아니라 앞 5번·뒤 5번
+    // 평균을 비교. 새는 것이 있으면(왕복마다 1개 이상) 두 평균 사이가 13번 떨어져 있어 +13 넘게 벌어진다
+    const avg = a => a.reduce((s, v) => s + v, 0) / a.length, gA = avg(geoTrail.slice(0, 5)), gB = avg(geoTrail.slice(-5));
+    ok('방 20회 왕복 · 이전 방 잔류 없음', roomOk, roomOk ? leftTxt() : worst);
+    ok('메모리(방 20회 왕복)', gB - gA <= 6 && g1.mat - g0.mat <= 6 && g1.tex - g0.tex <= 2,
+      `방 밖 GPU geo 평균 ${gA.toFixed(1)}→${gB.toFixed(1)} (왕복마다 ${geoTrail.join(',')}) · ${dl(g0, g1)}`);
+
+    // 보스전: 3페이즈 → 격파 → 결과 화면, build는 'clear'로 끝남
+    await startRun(); A.P.hp = A.P.maxHp = 1e6;
+    const boss = A.RUN.list.find(r => r.type === 'boss'), bb = A.RUN.build;
+    A.enterRoom(boss.key, null); A.tick(240);
+    const bossUp = A.enemies.some(e => e.boss || e.type === 'boss');
+    for (let k = 0; k < 10 && !A.raid.clear; k++) { for (const en of [...A.enemies]) if (!en.dead) A.damageEnemy(en, 1e7, new T3.Vector3(0, 0, 1), 1); A.tick(200); }
+    for (let k = 0; k < 300 && document.getElementById('overlay').hidden; k++) A.tick(1);
+    ok('보스전 3페이즈 → 격파', bossUp && A.raid.clear && !document.getElementById('overlay').hidden && bb.over === 'clear', `등장 ${bossUp} · 정리 ${A.raid.clear} · 끝난 이유 ${bb.over}`);
+    A.toTitle();
+
+    // 저장: 위 흐름을 다 돈 뒤에도 사냥 소재·보상금·장비가 그대로, 다시 읽어도 같음
+    const saved1 = pick(JSON.parse(localStorage.getItem('arcLancerSave'))), re = SV.loadSave();
+    ok('기존 저장 데이터 보존', saved1 === saved0 && pick(re.save) === saved0 && re.save.inv.wolf_claw >= 7, `소재 wolf_claw ${re.save.inv.wolf_claw} · 보상금 ${re.save.money} · ${re.note || ''}`);
+  }
+
+  // 7 · 보관 코드: 철갑 늑대 사냥(게임 흐름에서는 빠짐, 12/23). 부위·공격·두뇌는 범용 보스 시스템으로 다시 쓰므로 계속 검사한다.
+  //   사냥 메뉴(퀘스트·대장간 탭)를 누르는 검사가 있어 이 구간에서만 콘텐츠 스위치를 켠다
+  const CT7 = await import('/game/data/content.js');
+  if (only === 'run') {} else if (A.GAME) {
+    CT7.CONTENT.hunt = true;
     const V = (x, z) => new A.THREE.Vector3(x, 0, z);
     const AT = await import('/game/monster/attacks.js'), LK = await import('/game/systems/lockon.js'), HU = await import('/game/hunt.js');
     A.pickClass('crusher'); await A.loadClassBody('crusher'); A.pickClass('crusher');
@@ -137,6 +256,8 @@ async () => {
       if (m.atk) AT.endAttack(m);
       const [mx, mz, px, pz] = SET[id];
       m.pos.set(mx + j * 0.3, 0, mz); m.facing = id === 'tailSpin' ? 0 : 0; m.ms = 'attack'; m.mt = 0; m.stam = 100; m.rageT = id === 'pounce' ? 30 : 0; m.cdOf = {};
+      // 뒤로 뛰기(hop) 도중에 상태를 바꿔 버리면 몸이 뜬 채(av.air) 남아 머리가 플레이어 위로 지나간다 — 시험마다 땅에 내려놓는다
+      m.air = false; m.av.air = 0;
       // 시험마다 체력을 채운다 (앞 시험에서 쌓인 피해로 쓰러져 있으면 「안 맞음」으로 잘못 나옴)
       A.P.hp = 100; A.P.pos.set(px + j * 0.3, 0, pz); A.P.inv = 0; A.P.state = 'idle'; A.P.dashCd = 0; A.P.kv.set(0, 0, 0);
       A.tick(1); m.ms = 'attack'; m.mt = 0; m.decideT = 99; m.pos.set(mx + j * 0.3, 0, mz); m.facing = 0; A.P.pos.set(px + j * 0.3, 0, pz);
@@ -216,7 +337,8 @@ async () => {
     void r0;
 
     // 7 소재: 토벌하면 전리품이 쏟아짐 → 직접 걸어가 주움 → 결과에 소재
-    for (let i = 0; i < 80 && !m.dead; i++) { A.GAME.damageMonster(m, 200, V(0, 1).normalize(), 5, 'body'); A.tick(2); }
+    // (분노 포효의 방어막이 공격을 튕기므로(78661f0) 이 검사에서는 끈다: 보고 싶은 것은 토벌 → 전리품)
+    for (let i = 0; i < 80 && !m.dead; i++) { m.shieldT = 0; A.GAME.damageMonster(m, 200, V(0, 1).normalize(), 5, 'body'); A.tick(2); }
     A.tick(90);
     const lootState = HU.HUNT.state, nDrop = LT.DROPS.length;
     for (let k = 0; k < 40 && LT.DROPS.length; k++) { const d = LT.DROPS[0]; A.P.pos.set(d.root.position.x, 0, d.root.position.z); A.P.state = 'idle'; A.tick(20); }
@@ -252,6 +374,7 @@ async () => {
     for (let i = 0; i < 10; i++) { const w = EN.makeMonster('ironwolf', 3, 3); A.tick(20); A.GAME.damageMonster(w, 1e6, V(0, 1).normalize(), 5, 'body'); A.tick(20); w.dispose(); A.tick(5); }
     A.tick(60); const g1 = A.gpuMem;
     ok('메모리(늑대 10마리 뒤)', g1.geometries - g0.geometries <= 6 && g1.textures - g0.textures <= 2, `geo ${g0.geometries}→${g1.geometries} tex ${g0.textures}→${g1.textures}`);
+    CT7.CONTENT.hunt = false;
   } else ok('game/ 모듈', false, 'GAME 없음');
 
   A.toTitle();

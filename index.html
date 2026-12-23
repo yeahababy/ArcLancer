@@ -5620,10 +5620,13 @@ function showCamp() {
   campCam(true);
 }
 function leaveCamp() { if (!CAMP) return; CAMP = null; document.body.classList.remove('camping'); }
-// the camera looks at the yard's middle, pushed right by half the menu's width (pad, CSS px, set by hub.js)
+// the camera looks at the yard's middle, pushed right by half the menu's width (pad, CSS px, set by hub.js); on a
+// phone the menu sits at the bottom instead and padY pushes the yard up into the space above it
+// a phone held upright: the whole yard fits the width (past viewH's floor on pixels per metre: this is an overview)
+const campVH = () => innerWidth / innerHeight < 0.8 ? ISO.vh * clamp(1.25 * innerHeight / innerWidth, 1.45, 2.7) : viewH(ISO.vh);
 function campCam(snap) {
-  const k = innerWidth / innerHeight < 0.8 ? 1.45 : 1, u = viewH(ISO.vh * k) / (innerHeight / PIX.px) / PIX.px;
-  const want = new V3(0, 0, -0.6).addScaledVector(_isoR, -(CAMP.pad / 2) * u);
+  const u = campVH() / (innerHeight / PIX.px) / PIX.px;
+  const want = new V3(0, 0, -0.6).addScaledVector(_isoR, -(CAMP.pad / 2) * u).addScaledVector(_isoU, -((CAMP.padY || 0) / 2) * u);
   if (snap) camTarget.copy(want); else camTarget.lerp(want, 0.2);
 }
 // a world point → CSS px on screen (the iso view is drawn small and blown up, so go through its pixel grid)
@@ -5641,7 +5644,7 @@ function dressCamp(r) {
     paper: std(0xd8cfb8), note: std(0xc98a4a), cloth: std(0x6a5a46), clothD: std(0x3e342a), coal: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.62, 0.16), toneMapped: false }),
     ember: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.1, 0.3), toneMapped: false }) };
   // lights: the light count is fixed (4 torches), so two stay on the walls and two become the forge's and the fire's
-  const T = [[2.4, 1.55, -hd + 0.12, 1], [-hw + 0.12, 1.55, 0.2, 1], [-3.7, 0.7, -3.35, 0], [0.9, 0.12, 0.7, 2]];
+  const T = [[3.25, 1.55, -hd + 0.12, 1], [-hw + 0.12, 1.55, 0.2, 1], [-3.7, 0.7, -3.35, 0], [0.9, 0.12, 0.7, 2]];
   TORCH.forEach((t, i) => { const [x, y, z, kind] = T[i]; t.g.visible = true; t.g.position.set(x, y, z); t.pole.visible = false; t.fl.visible = kind !== 0; t.L.visible = true;
     t.g.children[0].visible = kind === 1; t.fl.scale.setScalar(kind === 2 ? 1.6 : 1); });
   // the fire: a ring of stones round three crossed logs
@@ -5659,7 +5662,10 @@ function dressCamp(r) {
   const kx = -3.7, kz = -hd + 0.75;
   add(new THREE.BoxGeometry(1.8, 1.25, 1.3), M.stone, kx, 0.625, kz);
   add(new THREE.BoxGeometry(1.95, 0.12, 1.42), M.dark, kx, 1.3, kz);
-  add(new THREE.BoxGeometry(0.75, 1.3, 0.7), M.stone, kx, 2.0, kz - 0.25);
+  // a soot-dark hood narrowing into a flue that ends at the wall's top (a pale box poking over the wall read as a pillar)
+  const soot = std(0x2a2c32);
+  add(new THREE.CylinderGeometry(0.42, 0.95, 0.55, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 0.75), soot, kx, 1.63, kz - 0.12);
+  add(new THREE.BoxGeometry(0.62, BACK_WALL_H - 1.9, 0.5), soot, kx, (1.9 + BACK_WALL_H) / 2, kz - 0.38);
   add(new THREE.BoxGeometry(0.8, 0.45, 0.06), M.coal, kx, 0.48, kz + 0.64);
   add(new THREE.BoxGeometry(0.95, 0.08, 0.1), M.dark, kx, 0.75, kz + 0.66);
   const ax = -2.9, az = -2.75;
@@ -5693,9 +5699,30 @@ function dressCamp(r) {
   // grass and loose stones along the edges, off the paths
   for (let i = 0; i < 46; i++) {
     const x = rand(-hw + 0.4, hw - 0.4), z = rand(-hd + 0.4, hd - 0.4);
-    if (Math.abs(x) < hw * 0.62 && Math.abs(z) < hd * 0.62) continue;
+    if (Math.abs(x) < hw * 0.62 && Math.abs(z) < hd * 0.62 || byDoor(r, x, z)) continue;
     if (Math.random() < 0.7) for (let m = 0; m < 3; m++) { const t = add(new THREE.BoxGeometry(0.04, rand(0.1, 0.22), 0.04), CLUT.grass[m], x + rand(-0.08, 0.08), 0.07, z + rand(-0.08, 0.08)); t.rotation.z = rand(-0.3, 0.3); }
-    else add(new THREE.DodecahedronGeometry(rand(0.07, 0.16), 0), CLUT.stone, x, 0.05, z).rotation.set(rand(0, 3), rand(0, 3), 0);
+    else if (Math.random() < 0.5) add(new THREE.DodecahedronGeometry(rand(0.07, 0.14), 0), M.stone, x, 0.05, z).rotation.set(rand(0, 3), rand(0, 3), 0); // dark: pale pebbles read as specks
+  }
+  // seats by the fire: two logs
+  for (const [dx, dz, ry] of [[0.2, -1.05, 0.15], [1.1, 0.3, Math.PI / 2 + 0.2]]) {
+    const l = add(new THREE.CylinderGeometry(0.11, 0.12, 0.75, 7), std(0x3e2a1a), fx + dx, 0.11, fz + dz, ry); l.rotation.z = Math.PI / 2;
+  }
+  // a wolf pelt by the tent: a grey hide with a darker back stripe
+  const pelt = new THREE.Group(), fur = std(0x4a4643), furD = std(0x34312f);
+  const flat = (w, d, x, z, ry, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, d), m); o.position.set(x, 0.015, z); o.rotation.y = ry; o.receiveShadow = true; pelt.add(o); };
+  flat(0.75, 1.15, 0, 0, 0, fur); flat(0.22, 1.0, 0, 0.05, 0, furD); // hide and back stripe
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) flat(0.42, 0.16, sx * 0.48, sz * 0.42, sx * sz * 0.5, fur); // the legs spread out
+  flat(0.32, 0.34, 0, -0.68, Math.PI / 4, fur); flat(0.1, 0.5, 0, 0.78, 0.15, furD); // head, tail
+  pelt.position.set(2.9, 0, -1.4); pelt.rotation.y = 0.9; g.add(pelt);
+  // the gate: night air beyond it (cool light from outside tells the way out) and a banner on each side
+  const gz = -hd - WALL_T - 0.05, sky = new THREE.PlaneGeometry(DOOR_W + 0.4, 1.7, 1, 4), sc = [];
+  for (let i = 0, p = sky.attributes.position; i < p.count; i++) { const k = 1 - (p.getY(i) + 0.85) / 1.7; const q = k * k * k; sc.push(0.012 + 0.05 * q, 0.02 + 0.08 * q, 0.04 + 0.13 * q); }
+  sky.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
+  add(sky, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), 0, 0.85, gz).castShadow = false;
+  for (const x of [-2.5, 2.5]) {
+    add(new THREE.BoxGeometry(0.66, 0.05, 0.05), M.iron, x, 2.28, -hd + 0.06);
+    add(new THREE.BoxGeometry(0.56, 1.0, 0.03), std(0x6e2419), x, 1.76, -hd + 0.05);
+    add(new THREE.BoxGeometry(0.56, 0.08, 0.035), std(0xb08a4a, { roughness: 0.5, metalness: 0.4 }), x, 1.36, -hd + 0.055);
   }
 }
 
@@ -6237,7 +6264,7 @@ function updateCamera(dt) {
     if (OPT.shake) t.addScaledVector(camKick, -motionScale);
     camKick.multiplyScalar(Math.exp(-13 * dt));
     const zp = OPT.shake ? zoomPunch * motionScale : 0; zoomPunch *= Math.exp(-11 * dt); // zoom punch on a landed blow
-    placeIso(t, viewH(ISO.vh * k) * (1 - zp));
+    placeIso(t, (CAMP ? campVH() : viewH(ISO.vh * k)) * (1 - zp));
     sun.position.set(P.pos.x - 6, 14, P.pos.z + 5); sun.target.position.copy(P.pos);
     dimLevel = lerp(dimLevel, dimTarget, 1 - Math.exp(-(dimTarget > dimLevel ? 30 : 5) * dt));
     $('dim').style.opacity = dimLevel.toFixed(3);
@@ -6810,7 +6837,7 @@ try {
     addShake: v => { shake = Math.min(1.2, shake + v); }, addHitstop: v => { hitstop = Math.max(hitstop, v); }, setSlowmo: v => { slowmo = Math.max(slowmo, v); },
     banner(t, s) { $('bannerT').textContent = t; $('bannerS').textContent = s; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); },
     $, CLASSES, pickClass, applyHeat, setState, toast, toTitle, startHunt: beginHunt, huntRespawn, endHunt, get paused() { return paused; },
-    showCamp, toScreen, CAMP_AT, get campOn() { return !!CAMP; }, campPad(px) { if (CAMP) CAMP.pad = px; },
+    showCamp, toScreen, CAMP_AT, get campOn() { return !!CAMP; }, campPad(px, py = 0) { if (CAMP) { CAMP.pad = px; CAMP.padY = py; } },
     setWave(w, label) { wave = w; $('stageL').textContent = label; lastHud = ''; },
     raidClear() { raid.clear = true; raid.clearT = 0; }
   });

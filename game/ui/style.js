@@ -82,8 +82,15 @@ body.camping .hud,body.camping #pauseBtn,body.camping #banner{display:none}
 .hc-tag b{position:absolute;left:0;bottom:12px;transform:translateX(-50%);white-space:nowrap;font-family:var(--f-body);font-weight:600;font-size:14px;color:var(--ink);background:rgba(11,13,18,.88);border:1px solid var(--ember);padding:5px 12px;animation:hcbob 1.1s ease-in-out infinite alternate}
 .hc-tag b::after{content:'';position:absolute;left:50%;top:100%;margin-left:-5px;border:5px solid transparent;border-top-color:var(--ember)}
 @keyframes hcbob{to{bottom:17px}}
-@media (max-width:760px){.hb.camp{background:linear-gradient(0deg,rgba(11,13,18,.96) 0,rgba(11,13,18,.82) 55%,rgba(11,13,18,0) 78%)}
-  .hc-side{top:auto;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));width:auto;gap:10px}.hc-side h1{font-size:46px}.hc-menu li{padding:8px 12px}.hc-keys{display:none}}
+@media (max-width:760px){.hb.camp{background:linear-gradient(0deg,rgba(11,13,18,.96) 0,rgba(11,13,18,.86) 40%,rgba(11,13,18,0) 56%)}
+  .hc-side{top:auto;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom,0px));width:auto;gap:8px}.hc-side h1{font-size:38px}.hc-stat b{font-size:20px}
+  .hc-menu{grid-template-columns:1fr 1fr}.hc-menu li{padding:8px 12px;font-size:14px}.hc-menu li.go{grid-column:1/-1;margin-top:4px;font-size:19px;padding:8px 40px 8px 22px}
+  .hc-desc{min-height:0;font-size:13px}.hc-keys{display:none}}
+/* 가로로 눕힌 휴대폰처럼 낮은 화면: 왼쪽 메뉴를 줄여 위아래가 잘리지 않게 */
+@media (min-width:761px) and (max-height:560px){.hb.camp{background:linear-gradient(90deg,rgba(11,13,18,.94) 0,rgba(11,13,18,.8) 250px,rgba(11,13,18,0) 470px)}
+  .hc-side{left:max(20px,env(safe-area-inset-left,0px));width:270px;gap:7px}.hc-side h1{font-size:38px}.hc-stat b{font-size:18px}
+  .hc-menu{grid-template-columns:1fr 1fr;gap:5px}.hc-menu li{padding:6px 10px;font-size:13px}.hc-menu li.go{grid-column:1/-1;margin-top:3px;font-size:17px;padding:6px 36px 6px 20px}
+  .hc-desc{min-height:0;font-size:12px}.hc-keys{display:none}}
 @media (max-width:640px){.hb-box{padding:12px}.hb-top h2{font-size:26px}.parthud{width:150px;top:calc(70px + env(safe-area-inset-top,0px))}}
 `;
 export function injectStyle() {

@@ -35,9 +35,11 @@ function trackTag() {
   const step = () => {
     if (!root || root.hidden || mode !== 'camp') return;
     const side = root.querySelector('.hc-side'), tg = root.querySelector('.hc-tag');
-    G.campPad?.(innerWidth > 760 && side ? side.getBoundingClientRect().right : 0);
+    // a wide screen: the menu is on the left, push the yard right; a phone: the menu is at the bottom, push it up
+    const sr = side?.getBoundingClientRect();
+    if (sr) G.campPad?.(innerWidth > 760 ? sr.right : 0, innerWidth > 760 ? 0 : innerHeight - sr.top);
     const at = G.CAMP_AT?.[CAMP[campFocus].at];
-    if (tg && at) { const p = G.toScreen(...at); tg.style.transform = `translate(${Math.round(p.x)}px,${Math.round(p.y)}px)`; }
+    if (tg && at) { const p = G.toScreen(...at); tg.style.transform = `translate(${Math.round(p.x)}px,${Math.round(Math.max(p.y, 50))}px)`; } // never above the screen's top
     tagLoop = requestAnimationFrame(step);
   };
   step();

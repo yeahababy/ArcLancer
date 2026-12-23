@@ -1899,6 +1899,12 @@ class Trail {
       const p = this.pts[Math.min(i, L - 1)];
       if (!p || L < 2) { this.al[i * 2] = this.al[i * 2 + 1] = 0; continue; }
       p[0].toArray(this.pos, i * 6); p[1].toArray(this.pos, i * 6 + 3);
+      const k = i < L ? 1 - i / (L - 1) : 0;
+      this.al[i * 2] = k * k * 0.95; this.al[i * 2 + 1] = k * k * 0.12;
+    }
+    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.aA.needsUpdate = true;
+  }
+}
 /* slash ribbon (12/23, from a breakdown of how a stylised sword slash is layered — the method only, drawn our own way):
    the band the blade sweeps (tip → blade base over the last frames, smoothed) is one strip with u along the stroke
    (0 = the blade now, 1 = the oldest part) and v across it (0 = tip edge). Layers, all in the weapon's colour:
@@ -1985,12 +1991,6 @@ class SlashRibbon {
   }
 }
 const slashRibbons = [];
-      const k = i < L ? 1 - i / (L - 1) : 0;
-      this.al[i * 2] = k * k * 0.95; this.al[i * 2 + 1] = k * k * 0.12;
-    }
-    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.aA.needsUpdate = true;
-  }
-}
 
 const matShaftP = matShaft.clone(); matShaftP.emissive = new THREE.Color(0, 0, 0);
 const matTipBase = matTip.color.clone();

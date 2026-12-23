@@ -57,6 +57,8 @@ function enrage(e) {
   e.rageT = e.def.rage.dur; e.rageAcc = 0;
   if (e.atk) endAttack(e);
   setMS(e, 'roar'); e.roarFor = 1.5; e.roarRage = true;
+  // 포효하는 동안 벌집 방어막: 맞을수록 달아오르다 깨진다. 그동안 공격은 튕긴다(entity.js damageMonster)
+  e.shieldT = e.roarFor; G.shieldFX?.(e, { dur: e.roarFor, r: e.radius * 1.75, h: 2.4 });
   G.banner(`${e.def.name} 분노`, '더 빠르고 강해집니다 · 뛰어올라 내려찍기를 씁니다');
 }
 
@@ -113,7 +115,7 @@ export function pickAttack(e, dist, ang) {
 // 한 프레임. d = 플레이어 쪽 벡터(xz), dist, tYaw = 플레이어 방향
 export function think(e, dt, dist, tYaw) {
   const D = e.def, P = G.P, sp = D.speed;
-  e.mt += dt;
+  e.mt += dt; if (e.shieldT > 0) e.shieldT -= dt;
   for (const k in e.cdOf) e.cdOf[k] -= dt;
   if (e.rageT > 0) { e.rageT -= dt; if (e.rageT <= 0) G.banner(`${D.name} 진정`, '분노가 가라앉았습니다'); }
   e.rageAcc = Math.max(0, e.rageAcc - dt * D.rage.gauge / D.rage.window);

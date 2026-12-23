@@ -67,6 +67,7 @@ export function animMonster(e) {
 // 엔진 damageEnemy가 몬스터면 여기로 넘긴다. part: 무기가 닿은 부위(없으면 맞은 쪽에서 가장 가까운 부위)
 export function damageMonster(e, dmg, dir, power, part, prefer) {
   if (e.ms === 'dead') return false;
+  if (e.shieldT > 0) { e.shield?.hit(dir); G.glance?.(dir); return false; } // 분노 포효 중 방어막: 튕긴다
   if (!part) {
     // 플레이어 쪽에서 몸으로 들어가는 지점 (높이 1 m)
     const P = G.P, toE = Math.hypot(e.pos.x - P.pos.x, e.pos.z - P.pos.z), k = Math.max(0, toE - e.radius * 0.6);

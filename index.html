@@ -1608,12 +1608,6 @@ try {
   }));
 } catch (e) { console.warn('Sculta models not loaded', e); }
 const scClone = n => { const m = SC[n].clone(true); m.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); return m; };
-// Arcane Shield textures (assets/shield_tex.js); without the file a phase change simply has no dome
-const SHT = {};
-try {
-  const { default: pack } = await import('./assets/shield_tex.js');
-  await Promise.all(Object.entries(pack).map(async ([n, src]) => { const t = SHT[n] = await new THREE.TextureLoader().loadAsync(src); if (n !== 'seal') t.wrapS = t.wrapT = THREE.RepeatWrapping; }));
-} catch (e) { console.warn('Shield textures not loaded', e); delete SHT.seal; }
 // blade sounds for the ultimate (assets/blade_snd.js, World Severance, CC0); without the file it sounds as before
 try { Snd.pack = (await import('./assets/blade_snd.js')).snd; Snd.decode(); } catch (e) { console.warn('Blade sounds not loaded', e); }
 // recorded effects (assets/sfx, cut from the Sonniss GDC 2026 bundle by tools/build-sfx.py); without them the synthesized sounds play
@@ -4370,12 +4364,12 @@ function makeLancer(boss, x, z, mini) {
   return e;
 }
 
-/* ---------------- phase-change barrier ----------------
-   Adapted from "Arcane Shield" by Painterly 3D / gonutyun-sketch (licence: assets/vfx/ArcaneShield_LICENSE.md):
-   its dome and seal shaders ported from Unity HLSL to GLSL, recoloured violet and crimson, with bolder cells and seal
-   lines for the pixel screen. It stands exactly as long as the boss is invulnerable: up in a blink, gone with e.invuln. */
-const shieldGLSL = `uniform float uT,uHit,uUp; uniform vec3 uDir; uniform sampler2D tPaint,tGrain,tSeal;
-const vec3 FLOW=vec3(1.,.1,.3), ICE=vec3(1.,.72,.86), DEEP=vec3(.3,.03,.85);`;
+/* ---------------- boss barrier ----------------
+   A honeycomb dome (12/23, after a "how long can the shield hold the beam" clip): it lights up cell by cell from the
+   ground, starts cool blue and heats through violet to orange as it holds — the spot a blow lands glows hotter first —
+   cracks in its last moments and bursts into hexagonal shards. It stands as long as the boss is invulnerable
+   (e.invuln), or o.dur seconds for a hunting monster. The hit ripple in shieldVS is adapted from "Arcane Shield" by
+   Painterly 3D / gonutyun-sketch (licence: assets/vfx/ArcaneShield_LICENSE.md). Kept soft: nothing in it should glare. */
 const shieldVS = `varying vec2 vUv; varying vec3 vP; varying float vF; uniform float uHit; uniform vec3 uDir;
 void main(){
   vec3 n=normalize(position); float d=acos(clamp(dot(n,uDir),-.999999,.999999)), t=max(uHit,0.), e=d-1.55*t;
@@ -4386,69 +4380,97 @@ void main(){
   vF=dot(normalize(normalMatrix*n), isOrthographic?vec3(0.,0.,1.):normalize(-mv.xyz));
   gl_Position=projectionMatrix*mv;
 }`;
-const domeFS = shieldGLSL + `varying vec2 vUv; varying vec3 vP; varying float vF;
+const hexFS = `uniform float uT,uUp,uHeat,uHit,uSpot,uGone; uniform vec3 uDir;
+varying vec3 vP; varying float vF;
+float h21(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+vec3 heatCol(float k){ vec3 a=vec3(.28,.55,1.),b=vec3(.8,.32,.95),c=vec3(1.,.36,.08); return k<.5?mix(a,b,k*2.):mix(b,c,k*2.-1.); }
 void main(){
-  vec3 n=normalize(vP); float t=uT, h=clamp(n.y,0.,1.), a=(vUv.x-.5)*6.283185, g, flow=0.;
-  vec2 uv=vec2(vUv.x-.5,vUv.y);
-  vec3 nv=texture2D(tGrain,uv*vec2(3.,1.5)+vec2(.036,-.09)*t).rgb;
-  float wave=.13*sin(2.*a-1.29*t+3.*h)+.041*sin(3.*a+.73*t);
-  vec3 paint=texture2D(tPaint,uv+vec2(-.048*t,.39*wave+.055*nv.g)).rgb; g=dot(paint,vec3(.5,.3,.2));
-  for(int k=0;k<3;k++){
-    float fk=float(k), ph=a-.58*t+2.0944*fk+.18*sin(t*1.3+fk), x=atan(sin(ph),cos(ph)), s=clamp(1.-x*x/2.8561,0.,1.);
-    float y=h-.42-.245*x-wave*.65-.053*(nv.r-.5)-.047*g-.1*sin(ph*2.+fk+t*.66), w=.14*s*(.61+.78*g)+.008;
-    float u=y/w, v=(y+.6*w)/(.21*w+.006), b=(y-.32*w)/(.45*w+.004);
-    flow+=s*(.5*exp(-u*u)+.56*exp(-v*v)+.35*exp(-b*b));
+  // hexagons laid out from the top of the dome (no seam, no pinch at the pole)
+  vec3 n=normalize(vP); float d=acos(clamp(n.y,-1.,1.));
+  vec2 q=n.xz/max(length(n.xz),1e-4)*d*5.;
+  vec2 cell=vec2(1.7320508,1.), A=(fract(q/cell)-.5)*cell, B=(fract(q/cell+.5)-.5)*cell, o=dot(A,A)<dot(B,B)?A:B, l=abs(o), id=q-o;
+  float eg=.5-max(dot(l,vec2(.8660254,.5)),l.y), r=h21(id), r2=h21(id+7.31);
+  // rise: cells light up from the ground, each a little late; at the end they drop out one by one (uGone)
+  float ch=cos(length(id)/5.);
+  float on=smoothstep(0.,.12,uUp*1.25-ch-.18*r)*step(uGone,r*.98);
+  if(on<=0.) discard;
+  // heat: the whole dome warms as it holds, the last blow's spot runs ahead
+  float sd=acos(clamp(dot(n,uDir),-1.,1.));
+  float heat=clamp(uHeat*(.85+.3*r)+uSpot*exp(-4.*sd*sd),0.,1.);
+  vec3 hc=heatCol(heat);
+  float line=1.-smoothstep(.025,.075,eg), fill=.05+.3*heat*heat;
+  // cracks: a jagged vein through more and more cells once it is hot
+  float a=r2*6.283, cr=abs(dot(o,vec2(cos(a),sin(a)))+.06*sin(o.x*31.+o.y*17.+r*20.));
+  float crack=step(r2,(heat-.62)*2.6)*exp(-cr*55.)*smoothstep(0.,.06,eg);
+  // a blow: a ring runs out from the contact point
+  float hit=max(uHit,0.), ring=exp(-2.5*hit)*exp(-300.*(sd-.15-2.4*hit)*(sd-.15-2.4*hit));
+  float rim=pow(1.-clamp(abs(vF),0.,1.),3.);
+  vec3 c=hc*(fill+.85*line+.25*rim)+vec3(1.,.48,.14)*crack*1.5+hc*ring*(.6+line);
+  c*=1.+.12*sin(uT*9.+r*30.)*heat; // hot cells shimmer a little
+  gl_FragColor=vec4(c*on*(vF<0.?.25:1.)*.8,0.);
+}`;
+const shieldHeat = k => k < 0.5 ? [0.28 + 1.04 * k, 0.55 - 0.46 * k, 1 - 0.1 * k] : [0.8 + 0.4 * (k - 0.5), 0.32 + 0.08 * (k - 0.5), 0.95 - 1.74 * (k - 0.5)];
+const domeGeo = new THREE.SphereGeometry(1, 64, 28, 0, Math.PI * 2, 0, Math.PI / 2), shieldRingGeo = new THREE.RingGeometry(0.97, 1.02, 72).rotateX(-Math.PI / 2);
+const hexShardGeo = new THREE.CircleGeometry(0.17, 6);
+// the break: hexagonal plates fly off the dome, tumble, bounce once and fade
+function shieldShardsFX(c, R, H, col) {
+  const m = new THREE.MeshBasicMaterial({ color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  const S = [];
+  for (let i = 0; i < 34; i++) {
+    const a = rand(0, Math.PI * 2), y = Math.sqrt(rand(0.02, 1)), s = Math.sqrt(1 - y * y), n = new V3(Math.cos(a) * s, y, Math.sin(a) * s);
+    const o = new THREE.Mesh(hexShardGeo, m); o.position.set(c.x + n.x * R, n.y * H, c.z + n.z * R); o.lookAt(o.position.clone().add(n)); o.scale.setScalar(rand(0.6, 1.3)); scene.add(o);
+    S.push({ o, v: n.clone().multiplyScalar(rand(2.5, 5.5)).add(new V3(0, rand(1, 3), 0)), w: new V3(rand(-9, 9), rand(-9, 9), rand(-9, 9)) });
   }
-  // the edge that climbs when it rises and falls back when it ends
-  float delta=uUp*1.75-.3-sin(h*1.5708)+.06*sin(3.*a+4.*h-1.35*t)+.23*(nv.r-.5);
-  float vis=smoothstep(-.034,.04,delta), edge=exp(-1600.*delta*delta)+.37*exp(-169.*delta*delta);
-  // blow: a ring runs out from the contact point and lights up the hexagons it passes
-  float hit=max(uHit,0.), gate=1.-step(2.,hit), d=acos(clamp(dot(n,uDir),-.999999,.999999));
-  float front=d-(.22*smoothstep(0.,.1,hit)+max(0.,hit-.1)*2.6);
-  float ring=gate*exp(-2.2*hit)*(exp(-420.*front*front)+.3*exp(-60.*front*front));
-  vec3 tg=normalize(cross(abs(uDir.y)>.98?vec3(1.,0.,0.):vec3(0.,1.,0.),uDir));
-  vec2 q=vec2(dot(n,tg),dot(n,cross(uDir,tg))); q*=4.2*d/max(length(q),1e-4);
-  vec2 cell=vec2(1.7320508,1.), A=(fract(q/cell)-.5)*cell, B=(fract(q/cell+.5)-.5)*cell, o=dot(A,A)<dot(B,B)?A:B, l=abs(o);
-  float late=hit-max(0.,length(q-o)-1.)/12., eg=.5-max(dot(l,vec2(.8660254,.5)),l.y);
-  float cells=gate*smoothstep(-.045,.045,late)*exp(-4.5*max(late-.14,0.)-.8*d)*(.2+3.2*(1.-smoothstep(.04,.085,eg)));
-  float f=abs(vF), rim=pow(1.-clamp(f,0.,1.),2.8), dens=(.28+.72*nv.b+.7*g)*(.32+.68*rim+.5*exp(-h*4.));
-  vec3 c=DEEP*(.3*dens+.6*rim)+FLOW*(.03*dens+.45*exp(-h*11.));
-  c+=mix(FLOW,ICE,.06+.4*paint.g)*flow*(.4+1.1*g+.15*nv.g)*(1.-smoothstep(.84,1.,h));
-  c+=ICE*pow(clamp(1.-f,0.,1.),8.)*(.7+.8*g);
-  c+=vec3(1.,.95,.85)*(cells*smoothstep(.04,.25,f)+1.9*ring);
-  gl_FragColor=vec4((c*vis+edge*ICE*1.3)*(vF<0.?.16:1.)*.85,0.);
-}`;
-const sealFS = shieldGLSL + `varying vec2 vUv;
-vec2 rot(vec2 p,float a){ return vec2(cos(a)*p.x+sin(a)*p.y,cos(a)*p.y-sin(a)*p.x)+.5; }
-void main(){
-  vec2 p=vUv-.5; float r=length(p)*4.744, gate=smoothstep(0.,.35,uUp*1.4-.18*(2.4-r));
-  float pulse=1.+1.6*exp(-7.6*max(0.,uHit));
-  vec3 c=texture2D(tSeal,rot(p,-.5*uT)).r*ICE*1.1+texture2D(tSeal,rot(p,.8*uT)).g*FLOW*1.6+texture2D(tSeal,rot(p,-.3*uT)).b*vec3(.75,.4,1.);
-  c+=ICE*1.8*exp(-900.*(r-2.)*(r-2.))+FLOW*.35*exp(-9.*max(0.,r-2.))*step(2.,r)*smoothstep(2.37,2.1,r);
-  gl_FragColor=vec4(.5*gate*pulse*c,0.);
-}`;
-const domeGeo = new THREE.SphereGeometry(1, 64, 28, 0, Math.PI * 2, 0, Math.PI / 2), sealGeo = new THREE.PlaneGeometry(2.372, 2.372).rotateX(-Math.PI / 2);
-function shieldFX(e) {
-  if (!SHT.seal || e.shield) return;
-  const u = { uT: { value: rand(0, 20) }, uHit: { value: 9 }, uUp: { value: 0 }, uDir: { value: new V3(0, 1, 0) }, tPaint: { value: SHT.energy }, tGrain: { value: SHT.noise }, tSeal: { value: SHT.seal } };
-  const mk = (geo, fragmentShader, vertexShader) => new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: u, vertexShader, fragmentShader, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }));
-  const dome = mk(domeGeo, domeFS, shieldVS), seal = mk(sealGeo, sealFS, passVS), R = 1.7 * e.scale + 0.25, full = e.invuln;
-  dome.scale.set(R, Math.max(R, 2.25 * e.scale), R); seal.scale.setScalar(R); seal.position.y = 0.04;
-  const root = new THREE.Group(); root.add(seal, dome); root.position.copy(e.pos); scene.add(root);
-  let broke = false;
+  let t = 0;
+  addFX({
+    update(dt) {
+      t += dt;
+      for (const s of S) {
+        s.v.y -= 9 * dt; s.o.position.addScaledVector(s.v, dt);
+        if (s.o.position.y < 0.02) { s.o.position.y = 0.02; s.v.multiplyScalar(0.4); s.v.y = Math.abs(s.v.y) * 0.3; }
+        s.o.rotation.x += s.w.x * dt; s.o.rotation.y += s.w.y * dt; s.o.rotation.z += s.w.z * dt;
+      }
+      m.opacity = 0.9 * Math.pow(Math.max(0, 1 - t / 0.8), 1.5); return t < 0.8;
+    },
+    dispose() { for (const s of S) scene.remove(s.o); m.dispose(); }
+  });
+}
+// o: { dur, r, h } — a monster has no e.invuln, so it gives its own time and dome size
+function shieldFX(e, o = {}) {
+  if (e.shield) return;
+  const full = o.dur || e.invuln, left = () => (o.dur ? o.dur - t : e.invuln);
+  const u = { uT: { value: rand(0, 20) }, uHit: { value: 9 }, uUp: { value: 0 }, uHeat: { value: 0 }, uSpot: { value: 0 }, uGone: { value: 0 }, uDir: { value: new V3(0, 1, 0) } };
+  const dome = new THREE.Mesh(domeGeo, new THREE.ShaderMaterial({ uniforms: u, vertexShader: shieldVS, fragmentShader: hexFS, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }));
+  const ringM = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), ring = new THREE.Mesh(shieldRingGeo, ringM);
+  const R = o.r || 1.7 * e.scale + 0.25, H = o.h || Math.max(R, 2.25 * e.scale);
+  dome.scale.set(R, H, R); ring.scale.setScalar(R); ring.position.y = 0.03;
+  const root = new THREE.Group(); root.add(ring, dome); root.position.set(e.pos.x, 0, e.pos.z); scene.add(root);
+  let t = 0, broke = false;
   e.shield = { hit(dir) { // dir: the way the blow travels
     if (u.uHit.value < 0.09) return;
-    u.uDir.value.set(-dir.x, 0.45, -dir.z).normalize(); u.uHit.value = 0;
-    const c = e.pos.clone().addScaledVector(u.uDir.value, R); burst(c, dir.clone().negate(), 16, 7, 0.7, 2, 0.35, 0.8); hitLightAt(c, 35); Snd.glass(1);
+    u.uDir.value.set(-dir.x, 0.45, -dir.z).normalize(); u.uHit.value = 0; u.uSpot.value = Math.min(1, u.uSpot.value + 0.4);
+    const d = u.uDir.value, c = new V3(e.pos.x + d.x * R, d.y * H, e.pos.z + d.z * R);
+    burst(c, dir.clone().negate(), 12, 6, 0.7, 2, 0.35, 0.8); hitLightAt(c, 25); Snd.glass(1);
   } };
   addFX({
     update(dt) {
-      u.uT.value += dt; u.uHit.value += dt; root.position.set(e.pos.x, 0, e.pos.z);
-      u.uUp.value = Math.min(1, (full - e.invuln) / 0.28) * clamp(e.invuln / 0.22, 0, 1);
-      if (!broke && e.invuln < 0.2) { broke = true; for (let i = 0; i < 5; i++) { const a = i * 1.257; burst(e.pos.clone().add(new V3(Math.cos(a) * R, 0.8, Math.sin(a) * R)), new V3(Math.cos(a), 0.6, Math.sin(a)), 8, 5, 0.8, 2, 0.5, 0.8); } Snd.glass(0.6, true); }
-      return e.invuln > 0 && !e.dead;
+      t += dt; u.uT.value += dt; u.uHit.value += dt; u.uSpot.value = Math.max(0, u.uSpot.value - dt * 0.4);
+      root.position.set(e.pos.x, 0, e.pos.z);
+      const L = left(), p = clamp(1 - L / full, 0, 1);
+      u.uUp.value = Math.min(1, (full - L) / 0.35);
+      u.uHeat.value = 0.08 + 0.92 * Math.pow(p, 1.4);
+      const hc = shieldHeat(clamp(u.uHeat.value + 0.5 * u.uSpot.value, 0, 1)), ro = 0.45 * u.uUp.value * (1 - u.uGone.value);
+      ringM.color.setRGB(hc[0] * ro, hc[1] * ro, hc[2] * ro);
+      if (!broke && L < 0.18) {
+        broke = true; const k = shieldHeat(1);
+        shieldShardsFX(e.pos, R, H, new THREE.Color(k[0] * 1.3, k[1] * 1.3, k[2] * 1.3));
+        burst(e.pos.clone().setY(H * 0.5), null, 24, 6, 1, 2, 0.6, 1);
+        Snd.glass(0.6, true);
+      }
+      if (broke) u.uGone.value = clamp(1 - L / 0.18, 0, 1);
+      return L > 0 && !e.dead && e.ms !== 'dead';
     },
-    dispose() { scene.remove(root); dome.material.dispose(); seal.material.dispose(); e.shield = null; }
+    dispose() { scene.remove(root); dome.material.dispose(); ringM.dispose(); e.shield = null; }
   });
 }
 
@@ -6781,7 +6803,8 @@ try {
   GAME = (await import('./game/main.js')).init({
     THREE, scene, renderer, get camera() { return camera; }, P, enemies, FEEL, Snd, OPT,
     hit, damageEnemy, killEnemy, hurtPlayer, telegraph, dangerMat, confine, disposeEnemy,
-    burst, chunksFX, smokeFX, flareFX, arcFX, streakFX, scorchFX, emitSpark, dmgNumber,
+    burst, chunksFX, smokeFX, flareFX, arcFX, streakFX, scorchFX, emitSpark, dmgNumber, shieldFX,
+    glance(dir) { hitstop = Math.max(hitstop, FEEL.GLANCE_STOP); if (time - glanceT > 0.08) { glanceT = time; Snd.metal(0.22); } },
     get classId() { return classId; }, get CLS() { return CLS; }, get running() { return running; }, get time() { return time; },
     get PM() { return PM; }, get RUN() { return RUN; }, get raid() { return raid; },
     addShake: v => { shake = Math.min(1.2, shake + v); }, addHitstop: v => { hitstop = Math.max(hitstop, v); }, setSlowmo: v => { slowmo = Math.max(slowmo, v); },

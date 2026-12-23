@@ -668,6 +668,10 @@ const KEY_SIL = 3, KEY_CORE = 4;
 const KEY = { on: true, lift: 0.15, cdGrey: 0.85, fullHz: 8 };
 // class core colours = each weapon's own glow colour from its drawing (HUD gauge, weapon light)
 const CORE_HEX = { spear: 0x3fe6f0, dual: 0xff4a50, chain: 0xa65cff, crusher: 0xffa21f, cutter: 0x8fe4ff };
+// 12/23 slash colours: the swing stroke, its wind, the sparks off the edge and the impact line all take the weapon's own
+// glow colour; hot = the same colour pushed toward white for the leading edge (kept low: strong glow hurts the eyes)
+const SLASH_COL = {};
+for (const k in CORE_HEX) { const c = new THREE.Color(CORE_HEX[k]), v = new V3(c.r, c.g, c.b); SLASH_COL[k] = { col: v.clone().multiplyScalar(1.05), hot: v.clone().lerp(new V3(1, 1, 1), 0.6).multiplyScalar(1.6) }; }
 // how far down the weapon (from its blade segment, 0 = blade base, 1 = tip) still counts as the head
 const KEY_HEAD = { spear: -0.45, dual: -0.65, chain: -9, crusher: -0.35, cutter: -1.6 };
 const keyMat = new THREE.ShaderMaterial({
@@ -1463,11 +1467,15 @@ sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3).setUsag
 sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3).setUsage(THREE.DynamicDrawUsage));
 const sparkLines = new THREE.LineSegments(sparkGeo, new THREE.LineBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }));
 sparkLines.frustumCulled = false; scene.add(sparkLines);
+// a tinted spark burns in that colour (white-hot for its first moment) instead of the orange ember ramp;
+// set SPARK_TINT around a burst (null = the ember ramp)
+const sparkTint = new Float32Array(SPARK_MAX * 3); let SPARK_TINT = null;
 function emitSpark(x, y, z, vx, vy, vz, life, heat = 1) {
   if (sp.frameN >= SPARK_FRAME) return; sp.frameN++; // reset each frame in frame()
   const i = sp.cur++ % SPARK_MAX, j = i * 3;
   sp.p[j] = x; sp.p[j + 1] = y; sp.p[j + 2] = z; sp.v[j] = vx; sp.v[j + 1] = vy; sp.v[j + 2] = vz;
   sp.life[i] = sp.max[i] = life; sp.heat[i] = heat;
+  if (SPARK_TINT) { sparkTint[j] = SPARK_TINT.x; sparkTint[j + 1] = SPARK_TINT.y; sparkTint[j + 2] = SPARK_TINT.z; } else sparkTint[j] = -1;
 }
 const _d = new V3();
 function burst(pos, dir, n, speed, spread = 0.5, up = 2, life = 0.6, heat = 1) {
@@ -1488,7 +1496,9 @@ function updateSparks(dt) {
     p[j] += v[j] * dt; p[j + 1] += v[j + 1] * dt; p[j + 2] += v[j + 2] * dt;
     if (p[j + 1] < 0.02) { p[j + 1] = 0.02; if (v[j + 1] < 0) { v[j + 1] *= -0.32; v[j] *= 0.55; v[j + 2] *= 0.55; } }
     const k = Math.max(0, life[i] / max[i]), h = heat[i];
-    const r = (0.7 + 3.2 * k) * h, g = (0.12 + 2.4 * k * k) * h, b = (1.8 * k * k * k) * h;
+    let r, g, b;
+    if (sparkTint[j] < 0) { r = (0.7 + 3.2 * k) * h; g = (0.12 + 2.4 * k * k) * h; b = (1.8 * k * k * k) * h; }
+    else { const s = (0.35 + 1.9 * k) * h, w = k * k * k * 1.2 * h; r = sparkTint[j] * s + w; g = sparkTint[j + 1] * s + w; b = sparkTint[j + 2] * s + w; }
     const tl = 0.03;
     sparkPos[o] = p[j]; sparkPos[o + 1] = p[j + 1]; sparkPos[o + 2] = p[j + 2];
     sparkPos[o + 3] = p[j] - v[j] * tl; sparkPos[o + 4] = p[j + 1] - v[j + 1] * tl; sparkPos[o + 5] = p[j + 2] - v[j + 2] * tl;
@@ -1895,6 +1905,92 @@ class Trail {
       const p = this.pts[Math.min(i, L - 1)];
       if (!p || L < 2) { this.al[i * 2] = this.al[i * 2 + 1] = 0; continue; }
       p[0].toArray(this.pos, i * 6); p[1].toArray(this.pos, i * 6 + 3);
+/* slash ribbon (12/23, from a breakdown of how a stylised sword slash is layered — the method only, drawn our own way):
+   the band the blade sweeps (tip → blade base over the last frames, smoothed) is one strip with u along the stroke
+   (0 = the blade now, 1 = the oldest part) and v across it (0 = tip edge). Layers, all in the weapon's colour:
+   ① the stroke itself, thinning toward its tail; ② torn away by noise, erosion rising along the stroke and once the
+   swing is over, so it breaks up instead of fading; ③ a hotter line on the tip edge at the head; ④ wind: the same band a
+   little bigger and see-through, cut into streaks by stretched noise; ⑤ sparks thrown off the tip along its path.
+   The impact line (⑥) is drawn at the hit, in hitFX. */
+const ribbonFS = `uniform vec3 uCol,uHot; uniform float uSeed,uEnd,uWind; varying vec2 vUv;
+float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7))+uSeed)*43758.5453); }
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h(i),h(i+vec2(1.0,0.0)),f.x),mix(h(i+vec2(0.0,1.0)),h(i+vec2(1.0,1.0)),f.x),f.y); }
+void main(){
+  float u=vUv.x, v=vUv.y;
+  float w=mix(1.0,0.28,pow(u,0.8));
+  if(v>w) discard;
+  float k=v/w;
+  float er=0.16+0.85*u*u+uEnd;
+  if(uWind>0.5){
+    float s=vn(vec2(u*2.5+uSeed,k*13.0));
+    float a=smoothstep(er*0.7,er*0.7+0.3,s)*smoothstep(0.0,0.25,k)*smoothstep(1.0,0.55,k)*smoothstep(0.0,0.06,u)*0.3;
+    if(a<0.01) discard;
+    gl_FragColor=vec4(uCol*0.75,a); return;
+  }
+  float n=vn(vec2(u*7.0+uSeed,k*3.0))*0.6+vn(vec2(u*19.0,k*8.0+uSeed))*0.4;
+  if(n<er) discard;
+  vec3 c=k<0.2&&u<0.4?uHot:uCol;
+  gl_FragColor=vec4(c,1.0);
+}`;
+const _cr = (a, b, c, d, t, o) => { const t2 = t * t, t3 = t2 * t; // Catmull-Rom through b..c
+  return o.set(0, 0, 0).addScaledVector(a, -0.5 * t3 + t2 - 0.5 * t).addScaledVector(b, 1.5 * t3 - 2.5 * t2 + 1).addScaledVector(c, -1.5 * t3 + 2 * t2 + 0.5 * t).addScaledVector(d, 0.5 * t3 - 0.5 * t2); };
+const _rT = new V3(), _rM = new V3(), _rD = new V3();
+class SlashRibbon {
+  constructor(n = 12, sub = 3) {
+    this.n = n; this.sub = sub; this.raw = []; this.end = 1; this.on = false; this.cols = 0;
+    const M = (n - 1) * sub + 1, idx = [];
+    for (let i = 0; i < M - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    this.geos = []; this.mats = []; this.meshes = [];
+    for (const wind of [0, 1]) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(M * 6), 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(M * 4), 2).setUsage(THREE.DynamicDrawUsage));
+      g.setIndex(idx); g.setDrawRange(0, 0);
+      const mat = new THREE.ShaderMaterial({ uniforms: { uCol: { value: new V3() }, uHot: { value: new V3() }, uSeed: { value: 0 }, uEnd: { value: 1 }, uWind: { value: wind } }, vertexShader: passVS, fragmentShader: ribbonFS, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = wind ? 4 : 5; m.visible = false; scene.add(m);
+      this.geos.push(g); this.mats.push(mat); this.meshes.push(m);
+    }
+  }
+  update(tip, mid, on, pal, dt) {
+    if (on && !this.on) { // a new stroke
+      this.raw.length = 0; this.end = 0; const seed = Math.random() * 50;
+      this.mats.forEach(m => { m.uniforms.uSeed.value = seed; m.uniforms.uCol.value.copy(pal.col); m.uniforms.uHot.value.copy(pal.hot); });
+    }
+    this.on = on;
+    if (on) {
+      const prev = this.raw[0];
+      this.raw.unshift([tip.clone(), mid.clone()]); if (this.raw.length > this.n) this.raw.length = this.n;
+      // ⑤ sparks spawned on the edge, flying off along its path (in the weapon's colour)
+      if (prev && dt > 0) {
+        _rD.subVectors(tip, prev[0]); const sp = _rD.length() / dt;
+        if (sp > 4) { SPARK_TINT = pal.col; for (let i = 0, nn = sp > 12 ? 2 : 1; i < nn; i++) { const f = rand(0.35, 0.7); emitSpark(tip.x, tip.y, tip.z, _rD.x / dt * f + rand(-1, 1), _rD.y / dt * f + rand(0, 1.5), _rD.z / dt * f + rand(-1, 1), rand(0.15, 0.3), 0.8); } SPARK_TINT = null; }
+      }
+    } else if (this.raw.length) {
+      this.end += dt * 4.5; // the stroke tears away in about 0.2 s where it was left
+      if (this.end > 1.1) this.raw.length = 0;
+    }
+    const L = this.raw.length;
+    this.mats.forEach(m => { m.uniforms.uEnd.value = this.end; });
+    if (L < 2) { this.meshes.forEach(m => { m.visible = false; }); return; }
+    const cols = (L - 1) * this.sub + 1, uMax = (this.n - 1) * this.sub;
+    const R = this.raw, P0 = this.geos[0].attributes.position.array, P1 = this.geos[1].attributes.position.array, U0 = this.geos[0].attributes.uv.array, U1 = this.geos[1].attributes.uv.array;
+    for (let j = 0; j < cols; j++) {
+      const s = Math.min(Math.floor(j / this.sub), L - 2), t = j / this.sub - s;
+      const a = R[Math.max(s - 1, 0)], b = R[s], c = R[s + 1], d = R[Math.min(s + 2, L - 1)];
+      _cr(a[0], b[0], c[0], d[0], t, _rT); _cr(a[1], b[1], c[1], d[1], t, _rM);
+      _rT.toArray(P0, j * 6); _rM.toArray(P0, j * 6 + 3);
+      // ④ the wind band: a little bigger, reaching past the tip and in toward the hand
+      _rD.subVectors(_rT, _rM);
+      P1[j * 6] = _rT.x + _rD.x * 0.22; P1[j * 6 + 1] = _rT.y + _rD.y * 0.22; P1[j * 6 + 2] = _rT.z + _rD.z * 0.22;
+      P1[j * 6 + 3] = _rM.x - _rD.x * 0.3; P1[j * 6 + 4] = _rM.y - _rD.y * 0.3; P1[j * 6 + 5] = _rM.z - _rD.z * 0.3;
+      const u = j / uMax; U0[j * 4] = U0[j * 4 + 2] = U1[j * 4] = U1[j * 4 + 2] = u;
+      U0[j * 4 + 1] = U1[j * 4 + 1] = 0; U0[j * 4 + 3] = U1[j * 4 + 3] = 1;
+    }
+    this.geos.forEach((g, i) => { g.attributes.position.needsUpdate = true; g.attributes.uv.needsUpdate = true; g.setDrawRange(0, (cols - 1) * 6); this.meshes[i].visible = true; });
+  }
+}
+const slashRibbons = [];
       const k = i < L ? 1 - i / (L - 1) : 0;
       this.al[i * 2] = k * k * 0.95; this.al[i * 2 + 1] = k * k * 0.12;
     }
@@ -3320,7 +3416,10 @@ function releaseCharge() {
    One place to tune the feel, and the same shape as an engine's hit event if the game ever moves. */
 let zoomPunch = 0, hitSndT = -1;
 function hitFX(contact, dir, power) {
-  burst(contact, dir, 24 + power * 5, 8 + power * 0.8, 0.55, 2.5, 0.7);
+  const pal = SLASH_COL[classId];
+  // the spray off the blade burns in the weapon's colour; ⑥ the impact line: one thin, long flash along the swing, there and gone
+  SPARK_TINT = pal ? pal.col : null; burst(contact, dir, 24 + power * 5, 8 + power * 0.8, 0.55, 2.5, 0.7); SPARK_TINT = null;
+  if (pal && !fxFull()) { const L = 1.5 + power * 0.14; streakFX(contact.clone().addScaledVector(dir, -L * 0.45), dir, L, 0.07 + power * 0.006, 0.11, pal.col, pal.hot); }
   burst(contact, dir.clone().negate(), 6 + power, 5, 0.9, 2, 0.4);
   flashFX(contact, 1.0 + power * 0.12, new THREE.Color(3, 0.45, 0.25), 0.14); // red, not white: reads as a wound, not a light (kept soft)
   slashMarkFX(contact.clone().setY(Math.max(contact.y, 0.9)), dir, power);
@@ -3542,17 +3641,17 @@ function groundImpact(at, dir, pw, dmg, contacts) {
 }
 // the last blow of a combo adds one more thing on the touching frame, the class's own (like the reels' second layer at the peak)
 function finisherFX(at, dir) {
-  const y = P.attackYaw, f = fwd(y);
+  const y = P.attackYaw, f = fwd(y), pal = SLASH_COL[classId], pc = pal ? pal.col : ORANGE, ph = pal ? pal.hot : HOT;
   switch (classId) {
     case 'crusher': // a wide shock ring along the floor and a few glowing chips
       arcFX({ pos: at.clone().setY(0.08), yaw: 0, mode: 'flat', r0: 0.35, r1: 0.85, a0: 0, a1: Math.PI * 2, sweep: 0.05, dur: 0.45, grow: 2.6, col: DEEP, fringe: ORANGE, fade: 0.55 });
       chunksFX(at.clone().setY(0.3), 6, 0.7); break;
-    case 'spear': streakFX(at.clone(), f, 3.2, 0.3, 0.24); break; // the thrust carries on through as a line of light
-    case 'dual': for (const s of [-1, 1]) { const d = fwd(y + s * 0.8); streakFX(at.clone().addScaledVector(d, -0.8), d, 1.6, 0.22, 0.2); } break; // an X
-    case 'chain': sweepFX(y, -2.3, 2.3, 0.7, (PM.rig.reach?.[P.combo] || CLS.reach) + 0.5, 1.0, 0.05, false); break; // the chain's circle
+    case 'spear': streakFX(at.clone(), f, 3.2, 0.3, 0.24, pc, ph); break; // the thrust carries on through as a line of light
+    case 'dual': for (const s of [-1, 1]) { const d = fwd(y + s * 0.8); streakFX(at.clone().addScaledVector(d, -0.8), d, 1.6, 0.22, 0.2, pc, ph); } break; // an X
+    case 'chain': sweepFX(y, -2.3, 2.3, 0.7, (PM.rig.reach?.[P.combo] || CLS.reach) + 0.5, 1.0, 0.05, false, { col: pc, hot: ph, fringe: pc }); break; // the chain's circle
     case 'cutter': // the blades snapping shut: two short cuts closing on the point and a small ring
-      arcFX({ pos: at.clone(), yaw: y, mode: 'ring', r0: 0.22, r1: 0.36, a0: 0, a1: Math.PI * 2, sweep: 0.04, dur: 0.22, grow: 1.4 });
-      for (const s of [-1, 1]) { const d = fwd(y + s * 0.5); streakFX(at.clone().addScaledVector(d, -1.0), d, 1.0, 0.18, 0.16); } break;
+      arcFX({ pos: at.clone(), yaw: y, mode: 'ring', r0: 0.22, r1: 0.36, a0: 0, a1: Math.PI * 2, sweep: 0.04, dur: 0.22, grow: 1.4, col: pc, hot: ph, fringe: pc });
+      for (const s of [-1, 1]) { const d = fwd(y + s * 0.5); streakFX(at.clone().addScaledVector(d, -1.0), d, 1.0, 0.18, 0.16, pc, ph); } break;
   }
 }
 /* charging: wind turning round the feet (12/21, from the user's reel). The ring is two halves, the one toward the camera
@@ -3602,9 +3701,9 @@ const footRing = (() => {
     }
   };
 })();
-function sweepFX(yaw, a0, a1, r0, r1, y, tilt, big) {
+function sweepFX(yaw, a0, a1, r0, r1, y, tilt, big, tint = {}) {
   const c = P.pos.clone();
-  arcFX({ pos: c.clone().setY(y), yaw, mode: 'flat', r0, r1, a0, a1, sweep: big ? 0.11 : 0.085, dur: big ? 0.42 : 0.32, tilt, grow: 0.06 });
+  arcFX({ pos: c.clone().setY(y), yaw, mode: 'flat', r0, r1, a0, a1, sweep: big ? 0.11 : 0.085, dur: big ? 0.42 : 0.32, tilt, grow: 0.06, ...tint });
   if (big) arcFX({ pos: c.clone().setY(y - 0.35), yaw: yaw + 0.15, mode: 'flat', r0: r1 - 0.9, r1: r1 + 0.2, a0, a1, sweep: 0.13, dur: 0.4, grow: 0.1, col: DEEP, fringe: VIOLET, fade: 0.7 });
   scarArcFX(c, yaw, r1 * 0.96, a0 + Math.sign(a1 - a0) * 0.5, a1, big ? 0.16 : 0.11, big ? 6 : 4.5);
   const tipDir = fwd(yaw + a1), tip = c.clone().addScaledVector(tipDir, r1 * 0.95).setY(y);
@@ -5941,7 +6040,12 @@ function animateClass(dt, fresh, hurtNew) {
   const col = SKILL_COL[st];
   if (col) { glow = Math.min(1, glow + dt * 12); _gc.setRGB(col[0], col[1], col[2]); g.trail.col.set(col[0], col[1], col[2]); } else glow = Math.max(0, glow - dt * 3);
   g.root.updateMatrixWorld(true);
-  g.trail.update(g.tipAnchor.getWorldPosition(_ta), g.midAnchor.getWorldPosition(_tb), show && !!cutting);
+  // each weapon (both blades of the pair) draws its own slash ribbon in its own colour; the old orange ribbon only without one
+  const pal = SLASH_COL[classId];
+  g.trail.update(g.tipAnchor.getWorldPosition(_ta), g.midAnchor.getWorldPosition(_tb), show && !!cutting && !pal);
+  // the band reaches from the tip toward the hand (most of the way, at most 1.1 m), so it reads as a crescent, not a thread
+  if (pal) D.swords.forEach((w, i) => { w.tip.getWorldPosition(_ta); w.g.getWorldPosition(_tb).sub(_ta); _tb.setLength(Math.min(_tb.length() * 0.7, 1.1)).add(_ta); (slashRibbons[i] ||= new SlashRibbon()).update(_ta, _tb, show && !!cutting, pal, dt); });
+  for (let i = pal ? D.swords.length : 0; i < slashRibbons.length; i++) slashRibbons[i].update(_ta, _tb, false, pal, dt); // a class with fewer blades: let the rest tear away
   // the blow lands on the frame the weapon touches (where it is now, swept from where it was last frame)
   weaponNow(r);
   if (st === 'combo' && r.curName === P.combo && M && M.cut) comboContact(M, t);

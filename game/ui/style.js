@@ -59,6 +59,11 @@ const CSS = `
 .hprompt{position:fixed;left:50%;bottom:calc(120px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:7;font-family:var(--f-display);font-size:18px;color:var(--ink);background:rgba(11,13,18,.85);border:1px solid var(--ember);padding:6px 14px;pointer-events:none}
 .hprompt kbd{font-family:var(--f-mono);font-size:13px;border:1px solid #ffd27a;color:#ffd27a;padding:0 5px;margin-right:4px}
 #touch .pad.hunt{border-color:#ffd27a}
+/* 증강 카드 획득·구매 (손 닿는 카드가 있을 때만): 베기·투척·섬광 위 빈 자리 */
+#touch .pad.act{width:62px;height:62px;right:80px;bottom:152px;border-color:#ffd27a;background:rgba(255,210,122,.18);color:#ffd27a;font-size:14px;animation:actIn .2s ease-out}
+@keyframes actIn{from{transform:scale(.7);opacity:0}}
+/* 가로 휴대폰: 지도 아래 자리는 좁아서 버튼 묶음 왼쪽 위 빈 곳(돌진·달리기 왼쪽, 아래 알림 위) */
+@media (max-height:520px){#touch .pad.act{right:214px;bottom:120px}}
 /* 캠프 화면 (12/23): 엔진이 그린 야영지(3D 아이소, index.html showCamp) 위에 왼쪽 메뉴.
    타이틀 화면과 같은 말투: 디스플레이 글꼴 제목, 모노 라벨, 얇은 1px 테두리, 주황 강조 하나, 왼쪽에서 걷히는 어둠 */
 body.camping .hud,body.camping #pauseBtn,body.camping #banner{display:none}

@@ -50,7 +50,7 @@ async () => {
   for (let k = 0; k < 6; k++) { for (const en of [...A.enemies]) if (!en.dead) A.damageEnemy(en, 1e7, new A.THREE.Vector3(0, 0, 1), 1); A.tick(150); }
   A.tick(200);
   ok('던전 방 정리', A.raid.clear, `clear ${A.raid.clear}`);
-  ok('증강 카드 숨김(헌팅 리워크 중)', !A.cardOpen);
+  ok('증강은 전체 화면 창으로 열리지 않음(방 안 월드 카드)', !A.cardOpen && document.getElementById('cards').hidden);
 
   // 3 · 지역 4종
   for (const rid of ['keep', 'snow', 'canyon', 'coast']) {
@@ -116,7 +116,7 @@ async () => {
       if (i === 2) { A.toTitle(); A.tick(5); r0 = live(); } // 처음 두 판은 직업 몸·적·늑대·드롭이 GPU에 처음 올라가는 몫
       await startRun();
       const b = A.RUN.build;
-      if (!b || A.RUN.kind !== 'dungeon' || b.items.length || Object.keys(b.stacks).length || b.coins || b.active || b.over || b.n <= prevN) buildsOk = false;
+      if (!b || A.RUN.kind !== 'dungeon' || b.augs.length || Object.keys(b.stacks).length || b.coins || b.active || b.over || b.n <= prevN) buildsOk = false;
       prevN = b ? b.n : prevN;
       // 남을 만한 것들을 일부러 만든다: 적 · 바닥 드롭 · 사라지는 중인 경고
       const [x, z] = ahead(3); A.spawnEnemy('brute', x, z); A.tick(20);
@@ -162,7 +162,10 @@ async () => {
     A.P.hp = A.P.maxHp = 1e6;
     const g0 = live(), geoTrail = []; let roomOk = true, worst = '';
     for (let i = 0; i < 20; i++) {
-      A.enterRoom(nb.key, OPP[dir]); A.tick(90); // 중간 보스가 나올 만큼
+      A.enterRoom(nb.key, OPP[dir]); A.tick(90); // 적이 나올 만큼
+      // 예열(처음 두 번 = 기준점 전): 기사 갑옷 공유 지오메트리(limbGeo·대검 세트)는 처음 화면 안에 그려질 때 GPU에 올라간다.
+      // 옆 방 적은 멀리서 시차를 두고 나와 아래 한 프레임에 안 잡힐 수 있으니, 기준점 전에 플레이어 앞에서 한 번 그려 둔다
+      if (i <= 1) { for (const e of A.enemies) e.root.position.set(A.P.pos.x + 1.2, 0, A.P.pos.z + 1.2); A.draw(); }
       LT.spawnDrop('wolf_fang', new T3.Vector3(0, 1, 0), '테스트');
       const m = EN.makeMonster('ironwolf', 2, -2); A.tick(2); m.ms = 'attack'; AT.startAttack(m, 'lunge'); A.tick(10); A.draw();
       A.enterRoom(st.key, dir); // 이 순간 이전 방 물건은 모두 사라져야 한다
@@ -194,10 +197,515 @@ async () => {
     ok('기존 저장 데이터 보존', saved1 === saved0 && pick(re.save) === saved0 && re.save.inv.wolf_claw >= 7, `소재 wolf_claw ${re.save.inv.wolf_claw} · 보상금 ${re.save.money} · ${re.note || ''}`);
   }
 
+  // 8 · 로그라이크 2단계(12/23): 증강 카드 중심 원정 — 방 구성 · 웨이브 · 중간 보스 카드 3장(월드 오브젝트) · 근접 설명 · 획득 ·
+  //   방 재입장 · 상점 · 비밀방 · 증강 능력치 · 단계/중첩 · 등급 확률 · HUD/일시정지 · 모바일 버튼 · 카드 GPU · 보스 · 런 초기화 · 한 판 전체
+  //   ONLY=rogue 로 이 부분만
+  if (!only || only === 'rogue') {
+    const T3 = A.THREE, LT = await import('/game/systems/loot.js'), RS = await import('/game/systems/run.js');
+    const AU = await import('/game/data/augments.js'), RM = await import('/game/systems/rooms.js'), CD = await import('/game/systems/cards.js');
+    const V = (x, z) => new T3.Vector3(x, 0, z), OPPS = { N: 'S', S: 'N', E: 'W', W: 'E' };
+    const alive = () => A.enemies.filter(e => !e.dead);
+    const killAll = (n = 10) => { for (let k = 0; k < n && !A.raid.clear; k++) { for (const e of alive()) A.damageEnemy(e, 1e7, V(0, 1), 1); A.tick(150); } };
+    const walkTo = (x, z) => { A.P.pos.set(x, 0, z); A.P.kv.set(0, 0, 0); if (A.P.state !== 'dead') A.P.state = 'idle'; };
+    const from = r => Object.keys(r.doors).find(s => A.RUN.rooms[r.doors[s]].type !== 'secret') || Object.keys(r.doors)[0];
+    const freshRun = async (cls = 'spear') => { A.pickClass(cls); await A.loadClassBody(cls); A.pickClass(cls); await startRun(); };
+    const dmgOf = (e, n = 10) => { const h = e.hp; A.damageEnemy(e, n, V(0, 1), 1); return h - e.hp; };
+    const near = (a, b, tol = 0.012) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+    const rnd0 = Math.random;
+    const pressG = () => { dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyG' })); dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyG' })); };
+    const waitCards = () => { for (let k = 0; k < 80 && CD.LIVE.some(c => c.state === 'rise'); k++) A.tick(5); };
+    const standBy = (c, d) => { walkTo(c.root.position.x, c.root.position.z + d); A.tick(3); };
+    const panel = () => document.querySelector('.apanel');
+    const panelOn = () => !!panel() && !panel().hidden;
+    // 지금 방에 카드 한 장짜리 묶음을 열어 실제로 걸어가 G로 얻는다 (월드 카드 경로 그대로)
+    const grant = id => {
+      const r = A.RUN.room, keep = r.offer; r.offer = { src: 'midboss', ids: [id], gone: [false], done: false, price: [0] };
+      CD.showOffer(r, {}); waitCards(); const c = CD.LIVE.find(x => x.id === id); standBy(c, 0.8); pressG(); A.tick(40); r.offer = keep;
+    };
+    A.pickRegion('keep'); // 지역 검사(3)가 마지막에 해안을 골라 둔다: 물웅덩이가 이동 거리 측정을 흔들지 않게 성채로
+
+    // 1 · 던전 생성: 200번 만들어 방 수 · 유형 구성 · 연결 확인
+    {
+      let bad = '', mn = 99, mx = 0, nSecret = 0; const sum = { elite: 0, shop: 0, fight: 0, treasure: 0 }, depthN = {}, preN = {}, postN = {}, keys = new Set();
+      for (let i = 0; i < 200; i++) {
+        const d = A.genDungeon(), L = d.list, by = t => L.filter(r => r.type === t), why = [];
+        mn = Math.min(mn, L.length); mx = Math.max(mx, L.length);
+        for (const t in sum) sum[t] += by(t).length;
+        const boss = by('boss'), sec = by('secret'), shop = by('shop')[0];
+        nSecret += sec.length;
+        if (L.length < 8 || L.length > 10) why.push('방 수 ' + L.length);
+        if (L[0].type !== 'start' || by('start').length !== 1) why.push('입구');
+        if (boss.length !== 1 || Object.keys(boss[0].doors).length !== 1 || boss[0].depth < 3) why.push('보스 자리');
+        if (by('elite').length !== 1 || by('shop').length !== 1 || by('fight').length < 4 || by('fight').length > 5 || sec.length > 1 || by('treasure').length) why.push(`구성 중${by('elite').length}상${by('shop').length}전${by('fight').length}비${sec.length}보${by('treasure').length}`);
+        if (shop && (Object.keys(shop.doors).length !== 1 || shop.depth < 2 || !shop.cleared)) why.push('상점 자리(막다른 방·깊이 2+)');
+        if (L.some(r => r.depth === 1 && r.type !== 'fight')) why.push('입구 옆이 전투방 아님');
+        // 12/25 중간 보스 = 깊이 2~3 · 그 방 뒤쪽(지나야 닿는 방)이 아닌 전투방 1~2개 · 뒤쪽 전투방 + 상점 3개 이상
+        const el = by('elite')[0];
+        if (!el || !el.mini || el.depth < 2 || el.depth > 3) why.push('중간 보스 깊이 ' + (el && el.depth));
+        else {
+          const back = new Set(), q2 = [el]; while (q2.length) { const x = q2.shift(); for (const s in x.doors) { const o = d.rooms[x.doors[s]]; if (o.depth === x.depth + 1) { back.add(o.key); q2.push(o); } } }
+          const pre = by('fight').filter(r => !back.has(r.key)).length, post = by('fight').length - pre + 1;
+          depthN[el.depth] = (depthN[el.depth] || 0) + 1; preN[pre] = (preN[pre] || 0) + 1; postN[post] = (postN[post] || 0) + 1;
+          if (pre < 1 || pre > 2 || post < 3) why.push(`중간 보스 앞 ${pre}·뒤 ${post}`);
+        }
+        for (const s of sec) { const host = L.find(r => r.secretDir && r.doors[r.secretDir] === s.key); if (!host || host.type !== 'fight' || s.found || !s.cleared || Object.keys(s.doors).length !== 1) why.push('비밀방 자리'); }
+        if (by('fight').some(r => r.cleared)) why.push('전투방 미리 정리됨');
+        const seen = new Set([L[0].key]), q = [L[0]];
+        while (q.length) { const r = q.shift(); for (const s in r.doors) { const o = d.rooms[r.doors[s]]; if (o.doors[OPPS[s]] !== r.key) why.push('한쪽 문'); if (!seen.has(o.key)) { seen.add(o.key); q.push(o); } } }
+        if (seen.size !== L.length) why.push('끊긴 방');
+        keys.add(L.map(r => r.key + r.type[0]).join('|'));
+        if (why.length) bad = `#${i} ${why.join(',')}`;
+      }
+      ok('던전 생성: 방 8~10개 · 전투4~5/중간 보스1/상점1/비밀0~1/보스 (200번)', !bad && nSecret > 60 && nSecret < 200, bad || `방 ${mn}~${mx}개 · 평균 전투 ${(sum.fight / 200).toFixed(1)} · 비밀방 ${nSecret}/200판`);
+      ok('중간 보스 앞당김: 깊이 2~3 · 앞쪽 전투방 1~2 · 뒤쪽 전투방+상점 3+ (서로 다른 지도 200개)', !bad && keys.size >= 190,
+        `서로 다른 지도 ${keys.size}/200 · 중간 보스 깊이 ${JSON.stringify(depthN)} · 앞쪽 전투방 ${JSON.stringify(preN)} · 뒤쪽 기회 ${JSON.stringify(postN)}`);
+    }
+
+    // 2~4 · 일반 전투방: 진입 → 1웨이브 → 처치 → 2웨이브 → 처치 → 문 열림 · 보상 없음(재화는 중간 보스만)
+    await freshRun(); A.P.hp = A.P.maxHp = 1e6;
+    let R = A.RUN, B0 = R.build;
+    const fr = R.list.filter(r => r.type === 'fight').sort((a, b) => b.depth - a.depth)[0];
+    A.enterRoom(fr.key, from(fr));
+    const lock0 = Object.keys(fr.doors).every(s => A.doorState(s) === 'lock');
+    A.tick(150);
+    const waves = A.raid.waves, w1 = alive(), total = waves ? waves[0].length + waves[1].length : 0;
+    ok('일반 전투방 진입 · 1웨이브 적 생성 · 문 잠김', waves && waves.length === 2 && total >= 3 && total <= 6 && w1.length === waves[0].length && w1.every(e => e.type !== 'mini' && e.type !== 'boss' && e.kind !== 'monster') && lock0 && !A.raid.clear,
+      `깊이 ${fr.depth} · 웨이브 ${waves && waves.map(w => w.length).join('+')} · 지금 ${w1.length}마리(${w1.map(e => e.type).join(',')}) · 문 잠김 ${lock0}`);
+    for (const e of alive()) A.damageEnemy(e, 1e7, V(0, 1), 1);
+    A.tick(20);
+    const gapClear = A.raid.clear, gapLock = Object.keys(fr.doors).every(s => A.doorState(s) === 'lock');
+    A.tick(160);
+    const w2 = alive();
+    ok('1웨이브 처치 → 2웨이브 생성', A.raid.waveI === 1 && w2.length === waves[1].length && !gapClear && gapLock && !fr.cleared, `웨이브 ${A.raid.waveI + 1}/2 · ${w2.length}마리(${w2.map(e => e.type).join(',')}) · 사이에 문 잠김 ${gapLock}`);
+    killAll(); A.tick(90);
+    const doors = Object.keys(fr.doors).filter(s => R.rooms[fr.doors[s]].type !== 'secret').map(s => A.doorState(s));
+    ok('모든 적 처치 → 문 열림 · 재화·아이템 드롭 없음 · 카드 없음', fr.cleared && A.raid.clear && doors.includes('open') && doors.every(s => s === 'open' || s === 'seal') && LT.DROPS.length === 0 && B0.coins === 0 && CD.LIVE.length === 0 && !fr.offer,
+      `문 ${doors.join(',')} · 바닥 ${LT.DROPS.length} · 코인 ${B0.coins} · 카드 ${CD.LIVE.length}`);
+
+    // 5 · 상점은 중간 보스 전엔 봉인 (막다른 방이라 다른 길은 막지 않음)
+    const shop = R.list.find(r => r.type === 'shop'), shopHost = R.rooms[Object.values(shop.doors)[0]], toShop = Object.keys(shopHost.doors).find(s => shopHost.doors[s] === shop.key);
+    // 상점이 중간 보스방에 바로 붙은 지도면, 그 문은 중간 보스와 싸우는 동안 잠겨 있다가 처치와 함께 열린다 (봉인을 볼 틈이 없음)
+    let shopSealed = null;
+    if (shopHost.type !== 'elite') { shopHost.cleared = true; A.enterRoom(shopHost.key, null); A.tick(10); shopSealed = A.doorState(toShop); }
+
+    // 6 · 중간 보스방: MINIS 보스 → 처치 → 코인 + 증강 카드 3장이 방 안에 실물로 (전체 화면 창 없음)
+    const el = R.list.find(r => r.type === 'elite');
+    A.enterRoom(el.key, from(el)); A.tick(150);
+    if (shopHost === el) shopSealed = A.doorState(toShop);
+    const mini = alive().find(e => e.type === 'mini'), bar = !document.getElementById('bossbar').hidden, barName = document.getElementById('bossName').textContent;
+    killAll(); A.tick(30); waitCards(); A.tick(30);
+    const ids = el.offer && el.offer.ids, inScene = CD.LIVE.every(c => c.root.parent === A.GAME.G.scene && c.root.visible);
+    ok('중간 보스 처치 → 코인 지급 · 카드 3장 월드 오브젝트로 생성', !!mini && bar && barName === el.mini.name && el.cleared && B0.coins === AU.MIDBOSS_COINS && CD.LIVE.length === 3 && new Set(ids).size === 3 && inScene && !A.cardOpen && document.getElementById('cards').hidden,
+      `${el.mini.name} · 코인 ${B0.coins} · 카드 ${ids && ids.map(id => AU.AUGMENTS[id].name + '(' + AU.GRADES[AU.AUGMENTS[id].grade].name + ')').join(', ')} · 장면 안 ${inScene} · 전체 화면 창 ${A.cardOpen}`);
+    // 카드는 문 앞·벽에 겹치지 않고, 몸이 없어 이동을 막지 않음
+    {
+      const ps = CD.LIVE.map(c => c.root.position), inside = ps.every(p => Math.abs(p.x) < el.hw - 2 && Math.abs(p.z) < el.hd - 2);
+      const offDoor = ps.every(p => Object.keys(el.doors).every(s => { const [dx, dz] = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[s]; return Math.hypot(p.x - dx * el.hw, p.z - dz * el.hd) > 3; }));
+      const p0 = ps[1]; walkTo(p0.x - 2, p0.z); A.P.walkV.set(0, 0, 0); A.setAim(Math.PI / 2); dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD' })); A.tick(40); dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD' })); A.setAim(null);
+      const passed = A.P.pos.x > p0.x + 0.5;
+      ok('카드 배치: 벽·문과 떨어짐 · 플레이어가 카드를 지나갈 수 있음', inside && offDoor && passed, `카드 ${ps.map(p => `(${p.x.toFixed(1)},${p.z.toFixed(1)})`).join(' ')} · 방 ${el.hw.toFixed(1)}×${el.hd.toFixed(1)} · 가운데 카드를 지나감 ${passed}`);
+      A.tick(30);
+    }
+    // 7 · 근접 설명: 멀리서는 등급 표식만, 가까이 가면 설명(이름·등급·효과·보유·변화) · 멀어지면 사라짐 · 두 카드 사이에서 깜빡이지 않음
+    {
+      const c = CD.LIVE[0], A0 = AU.AUGMENTS[c.id];
+      standBy(c, 6); const farPanel = panelOn(), chips = [...document.querySelectorAll('.achip')].filter(x => !x.hidden).map(x => x.textContent);
+      standBy(c, 2.4); const t = panel().textContent;
+      const hasAll = t.includes(AU.nameAt(A0, 1)) && t.includes(AU.GRADES[A0.grade].name) && /보유|처음 얻는/.test(t) && !!panel().querySelector('.ap-chg') && /더 가까이/.test(t);
+      standBy(c, 7); const gone = !panelOn();
+      // 0번과 1번 카드 사이 한가운데에서 30프레임: 설명 대상이 바뀌지 않음
+      const c1 = CD.LIVE[1], mx = (c.root.position.x + c1.root.position.x) / 2; walkTo(mx, c.root.position.z + 1); A.tick(1);
+      const f0 = CD.focused(); let flips = 0, prev = f0;
+      for (let k = 0; k < 30; k++) { A.P.pos.x = mx + (k % 2 ? 0.05 : -0.05); A.tick(1); if (CD.focused() !== prev) { flips++; prev = CD.focused(); } }
+      // 12/25: 멀리서도 등급 아래에 카드 이름 (3장 비교)
+      const chipNames = CD.LIVE.every(x => chips.some(t => t.includes(AU.GRADES[x.a.grade].name) && t.includes(AU.nameAt(x.a, (B0.stacks[x.id] || 0) + 1))));
+      ok('근접 설명: 멀리=등급+이름 · 가까이=이름·등급·효과·보유·변화 · 멀어지면 숨김 · 사이에서 안 깜빡임', !farPanel && chips.length === 3 && chipNames && hasAll && gone && flips === 0 && document.querySelectorAll('.apanel').length === 1,
+        `멀리 패널 ${farPanel} · 표식 ${chips.join('/')} · 설명 「${t.replace(/\s+/g, ' ').slice(0, 90)}…」 · 멀어지면 숨김 ${gone} · 깜빡임 ${flips}`);
+    }
+    // 8 · 고르기 전 나갔다 오기: 같은 카드가 같은 자리에 (다시 굴리지 않음 · 중복 생성 없음)
+    {
+      const before = CD.LIVE.map(c => c.id + '@' + c.root.position.x.toFixed(2)).join(','), back = R.rooms[el.doors[from(el)]];
+      A.enterRoom(back.key, OPPS[from(el)]); A.tick(10); const away = CD.LIVE.length;
+      A.enterRoom(el.key, from(el)); A.tick(10); A.enterRoom(back.key, OPPS[from(el)]); A.tick(5); A.enterRoom(el.key, from(el)); waitCards();
+      const after = CD.LIVE.map(c => c.id + '@' + c.root.position.x.toFixed(2)).join(',');
+      ok('고르기 전 방을 나갔다 와도 같은 카드 3장 (중복·초기화 없음)', away === 0 && after === before && CD.LIVE.length === 3 && el.offer.ids.join() === ids.join(), `나간 동안 ${away}장 · 전 ${before} · 후 ${after}`);
+    }
+    // 9 · 상호작용 거리 · 획득: 설명 범위여도 손이 닿아야 얻음 · 하나 고르면 나머지 둘은 사라짐 · 효과 즉시
+    {
+      // 얻으면 능력치가 바로 바뀌는 카드로 (프리즘 공명은 다른 증강이 없으면 아직 변화가 없음)
+      const c = CD.LIVE.find(x => CD.changeLines(B0.stacks, x.id).length) || CD.LIVE[0], id = c.id, n0 = B0.stacks[id] || 0, st0 = RS.buildStats(B0);
+      standBy(c, CD.PICK_R + 0.6); pressG(); A.tick(2); const farTake = (B0.stacks[id] || 0) !== n0;
+      standBy(c, CD.PICK_R - 0.3); const act = panel().querySelector('.ap-act.on')?.textContent || '';
+      pressG(); A.tick(3); const fading = CD.LIVE.filter(x => x.state === 'fade').length;
+      A.tick(60);
+      const note = document.querySelector('.rh-pick:not(.out)')?.textContent || '', st1 = RS.buildStats(B0);
+      ok('손 닿는 거리에서 G → 획득 · 나머지 2장 사라짐 · 효과 즉시 · 알림', !farTake && /획득/.test(act) && B0.stacks[id] === n0 + 1 && fading === 2 && CD.LIVE.length === 0 && el.offer.done && JSON.stringify(st0) !== JSON.stringify(st1) && note.includes(AU.AUGMENTS[id].name),
+        `멀리서 G ${farTake ? '얻음(X)' : '안 됨'} · 버튼 「${act}」 · ${AU.AUGMENTS[id].name} ×${B0.stacks[id]} · 사라지는 카드 ${fading} · 알림 「${note.slice(0, 40)}」`);
+      const back = R.rooms[el.doors[from(el)]];
+      A.enterRoom(back.key, OPPS[from(el)]); A.tick(5); A.enterRoom(el.key, from(el)); A.tick(30);
+      ok('고른 뒤 다시 와도 카드 없음 (보상 한 번만)', CD.LIVE.length === 0 && B0.stacks[id] === n0 + 1, `카드 ${CD.LIVE.length}`);
+    }
+    // 10 · 상점: 중간 보스 처치 뒤 열림 → 3장 진열(가격) → 코인 부족이면 못 삼 → 사면 코인 차감·그 카드만 사라짐 → 나가면 진열 사라짐
+    {
+      A.enterRoom(shopHost.key, null); A.tick(10); const shopOpen = A.doorState(toShop);
+      A.enterRoom(shop.key, OPPS[toShop]); waitCards(); A.tick(10);
+      const of = shop.offer, prices = of.price, chipsTxt = [...document.querySelectorAll('.achip')].map(x => x.textContent).join('/');
+      const okPrices = of.ids.every((id, i) => prices[i] === AU.PRICE[AU.AUGMENTS[id].grade]) && CD.LIVE.length === 3 && of.ids.every(id => !AU.AUGMENTS[id].src || AU.AUGMENTS[id].src.includes('shop'));
+      const i0 = prices.indexOf(Math.max(...prices)), c0 = CD.LIVE.find(c => c.i === i0);
+      B0.coins = prices[i0] - 1; B0.ver++; standBy(c0, 1); const poorTxt = panel().textContent; pressG(); A.tick(5);
+      const poorOk = B0.coins === prices[i0] - 1 && !of.gone[i0] && /코인 부족/.test(poorTxt);
+      B0.coins = prices[i0] + 7; B0.ver++; const n0 = B0.stacks[c0.id] || 0; standBy(c0, 1); const buyTxt = panel().textContent; pressG(); A.tick(60);
+      const bought = B0.coins === 7 && of.gone[i0] && B0.stacks[c0.id] === n0 + 1 && CD.LIVE.length === 2 && !of.done;
+      ok('상점: 중간 보스 전 봉인 → 처치 후 열림 · 진열 3장 가격 · 코인 부족 거절 · 구매 시 차감·그 카드만 사라짐', shopSealed === (shopHost === el ? 'lock' : 'seal') && shopOpen === 'open' && okPrices && poorOk && bought && /구매/.test(buyTxt),
+        `문 ${shopSealed}→${shopOpen} · 진열 ${of.ids.map((id, i) => AU.AUGMENTS[id].name + ' ' + prices[i]).join(', ')} · 표식 ${chipsTxt} · 부족 ${poorOk} · 구매 후 코인 ${B0.coins} · 남은 진열 ${CD.LIVE.length}`);
+      A.enterRoom(shopHost.key, toShop === 'N' ? 'S' : toShop === 'S' ? 'N' : toShop === 'E' ? 'W' : 'E'); A.tick(5); A.enterRoom(shop.key, OPPS[toShop]); A.tick(30);
+      ok('상점을 나가면 남은 진열은 사라짐 (돌아와도 없음 · 산 것은 유지)', of.done && CD.LIVE.length === 0 && B0.stacks[c0.id] === n0 + 1, `진열 ${CD.LIVE.length} · done ${of.done}`);
+    }
+    // 11 · 비밀방: 지도·벽에 숨어 있음 → 호스트 전투방 정리 → 금 간 벽 앞에서 공격 → 문이 생김 → 특별한 카드 3장 중 하나 무료
+    {
+      for (let i = 0; i < 40 && !A.RUN.list.some(r => r.type === 'secret'); i++) await freshRun();
+      R = A.RUN; const b = R.build; A.P.hp = A.P.maxHp = 1e6;
+      const sc = R.list.find(r => r.type === 'secret'), host = sc && R.list.find(r => r.secretDir && r.doors[r.secretDir] === sc.key), s = host && host.secretDir;
+      if (!sc) ok('비밀방 생성', false, '40판 동안 없음');
+      else {
+        A.enterRoom(host.key, from(host)); A.tick(150);
+        const hiddenMap = !document.querySelector('#minimap i.secret');
+        killAll(); A.tick(60);
+        // 정리된 뒤에도 그 벽은 막혀 있음 (문이었다면 열린 문으로 빠져나감)
+        const wallNoGap = (() => { const at = RM.secretDoorAt(host), p = V(at.x * 1.25, at.z * 1.25), out = A.confine(p, 0.4, true); return !out && Math.abs(p.x) < host.hw && Math.abs(p.z) < host.hd; })();
+        const at = RM.secretDoorAt(host), inX = Math.sign(at.x), inZ = Math.sign(at.z);
+        walkTo(at.x - inX * 4, at.z - inZ * 4); A.act('light'); A.tick(30); const farFound = sc.found;
+        walkTo(at.x - inX * 1.4, at.z - inZ * 1.4); A.tick(2); A.act('light'); A.tick(30);
+        const found = sc.found, mapNow = !!document.querySelector('#minimap i.secret'), st = A.doorState(s);
+        A.enterRoom(sc.key, OPPS[s]); waitCards(); A.tick(10);
+        const of = sc.offer, grades = of.ids.map(id => AU.AUGMENTS[id].grade);
+        const c = CD.LIVE[1], id = c.id, coins0 = b.coins; standBy(c, 1); pressG(); A.tick(60);
+        ok('비밀방: 숨은 문(지도·벽) → 정리 후 금 간 벽 공격 → 열림 → 희귀 이상 카드 3장 · 하나 무료 · 나머지 사라짐',
+          hiddenMap && wallNoGap && !farFound && found && mapNow && st === 'open' && of.ids.length === 3 && grades.every(g => g >= 3) && b.stacks[id] >= 1 && b.coins === coins0 && CD.LIVE.length === 0 && of.done,
+          `처음 지도 숨김 ${hiddenMap} · 벽 막힘 ${wallNoGap} · 멀리서 공격 ${farFound ? '열림(X)' : '안 열림'} · 가까이 ${found} · 문 ${st} · 카드 ${of.ids.map(i => AU.AUGMENTS[i].name + '(' + AU.GRADES[AU.AUGMENTS[i].grade].name + ')').join(', ')} · 얻음 ${AU.AUGMENTS[id].name} · 코인 ${coins0}→${b.coins}`);
+      }
+    }
+
+    // 12 · 예전 아이템 11종 = 증강 카드 11장 → 실제 전투 수치 (엔진의 피해·피격·이동·공속·쿨다운에서 직접 잰다)
+    {
+      await freshRun(); A.P.hp = A.P.maxHp = 1e6;
+      const b = A.RUN.build, rows = [];
+      const give = id => { RS.addAugment(b, id); };
+      const take = id => { delete b.stacks[id]; b.augs = b.augs.filter(x => x !== id); b.ver++; };
+      const dummy = () => { const e = A.spawnEnemy('brute', 4, 4); A.tick(80); e.pos.set(4, 0, 4); e.hp = e.maxHp = 1e9; return e; };
+      const e = dummy();
+      const measure = (id, fn) => { const a = fn(); give(id); const c = fn(); take(id); return [a, c]; };
+      const from11 = Object.values(AU.AUGMENTS).filter(a => a.from).map(a => a.from);
+      Math.random = () => 0.99; // 치명타 없음
+      let [a, c] = measure('whetstone', () => dmgOf(e)); rows.push(['벼린 숫돌 공격력', a, c, near(c / a, 1.10)]);
+      [a, c] = measure('slayer', () => dmgOf(e)); rows.push(['처형인의 문장(일반 적엔 그대로)', a, c, near(c / a, 1)]);
+      e.type = 'mini'; [a, c] = measure('slayer', () => dmgOf(e)); e.type = 'brute'; rows.push(['처형인의 문장(중간 보스)', a, c, near(c / a, 1.2)]);
+      // 12/25 수치: 매의 눈 +14%p · 맹수의 송곳니 +70% (사양 값 그대로 확인)
+      const hkC = AU.AUGMENTS.hawkeye.fx.critC, bfM = AU.AUGMENTS.beastfang.fx.critM;
+      Math.random = () => 0.28; // 기본 15%로는 치명타 아님, +14%p(29%)면 치명타
+      [a, c] = measure('hawkeye', () => dmgOf(e)); rows.push([`매의 눈 치명타 확률(+${Math.round(hkC * 100)}%p)`, a, c, near(c / a, 1.8) && hkC === 0.14]);
+      Math.random = () => 0; // 늘 치명타
+      [a, c] = measure('beastfang', () => dmgOf(e)); rows.push([`맹수의 송곳니 치명타 피해(+${Math.round(bfM * 100)}%)`, a, c, near(c / a, 2.5 / 1.8) && bfM === 0.70]);
+      Math.random = () => 0.99;
+      give('afterimage'); const dBefore = dmgOf(e); A.act('dash'); A.tick(3); const dAfter = dmgOf(e); A.tick(170); const dLater = dmgOf(e); take('afterimage');
+      rows.push(['잔상 깃털 구르기 후', dBefore, dAfter, near(dAfter / dBefore, 1.3) && near(dLater / dBefore, 1)]);
+      Math.random = rnd0;
+      const hurt = () => { A.P.inv = 0; A.P.state = 'idle'; const h = A.P.hp; A.hurtPlayer(20, V(1, 0)); const d = h - A.P.hp; A.tick(70); return d; };
+      [a, c] = measure('ironplate', hurt); rows.push(['강철 흉갑 받는 피해', a, c, near(c / a, 0.92)]);
+      const killHeal = () => { const k = A.spawnEnemy('sword', -4, 4); A.tick(80); A.P.hp = 500; A.damageEnemy(k, 1e7, V(0, 1), 1); const g = A.P.hp - 500; A.tick(30); return g; };
+      [a, c] = measure('bloodcup', killHeal); rows.push(['흡혈 성배 처치 회복', a, c, a === 0 && c === 4]);
+      e.dead = true; A.damageEnemy(e, 1e10, V(0, 1), 1); A.tick(60);
+      // 최대 체력: 실제 월드 카드를 걸어가 G로 얻음
+      A.P.maxHp = A.CLS.hp + A.GAME.hpBonus(); A.P.hp = A.P.maxHp - 30; const mh0 = A.P.maxHp, h0 = A.P.hp;
+      grant('heartstone');
+      rows.push(['붉은 심장석 최대 체력(카드로 얻음)', mh0, A.P.maxHp, A.P.maxHp === mh0 + 20 && A.P.hp === h0 + 20]);
+      take('heartstone'); A.P.hp = A.P.maxHp = 1e6;
+      const walk = () => { A.setAim(Math.PI / 2); walkTo(-6, 0); A.P.walkV.set(0, 0, 0); A.tick(5); dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD' })); A.tick(60); dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD' })); const x = A.P.pos.x + 6; A.tick(30); return x; };
+      [a, c] = measure('windboots', walk); rows.push(['바람 장화 이동 거리(1초)', a, c, near(c / a, 1.08, 0.02)]);
+      A.setAim(null);
+      const swing = () => { A.tick(90); walkTo(0, 0); A.act('light'); A.tick(6); const t = A.P.t; A.tick(90); return t; };
+      [a, c] = measure('quickwrap', swing); rows.push(['가벼운 손목띠 동작 속도', a, c, near(c / a, 1.08, 0.02)]);
+      const cds = () => { const out = []; for (const s of [0, 1, 2]) { A.P.ultMax = A.P.chgMax = 0; A.P.ultCd = A.P.chgCd = 0; A.skillDown(s); A.tick(45); A.skillUp(s); A.tick(60); out.push(A.P.ultMax || A.P.chgMax || 0); } A.P.ultCd = A.P.chgCd = 0; return out; };
+      const cd0 = cds(); give('hourglass'); const cd1 = cds(); take('hourglass');
+      const cdOk = cd0.some(v => v > 0) && cd0.every((v, i) => v === 0 ? cd1[i] === 0 : near(cd1[i] / v, 0.88));
+      rows.push(['모래시계 스킬 쿨다운', cd0.map(v => v.toFixed(2)).join('/'), cd1.map(v => v.toFixed(2)).join('/'), cdOk]);
+      const fmt = v => typeof v === 'number' ? (Math.round(v * 100) / 100) : v;
+      ok('예전 아이템 11종 → 증강 카드 · 실제 능력치 변화', rows.every(r => r[3]) && rows.length === 12 && from11.length === 11 && new Set(from11).size === 11, `전환 ${from11.length}종 | ` + rows.map(r => `${r[0]} ${fmt(r[1])}→${fmt(r[2])}${r[3] ? '' : '(X)'}`).join(' | '));
+    }
+
+    // 13 · 중첩 · 단계 · 최대치: 같은 카드 두 장 = 효과 두 배 · HUD 배지 / 단계 카드는 I→II→III로 효과가 바뀜 / 최대에 닿으면 다시 안 나옴
+    {
+      const b = A.RUN.build, e = A.spawnEnemy('brute', 4, 4); A.tick(80); e.pos.set(4, 0, 4); e.hp = e.maxHp = 1e9;
+      Math.random = () => 0.99; const d0 = dmgOf(e);
+      grant('whetstone'); grant('whetstone');
+      const d2 = dmgOf(e); Math.random = rnd0; A.tick(5);
+      const badge = [...document.querySelectorAll('.rh-items .rh-it')].map(i => i.textContent).join(',');
+      ok('같은 증강 중복 획득 → 중첩(효과 ×2 · HUD 배지)', b.stacks.whetstone === 2 && b.augs.filter(x => x === 'whetstone').length === 1 && near(d2 / d0, 1.2) && /2/.test(badge) && near(A.GAME.stats.atk, 1.2),
+        `겹친 수 ${b.stacks.whetstone} · 피해 ${d0.toFixed(1)}→${d2.toFixed(1)} (×${(d2 / d0).toFixed(2)}) · HUD 배지 「${badge}」`);
+      e.dead = true; A.damageEnemy(e, 1e10, V(0, 1), 1); A.tick(60);
+      const lv = []; for (let k = 0; k < 3; k++) { RS.addAugment(b, 'afterimage'); const s = RS.buildStats(b); lv.push(`${AU.nameAt(AU.AUGMENTS.afterimage, b.stacks.afterimage)}:${s.dodgeAtk}/${s.move.toFixed(2)}/${s.dodgeDur}`); }
+      const fourth = RS.addAugment(b, 'afterimage');
+      let seen = 0; for (let k = 0; k < 400; k++) for (const src of ['midboss', 'shop', 'secret']) if (RS.rollOffer(b, src).includes('afterimage')) seen++;
+      for (let k = 0; k < 3; k++) RS.addAugment(b, 'hourglass'); const hg4 = RS.addAugment(b, 'hourglass');
+      ok('단계 카드 I→II→III 전환 · 최대 단계/최대 장수 뒤엔 더 안 쌓이고 안 나옴', lv.join(' ') === '잔상 깃털 I:0.3/1.00/0 잔상 깃털 II:0.45/1.05/0 잔상 깃털 III:0.6/1.08/1' && fourth === 0 && seen === 0 && b.stacks.hourglass === 3 && hg4 === 0 && !RS.canTake(b, 'hourglass'),
+        `${lv.join(' · ')} · 4번째 ${fourth} · 다 찬 뒤 등장 ${seen}회 · 모래시계 ${b.stacks.hourglass}장(4번째 ${hg4})`);
+      // 프리즘 공명: 다른 증강 종류마다 공격력 +8% · 치명 +2%p (12/25)
+      const s0 = RS.buildStats(b), kinds = b.augs.length; RS.addAugment(b, 'resonance'); const s1 = RS.buildStats(b);
+      ok('프리즘 공명: 보유한 다른 증강 종류 수만큼 강해짐 (빌드 시너지)', near(s1.atk - s0.atk, 0.08 * kinds) && near(s1.critC - s0.critC, 0.02 * kinds), `다른 종류 ${kinds} · 공격 ×${s0.atk.toFixed(2)}→×${s1.atk.toFixed(2)} · 치명 ${s0.critC.toFixed(2)}→${s1.critC.toFixed(2)}`);
+      // 공명 1~18종 계산: 공명 자체 몫 = 종류 수 × (8% · 2%p) · 치명 합계는 상한(CAPS.critC)을 넘지 않음
+      {
+        const others = Object.keys(AU.AUGMENTS).filter(id => id !== 'resonance'), rowsR = []; let okR = others.length === 18;
+        for (const k of [1, 2, 3, 4, 5, 6, 9, 18]) {
+          const st = Object.fromEntries(others.slice(0, k).map(id => [id, 1])), a0 = RS.statsOf(st), a1 = RS.statsOf({ ...st, resonance: 1 });
+          const rawC = a0.critC + 0.02 * k, capC = Math.min(rawC, RS.CAPS.critC);
+          okR = okR && near(a1.atk - a0.atk, 0.08 * k) && near(a1.critC, capC) && a1.critC <= RS.CAPS.critC + 1e-9;
+          rowsR.push(`${k}종 공격 ×${a1.atk.toFixed(2)}(공명 +${Math.round((a1.atk - a0.atk) * 100)}%) 치명 +${Math.round(a1.critC * 100)}%p${rawC > RS.CAPS.critC ? `(상한, 계산상 ${Math.round(rawC * 100)})` : ''}`);
+        }
+        ok('프리즘 공명 1~6·9·18종 능력치 · 치명 상한 적용', okR, rowsR.join(' · '));
+      }
+    }
+
+    // 14 · 등급 확률은 데이터(ODDS)대로 · 비밀방은 희귀 이상 · 비밀 전용 카드는 비밀방에서만 · 한 묶음 안에 같은 카드 없음
+    {
+      const N = 4000, rows = [], dup = [], leak = [];
+      for (const src of ['midboss', 'shop', 'secret']) {
+        const cnt = {}, odds = AU.ODDS[src], tot = Object.values(odds).reduce((a, b) => a + b, 0);
+        for (let k = 0; k < N; k++) { const o = RS.rollOffer(null, src); if (new Set(o).size !== o.length) dup.push(src); for (const id of o) if (AU.AUGMENTS[id].src && !AU.AUGMENTS[id].src.includes(src)) leak.push(src + ':' + id); const g = AU.AUGMENTS[o[0]].grade; cnt[g] = (cnt[g] || 0) + 1; }
+        const off = Object.keys(odds).map(g => Math.abs((cnt[g] || 0) / N - odds[g] / tot)), worst = Math.max(...off);
+        rows.push([src, worst < 0.03 && (src !== 'secret' || !cnt[1] && !cnt[2]) && (src !== 'shop' || !cnt[6]), Object.keys(odds).map(g => `${AU.GRADES[g].name} ${(100 * (cnt[g] || 0) / N).toFixed(1)}%/${(100 * odds[g] / tot).toFixed(0)}%`).join(' ')]);
+      }
+      ok('등급 확률(데이터대로) · 비밀방 희귀 이상 · 비밀 전용 카드 격리 · 묶음 중복 없음', rows.every(r => r[1]) && !dup.length && !leak.length, rows.map(r => `${r[0]}: ${r[2]}`).join(' | ') + (dup.length ? ' · 중복 ' + dup.length : '') + (leak.length ? ' · 새어 나옴 ' + leak[0] : ''));
+    }
+
+    // 15 · 일시정지 화면의 보유 증강 목록 · 던전 HUD · 오른쪽 위 「정리 x/y」 숨김
+    {
+      const b = A.RUN.build;
+      document.getElementById('pauseBtn').click(); await wait(30);
+      const pi = document.getElementById('pItems'), rowsP = [...pi.querySelectorAll('.pi-row')].map(r => r.textContent);
+      const hud = document.querySelector('.runhud');
+      ok('일시정지 화면에 보유 증강 목록(등급·효과·중첩/단계)', A.paused && !pi.hidden && rowsP.length === b.augs.length && rowsP.some(t => t.includes('벼린 숫돌') && t.includes('×2')) && rowsP.some(t => t.includes('잔상 깃털 III') && t.includes('3/3단계')) && pi.textContent.includes(`코인 ${b.coins}`) && /보유 증강/.test(pi.textContent),
+        rowsP.join(' / '));
+      document.getElementById('pResume').click(); await wait(30); A.tick(2);
+      ok('던전 HUD(층·방 진행·코인·증강)', !hud.hidden && /1층/.test(hud.textContent) && hud.querySelectorAll('.rh-it').length === b.augs.length && hud.querySelector('.coin b').textContent === String(b.coins), hud.textContent.replace(/\s+/g, ' ').trim());
+      const stat = document.getElementById('stageL').parentElement, trText = document.querySelector('.hud.tr').innerText.replace(/\s+/g, ' ');
+      ok('오른쪽 위 「정리 x/y」 숨김 · 시간·점수 유지', stat.hidden && getComputedStyle(stat).display === 'none' && /TIME/i.test(trText) && /SCORE/i.test(trText), trText);
+    }
+
+    // 16 · 모바일: 손 닿는 카드가 있을 때만 「획득」/「구매」 버튼 · 누르면 얻음
+    {
+      const b = A.RUN.build, r = A.RUN.room, pad = document.querySelector('#touch .pad.act');
+      r.offer = { src: 'shop', ids: ['windboots'], gone: [false], done: false, price: [30] }; b.coins = 30; b.ver++;
+      CD.showOffer(r, {}); waitCards(); const c = CD.LIVE[0];
+      standBy(c, 5); A.tick(2); const hidFar = pad.hidden;
+      standBy(c, 1); A.tick(2); const shown = !pad.hidden && pad.textContent === '구매';
+      const n0 = b.stacks.windboots || 0; pad.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); A.tick(40);
+      ok('모바일 버튼: 카드에 손이 닿을 때만 표시 · 누르면 구매/획득', !!pad && hidFar && shown && b.stacks.windboots === n0 + 1 && b.coins === 0 && pad.hidden, `멀리 숨김 ${hidFar} · 가까이 「${pad && pad.textContent}」 ${shown} · 구매 ${b.stacks.windboots - n0} · 코인 ${b.coins}`);
+      r.offer = null;
+    }
+
+    // 17 · 카드 GPU: 카드 3장 생성 → 하나 얻음(나머지 사라짐) → 방 다시 짓기를 20번 → 지오메트리·재질·텍스처가 쌓이지 않음
+    //   카드 그림(텍스처)·재질은 카드 종류마다 하나씩 만들어 계속 쓰는 캐시(19종이 상한)라, 기준점을 잡기 전에 모든 종류를 한 번씩 그려 둔다.
+    //   판정은 방 20회 왕복과 같은 규칙: 방 자체 지오메트리를 뺀 값의 앞 5번·뒤 5번 평균 차 ≤ 6 · 재질 ≤ 6 · 텍스처 ≤ 2
+    {
+      const gpu = () => { A.draw(); const g = A.gpuMem; return { geo: g.geometries - A.leftovers.roomGeo, tex: g.textures, mat: g.matUses }; };
+      const b = A.RUN.build, st = A.RUN.list[0], s = Object.keys(st.doors)[0];
+      const round = ids => {
+        b.stacks = {}; b.augs = []; b.ver++; A.P.hp = A.P.maxHp = 1e6;
+        const r = A.RUN.room; r.offer = null;
+        if (ids) { r.offer = { src: 'midboss', ids, gone: ids.map(() => false), done: false, price: ids.map(() => 0) }; CD.showOffer(r, { fresh: true }); }
+        else CD.openOffer(r, 'midboss', b, { fresh: true });
+        waitCards();
+        for (const c of CD.LIVE) c.root.position.set(c.root.position.x, 0, 2); // 카메라 안에서 그려지게
+        A.tick(2); A.draw(); standBy(CD.LIVE[0], 1); pressG(); A.tick(90); A.draw();
+        const left = CD.LIVE.length; r.offer = null; A.enterRoom(st.key, s); A.tick(5); A.enterRoom(st.key, OPPS[s]); A.tick(120); // 같은 방을 다시 지음(전투방은 적 몸이 GPU 수를 흔들어서)
+        return left;
+      };
+      A.enterRoom(st.key, OPPS[s]); A.tick(5);
+      const all = Object.keys(AU.AUGMENTS); for (let k = 0; k < all.length; k += 3) round(all.slice(k, k + 3)); // 예열: 모든 카드 종류 한 번씩
+      let g0 = null; const trail = []; let objOk = true;
+      for (let i = 0; i < 20; i++) {
+        if (round(null)) objOk = false;
+        if (i === 1) g0 = gpu();
+        if (i >= 1) trail.push(gpu().geo);
+      }
+      const g1 = gpu(), sceneCards = CD.sceneCount(), avg = a => a.reduce((x, y) => x + y, 0) / a.length, gA = avg(trail.slice(0, 5)), gB = avg(trail.slice(-5));
+      ok('메모리(카드 생성·획득·방 이동 20번)', objOk && gB - gA <= 6 && g1.mat - g0.mat <= 6 && g1.tex - g0.tex <= 2 && sceneCards === 0 && document.querySelectorAll('.achip').length === 0,
+        `방 밖 geo 평균 ${gA.toFixed(1)}→${gB.toFixed(1)} (${trail.join(',')}) · tex ${g0.tex}→${g1.tex} · 재질 ${g0.mat}→${g1.mat} · 카드 종류 ${all.length} · 남은 카드 오브젝트 ${sceneCards} · 표식 ${document.querySelectorAll('.achip').length}`);
+    }
+
+    // 18 · 보스방: 전투방·중간 보스가 남아 있으면 봉인 → 다 정리하면 열림 → 문을 걸어서 지남 → 기존 3페이즈 보스 처치 → 클리어
+    {
+      R = A.RUN; const b = R.build, boss = R.list.find(r => r.type === 'boss'), s = Object.keys(boss.doors)[0], nb = R.rooms[boss.doors[s]], toBoss = OPPS[s];
+      for (const r of R.list) if (r.type === 'fight' || r.type === 'elite') r.cleared = r !== nb ? true : r.cleared;
+      nb.cleared = true;
+      const anyLeft = R.list.find(r => (r.type === 'fight' || r.type === 'elite') && r !== nb); if (anyLeft) anyLeft.cleared = false;
+      A.enterRoom(nb.key, toBoss === 'N' ? 'S' : toBoss === 'S' ? 'N' : toBoss === 'E' ? 'W' : 'E'); A.tick(30);
+      const sealed = A.doorState(toBoss);
+      if (anyLeft) anyLeft.cleared = true; A.tick(5);
+      const opened = A.doorState(toBoss);
+      const horiz = toBoss === 'N' || toBoss === 'S', sign = toBoss === 'N' || toBoss === 'W' ? -1 : 1;
+      A.P.hp = A.P.maxHp = 1e6;
+      if (horiz) walkTo(0, sign * (nb.hd + 1.2)); else walkTo(sign * (nb.hw + 1.2), 0);
+      A.tick(1); await wait(350); A.tick(240);
+      const inBoss = A.RUN.room === boss, bossE = alive().find(e => e.type === 'boss'), bar = document.getElementById('bossName').textContent;
+      for (let k = 0; k < 12 && !A.raid.clear; k++) { for (const e of alive()) A.damageEnemy(e, 1e7, V(0, 1), 1); A.tick(200); }
+      for (let k = 0; k < 400 && document.getElementById('overlay').hidden; k++) A.tick(1);
+      const won = !document.getElementById('overlay').hidden && /CLEAR/.test(document.getElementById('ovTitle').textContent), txt = document.getElementById('ovText').textContent;
+      ok('보스방 봉인 → 열림 → 진입 → 기존 3페이즈 보스 처치 → 원정 클리어(빌드 요약) · 보스 뒤 카드 없음', sealed === 'seal' && opened === 'open' && inBoss && !!bossE && bar === '흑창 기사단장' && bossE.phaseN === 3 && won && b.over === 'clear' && /원정 클리어/.test(txt) && /증강 \d+종/.test(txt) && CD.LIVE.length === 0 && !boss.offer,
+        `봉인 ${sealed} → ${opened} · 보스방 ${inBoss} · 보스 바 「${bar}」 · 마지막 페이즈 ${bossE && bossE.phaseN} · 결과 ${won} · 「${txt.slice(0, 60)}…」`);
+      const hadAugs = b.augs.length, hadCoins = b.coins;
+      const nRuns = A.RUN.build.n; document.getElementById('startBtn').click(); for (let i = 0; i < 100 && !document.getElementById('overlay').hidden; i++) await wait(50); A.tick(5);
+      const nb2 = A.RUN.build, S = A.GAME.stats, hudN = document.querySelectorAll('.rh-items .rh-it').length;
+      ok('원정 클리어 후 새 판: 런 데이터 초기화', hadAugs > 0 && nb2 !== b && nb2.n > nRuns && !nb2.augs.length && !Object.keys(nb2.stacks).length && nb2.coins === 0 && !Object.keys(nb2.temp).length && S.atk === 1 && S.cd === 1 && S.move === 1 && A.P.maxHp === A.CLS.hp + A.GAME.hpBonus() && S.hp === 0 && hudN === 0 && LT.DROPS.length === 0 && CD.LIVE.length === 0,
+        `이전 판 증강 ${hadAugs}종 · 코인 ${hadCoins} → 새 판 증강 ${nb2.augs.length} · 코인 ${nb2.coins} · 최대 체력 ${A.P.maxHp} · HUD 증강 ${hudN}`);
+    }
+
+    // 19 · 사망 후 새 판: 증강·재화가 남지 않음 (최대 체력도 직업 기본으로)
+    {
+      const base = A.P.maxHp, b = A.RUN.build;
+      for (const id of ['heartstone', 'whetstone', 'windboots']) grant(id);
+      RS.addCoins(b, 9);
+      const up = A.P.maxHp, atkUp = A.GAME.atkMul();
+      A.P.inv = 0; A.P.hp = 1; A.hurtPlayer(50, V(1, 0));
+      for (let k = 0; k < 400 && document.getElementById('overlay').hidden; k++) A.tick(1);
+      const dead = !document.getElementById('overlay').hidden && b.over === 'dead';
+      document.getElementById('startBtn').click(); for (let i = 0; i < 100 && !document.getElementById('overlay').hidden; i++) await wait(50); A.tick(5);
+      const nb = A.RUN.build;
+      ok('사망 후 새 판: 런 데이터 초기화', dead && up === base + 20 && atkUp > 1 && nb !== b && !nb.augs.length && nb.coins === 0 && A.P.maxHp === base && A.GAME.atkMul() < atkUp && A.GAME.moveMul() === 1,
+        `사망 전 최대 체력 ${up} · 공격 ×${atkUp.toFixed(2)} · 코인 ${b.coins} → 새 판 최대 체력 ${A.P.maxHp} · 공격 ×${A.GAME.atkMul().toFixed(2)} · 증강 ${nb.augs.length}`);
+      const tb = A.RUN.build; A.toTitle(); A.tick(3);
+      ok('타이틀 복귀: build 끝남 · HUD 숨김 · 카드 없음', tb.over === 'title' && A.RUN === null && document.querySelector('.runhud').hidden && LT.DROPS.length === 0 && CD.LIVE.length === 0 && !panelOn(), `끝난 이유 ${tb.over}`);
+    }
+
+    // 19-1 · 상점 경제(12/25): 코인 130 · 가격 40/55/75/100/130 · 프리즘 상점 없음 · 실제 진열에서 조합 구매(정확한 차감 · 모자라면 거절)
+    {
+      await freshRun(); A.P.hp = A.P.maxHp = 1e6;
+      const b = A.RUN.build, r = A.RUN.room, rows = [];
+      const priceOk = JSON.stringify([1, 2, 3, 4, 5].map(g => AU.PRICE[g])) === '[40,55,75,100,130]' && AU.MIDBOSS_COINS === 130 && AU.ODDS.shop[6] === 0;
+      // 진열 하나를 이 방에 열고, 왼쪽부터 차례로 걸어가 G (실제 월드 카드 경로)
+      const shopTry = (ids, coins) => {
+        clearCardsNow(); b.coins = coins; b.ver++;
+        r.offer = { src: 'shop', ids, gone: ids.map(() => false), done: false, price: ids.map(id => AU.PRICE[AU.AUGMENTS[id].grade]) };
+        CD.showOffer(r, {}); waitCards(); const got = [];
+        for (const id of ids) { const c = CD.LIVE.find(x => x.id === id); const before = b.coins; standBy(c, 0.8); pressG(); A.tick(40); got.push(b.coins === before ? `${AU.AUGMENTS[id].name} 거절` : `${AU.AUGMENTS[id].name} −${before - b.coins}`); }
+        r.offer = null; clearCardsNow(); return got;
+      };
+      const clearCardsNow = () => { CD.clearCards(); };
+      const t1 = shopTry(['whetstone', 'hawkeye', 'hourglass'], 130);   // 40 + 55 = 95 → 남은 35 < 75 거절
+      rows.push(['일반+고급 → 희귀 거절', t1.join(','), b.coins === 35 && /거절/.test(t1[2])]);
+      const t2 = shopTry(['aegis'], 130);                                 // 전설 130 = 딱 맞게 → 0
+      rows.push(['전설 130 구매', t2.join(','), b.coins === 0 && b.stacks.aegis === 1]);
+      const t3 = shopTry(['berserk', 'windboots'], 130);                  // 영웅 100 → 남은 30 < 40 거절
+      rows.push(['영웅 → 일반 거절', t3.join(','), b.coins === 30 && b.stacks.berserk === 1 && !b.stacks.windboots]);
+      const t4 = shopTry(['quickwrap', 'ironplate', 'heartstone'], 130);  // 40 × 3 = 120 → 10
+      rows.push(['일반 3장', t4.join(','), b.coins === 10 && b.stacks.quickwrap === 1 && b.stacks.ironplate === 1 && b.stacks.heartstone === 1]);
+      // 조합 전수(상점에 나올 수 있는 등급 1~5의 3장 묶음 35가지): 130코인으로 살 수 있는 최대 장수가 「강한 1장 vs 싼 2~3장」로 갈림
+      const P = AU.PRICE, tally = {}; for (let x = 1; x <= 5; x++) for (let y = x; y <= 5; y++) for (let z = y; z <= 5; z++) { const pr = [P[x], P[y], P[z]]; let best = 0; for (let m = 1; m < 8; m++) { const s = [0, 1, 2].filter(j => m >> j & 1); if (s.reduce((t, j) => t + pr[j], 0) <= 130) best = Math.max(best, s.length); } tally[best] = (tally[best] || 0) + 1; }
+      ok('상점 경제: 코인 130 · 가격 40/55/75/100/130 · 프리즘 없음 · 조합 구매 정확한 차감 · 모자라면 거절', priceOk && rows.every(x => x[2]),
+        `가격 ${[1, 2, 3, 4, 5].map(g => AU.PRICE[g]).join('/')} · 코인 ${AU.MIDBOSS_COINS} | ` + rows.map(x => `${x[0]}: ${x[1]}${x[2] ? '' : '(X)'}`).join(' | ') + ` | 35가지 묶음의 최대 구매 장수 ${JSON.stringify(tally)}`);
+    }
+    // 19-2 · 단계 카드 다음 단계 등장(데이터 STAGE_ODDS): 상점에서 더 자주, 그래도 확정은 아님
+    {
+      const b = RS.newBuild(), N = 3000, rate = (n, src) => { delete b.stacks.afterimage; b.augs = []; for (let k = 0; k < n; k++) RS.addAugment(b, 'afterimage'); let s = 0; for (let k = 0; k < N; k++) if (RS.rollOffer(b, src).includes('afterimage')) s++; return s / N; };
+      const r0 = rate(0, 'shop'), r1 = rate(1, 'shop'), r2 = rate(2, 'shop'), m1 = rate(1, 'midboss');
+      ok('단계 카드: 보유하면 상점에 다음 단계가 더 자주 (확정 아님 · 데이터)', !!AU.STAGE_ODDS && r1 > r0 * 1.4 && r2 > r0 * 1.4 && r1 < 0.6 && r2 < 0.6 && m1 < r1,
+        `상점 등장: 미보유 ${(r0 * 100).toFixed(1)}% · I 보유→II ${(r1 * 100).toFixed(1)}% · II 보유→III ${(r2 * 100).toFixed(1)}% · 중간 보스(I 보유) ${(m1 * 100).toFixed(1)}% · STAGE_ODDS ${JSON.stringify(AU.STAGE_ODDS.shop)}`);
+    }
+    // 19-3 · 비밀방 단서(12/25): 정리 뒤 힌트 문구(알림 + 목표 안내) · 구르기로 부딪혀도 열림(가까이만)
+    {
+      for (let i = 0; i < 40 && !A.RUN.list.some(r => r.type === 'secret'); i++) await freshRun();
+      const R2 = A.RUN, sc = R2.list.find(r => r.type === 'secret'), host = sc && R2.list.find(r => r.secretDir && r.doors[r.secretDir] === sc.key);
+      if (!sc) ok('비밀방 힌트 · 구르기', false, '40판 동안 비밀방 없음');
+      else {
+        A.P.hp = A.P.maxHp = 1e6; A.enterRoom(host.key, from(host)); A.tick(150);
+        const before = document.querySelector('.rh-goal')?.textContent || '';
+        killAll(); const at = RM.secretDoorAt(host), inX = Math.sign(at.x), inZ = Math.sign(at.z);
+        walkTo(at.x - inX * 6, at.z - inZ * 6); A.tick(120);
+        const toastTxt = document.getElementById('mapToast').textContent, toastOn = document.getElementById('mapToast').classList.contains('on'), goal = document.querySelector('.rh-goal')?.textContent || '';
+        const yaw = Math.atan2(at.x - A.P.pos.x, at.z - A.P.pos.z);
+        A.setAim(yaw); A.tick(1); A.act('dash'); A.tick(30); const farDash = sc.found;           // 6m 밖에서 구르면 (끝나도 2.6m 밖) 안 열림
+        walkTo(at.x - inX * 2.2, at.z - inZ * 2.2); A.tick(3); A.setAim(Math.atan2(at.x - A.P.pos.x, at.z - A.P.pos.z)); A.tick(1); A.act('dash'); A.tick(30); A.setAim(null);
+        const opened = sc.found, goalAfter = document.querySelector('.rh-goal')?.textContent || '';
+        ok('비밀방: 정리 뒤 힌트(알림·목표 안내) · 가까이에서 구르면 열림 · 멀리선 안 열림', !before.includes(RM.SECRET_HINT) && toastOn && toastTxt === RM.SECRET_HINT && goal.includes(RM.SECRET_HINT) && !farDash && opened && !goalAfter.includes(RM.SECRET_HINT),
+          `정리 전 목표 「${before.slice(0, 24)}」 · 알림 「${toastTxt}」(${toastOn}) · 목표 「${goal.slice(0, 40)}」 · 멀리 구르기 ${farDash ? '열림(X)' : '안 열림'} · 가까이 구르기 ${opened} · 찾은 뒤 목표 「${goalAfter.slice(0, 24)}」`);
+      }
+    }
+
+    // 20 · 다섯 직업이 실제 전투방에서 진짜 연타로 두 웨이브를 정리 (증강 몇 장을 든 채)
+    for (const cls of ['spear', 'dual', 'chain', 'crusher', 'cutter']) {
+      await freshRun(cls); A.P.hp = A.P.maxHp = 1e6;
+      const b = A.RUN.build; for (const id of ['whetstone', 'quickwrap', 'hawkeye', 'afterimage']) RS.addAugment(b, id);
+      const r = A.RUN.list.find(x => x.type === 'fight' && x.depth === 1);
+      A.enterRoom(r.key, from(r)); A.tick(150);
+      let swings = 0, sawW2 = false;
+      for (let i = 0; i < 900 && !A.raid.clear; i++) {
+        const e = alive().filter(x => x.state !== 'rise')[0];
+        if (!e) { A.tick(10); continue; }
+        if (A.raid.waveI === 1) sawW2 = true;
+        const [ex, ez] = ahead(1.3); e.pos.set(ex, 0, ez); e.prev.copy(e.pos);
+        A.act('light'); A.tick(8); swings++;
+      }
+      ok(`직업 ${cls} 전투방 2웨이브 실전 정리`, A.raid.clear && r.cleared && sawW2, `휘두름 ${swings}번 · 정리 ${A.raid.clear}`);
+    }
+
+    // 한 판 전체(봇): 입구 → 문을 걸어서 지나며 모든 방(중간 보스 → 카드 하나 · 상점 구매 · 비밀방 찾기) → 최종 보스 → 클리어
+    {
+      let tries = 0; do { await freshRun('spear'); } while (!A.RUN.list.some(r => r.type === 'secret') && ++tries < 30);
+      A.P.hp = A.P.maxHp = 1e6;
+      R = A.RUN; const b = R.build, log = []; let wolf = false, stuck = '', bought = 0, picked = 0;
+      const through = async s => {
+        const r = A.RUN.room, horiz = s === 'N' || s === 'S', sign = s === 'N' || s === 'W' ? -1 : 1, was = r.key;
+        if (horiz) walkTo(0, sign * (r.hd + 1.2)); else walkTo(sign * (r.hw + 1.2), 0);
+        A.tick(1); await wait(320); A.tick(2);
+        if (A.RUN.room.key === was) stuck = `${was} → ${s} (${A.doorState(s)})`;
+        return A.RUN.room.key !== was;
+      };
+      const takeCard = c => { if (!c) return false; standBy(c, 1); pressG(); A.tick(60); return true; };
+      const play = () => {
+        const r = A.RUN.room; A.tick(80);
+        if (!r.cleared) killAll(12);
+        A.tick(60); waitCards();
+        if (r.type === 'elite' || r.type === 'secret') { if (takeCard(CD.LIVE[0])) picked++; }
+        if (r.type === 'shop') for (const c of [...CD.LIVE].sort((x, y) => x.of.price[x.i] - y.of.price[y.i])) if (c.of.price[c.i] <= b.coins) { takeCard(c); bought++; }
+        if (r.secretDir && !A.RUN.rooms[r.doors[r.secretDir]].found) { const at = RM.secretDoorAt(r); walkTo(at.x - Math.sign(at.x) * 1.4, at.z - Math.sign(at.z) * 1.4); A.tick(2); A.act('light'); A.tick(40); }
+        if (A.enemies.some(e => e.kind === 'monster')) wolf = true;
+        if (!log.includes(r.key)) log.push(r.key);
+      };
+      // 방 그래프에서 길 찾기 (찾지 못한 비밀방 문은 길이 아님)
+      const pathTo = key => {
+        const prev = { [A.RUN.room.key]: null }, q = [A.RUN.room];
+        while (q.length) { const r = q.shift(); for (const s in r.doors) { const o = R.rooms[r.doors[s]]; if (o.type === 'secret' && !o.found && r.type !== 'secret') continue; if (!(o.key in prev)) { prev[o.key] = [r.key, s]; q.push(o); } } }
+        if (!(key in prev)) return null; const p = []; for (let k = key; prev[k]; k = prev[k][0]) p.unshift(prev[k][1]); return p;
+      };
+      play();
+      for (let guard = 0; guard < 40; guard++) {
+        const midDown = R.list.every(r => r.type !== 'elite' || r.cleared);
+        const todo = R.list.filter(r => r.type !== 'boss' && !log.includes(r.key) && !(r.type === 'secret' && !r.found) && (r.type !== 'shop' || midDown));
+        if (!todo.length) break;
+        const ps = todo.map(r => [r, pathTo(r.key)]).filter(x => x[1]).sort((x, y) => x[1].length - y[1].length);
+        if (!ps.length) break;
+        let okWalk = true; for (const s of ps[0][1]) if (!await through(s)) { okWalk = false; break; }
+        if (!okWalk) break;
+        play();
+      }
+      const leftBefore = A.fightsLeft(), path = pathTo(R.list.find(r => r.type === 'boss').key) || [];
+      for (const s of path) if (!await through(s)) break;
+      const atBoss = A.RUN.room.type === 'boss'; A.tick(240);
+      for (let k = 0; k < 12 && !A.raid.clear; k++) { for (const e of alive()) A.damageEnemy(e, 1e7, V(0, 1), 1); A.tick(200); }
+      for (let k = 0; k < 400 && document.getElementById('overlay').hidden; k++) A.tick(1);
+      const won = !document.getElementById('overlay').hidden && /CLEAR/.test(document.getElementById('ovTitle').textContent);
+      const visited = R.list.filter(r => r.visited).length, sec = R.list.find(r => r.type === 'secret');
+      ok('한 판 전체: 입구 → 모든 방(중간 보스 카드 · 상점 구매 · 비밀방) → 최종 보스 → 클리어 (문을 걸어서 이동)', won && atBoss && leftBefore === 0 && visited === R.list.length && R.list.length >= 8 && picked >= 1 + (sec ? 1 : 0) && bought >= 1 && b.augs.length >= 2 && !wolf && !stuck,
+        `방 ${visited}/${R.list.length} (${R.list.map(r => r.type[0] + (r.visited ? '' : '?')).join('')}) · 고른 카드 ${picked} · 산 카드 ${bought} · 증강 ${b.augs.map(id => AU.nameAt(AU.AUGMENTS[id], b.stacks[id]) + (AU.AUGMENTS[id].levels ? '' : '×' + b.stacks[id])).join(', ')} · 남은 코인 ${b.coins} · 비밀방 ${sec ? (sec.found ? '찾음' : '못 찾음') : '없음'} · 늑대 ${wolf ? '나옴(X)' : '없음'}${stuck ? ' · 막힘 ' + stuck : ''}`);
+      A.toTitle();
+    }
+    Math.random = rnd0;
+  }
+
   // 7 · 보관 코드: 철갑 늑대 사냥(게임 흐름에서는 빠짐, 12/23). 부위·공격·두뇌는 범용 보스 시스템으로 다시 쓰므로 계속 검사한다.
   //   사냥 메뉴(퀘스트·대장간 탭)를 누르는 검사가 있어 이 구간에서만 콘텐츠 스위치를 켠다
   const CT7 = await import('/game/data/content.js');
-  if (only === 'run') {} else if (A.GAME) {
+  if (only === 'run' || only === 'rogue') {} else if (A.GAME) {
     CT7.CONTENT.hunt = true;
     const V = (x, z) => new A.THREE.Vector3(x, 0, z);
     const AT = await import('/game/monster/attacks.js'), LK = await import('/game/systems/lockon.js'), HU = await import('/game/hunt.js');

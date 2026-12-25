@@ -42,6 +42,7 @@ body.lbox .lb{height:12vh}
 .tl{top:calc(16px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));display:grid;gap:6px;width:min(240px,46vw)}
 .tr{top:calc(16px + env(safe-area-inset-top,0px));right:calc(16px + env(safe-area-inset-right,0px));display:flex;gap:20px;text-align:right;align-items:flex-start}
 .tr .stat{display:grid;gap:2px}
+.tr .stat[hidden]{display:none}
 .tr b{font-family:var(--f-display);font-weight:700;font-size:28px;line-height:1;color:var(--ink);letter-spacing:.01em;font-variant-numeric:tabular-nums}
 .bar{height:8px;background:var(--line);position:relative;overflow:hidden;clip-path:polygon(0 0,100% 0,calc(100% - 6px) 100%,0 100%)}
 .bar i{position:absolute;inset:0;transform-origin:left;background:var(--ember);transition:transform .15s}
@@ -109,6 +110,8 @@ body.lbox .lb{height:12vh}
 #banner.show{animation:banner 2.2s ease-out forwards}
 #banner b{display:block;font-family:var(--f-display);font-weight:800;font-size:clamp(44px,9vw,84px);letter-spacing:.04em;line-height:1;color:var(--ink)}
 #banner span{font-family:var(--f-body);font-size:14px;color:var(--ember)}
+#banner.up.show{animation-duration:1.5s}#banner.up b{font-size:clamp(28px,5.5vw,52px)}#banner.up span{font-size:12px}
+@media (min-width:900px) and (hover:hover){#banner.up{top:13%}}
 @keyframes banner{0%{opacity:0;letter-spacing:.3em}15%{opacity:1;letter-spacing:.04em}75%{opacity:1}100%{opacity:0}}
 
 .keys{bottom:calc(16px + env(safe-area-inset-bottom,0px));left:calc(16px + env(safe-area-inset-left,0px));right:calc(16px + env(safe-area-inset-right,0px));display:flex;flex-wrap:wrap;gap:6px 16px;text-transform:none;letter-spacing:.02em;font-size:12px}
@@ -250,7 +253,12 @@ body.editing .hud,body.editing #touch,body.editing #mute,body.editing #pauseBtn{
 .mm-grid s{background:rgba(236,230,218,.25)}
 .mm-grid i{width:22px;height:15px;box-sizing:border-box;border:1px solid rgba(236,230,218,.22);background:rgba(255,255,255,.03)}
 .mm-grid i.v{background:#2a2e38;border-color:rgba(236,230,218,.4)}
-.mm-grid i.mini:not(.c)::after{content:'';position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;background:var(--ember);transform:rotate(45deg)}
+.mm-grid i.elite:not(.c)::after{content:'';position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;background:var(--ember);transform:rotate(45deg)}
+.mm-grid i.fight:not(.c)::after{content:'';position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:rgba(236,230,218,.55)}
+.mm-grid i.shop{border-color:rgba(255,194,74,.55)}
+.mm-grid i.shop:not(.t)::after{content:'';position:absolute;left:50%;top:50%;width:6px;height:5px;margin:-2.5px 0 0 -3px;background:#ffc24a}
+.mm-grid i.secret{border-color:rgba(178,122,255,.6)}
+.mm-grid i.secret:not(.t)::after{content:'';position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;background:#b27aff;transform:rotate(45deg)}
 .mm-grid i.boss{border-color:#a8322a;background:rgba(160,40,30,.28)}
 .mm-grid i.boss::after{content:'';position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:#e2482a}
 .mm-grid i.cur{border-color:var(--ember);background:rgba(255,122,42,.35);box-shadow:0 0 10px rgba(255,122,42,.45)}
@@ -333,8 +341,12 @@ body.bright .keys{color:var(--ink)}
 .pcards span{font-family:var(--f-mono);letter-spacing:.1em;margin-right:4px}
 .pcards i{font-style:normal;color:var(--ink);border:1px solid var(--tc,var(--line));padding:3px 8px}
 @media (max-width:560px){#minimap{top:calc(124px + env(safe-area-inset-top,0px))}.mm-grid{transform:scale(.8);transform-origin:top right}}
-#mapToast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:16;background:#14171f;border:1px solid var(--line);border-left:2px solid var(--ember);padding:10px 16px;font-size:14px;color:var(--ink);pointer-events:none;opacity:0;transition:opacity .25s}
+/* door/region notes: touch screens show them above the thumb controls (#touch is 240px tall), the desktop above the
+   bottom-centre vitals plate, a phone on its side low between the stick and the buttons (its top is full) */
+#mapToast{position:fixed;left:50%;bottom:calc(252px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:16;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center;background:#14171f;border:1px solid var(--line);border-left:2px solid var(--ember);padding:10px 16px;font-size:14px;color:var(--ink);pointer-events:none;opacity:0;transition:opacity .25s}
 #mapToast.on{opacity:1}
+@media (min-width:900px) and (hover:hover){#mapToast{bottom:calc(162px + env(safe-area-inset-bottom,0px))}}
+@media (max-height:520px){#mapToast{bottom:calc(20px + env(safe-area-inset-bottom,0px));max-width:min(400px,calc(100vw - 2 * (232px + env(safe-area-inset-right,0px))));font-size:13px;padding:8px 12px}}
 /* pause menu */
 #pauseBtn{position:fixed;pointer-events:auto;top:calc(100px + env(safe-area-inset-top,0px));right:calc(16px + env(safe-area-inset-right,0px));background:none;border:1px solid var(--line);color:var(--dim);font-family:var(--f-mono);font-size:10px;letter-spacing:.1em;padding:4px 8px;cursor:pointer}
 #pauseBtn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
@@ -412,6 +424,7 @@ body.bright .keys{color:var(--ink)}
       <button type="button" class="pitem" id="pBack">돌아가기 <kbd>ESC</kbd></button>
     </div>
   </div>
+  <div class="pitems" id="pItems" hidden aria-label="보유 증강"></div>
 </div>
 <div id="minimap" class="hud" hidden aria-label="던전 지도"><div class="mm-grid"></div><span class="mm-cap"></span></div>
 <div id="fade"></div>
@@ -445,7 +458,7 @@ body.bright .keys{color:var(--ink)}
   <div class="panel">
     <div class="eyebrow" id="ovEyebrow">던전 · 보스 레이드</div>
     <h1 id="ovTitle">ARC<br><em>LANCER</em></h1>
-    <p id="ovText">지역을 골라 원정을 떠나세요. 방마다 지키는 중간 보스를 모두 쓰러뜨리면 가장 깊은 곳의 봉인이 풀립니다.</p>
+    <p id="ovText">지역을 골라 원정을 떠나세요. 중간 보스를 쓰러뜨리면 방 안에 증강 카드 3장이 나타납니다. 다가가 살펴보고 하나를 고르세요. 코인으로는 상점의 카드를 삽니다. 전투 방과 중간 보스를 모두 정리하면 보스의 봉인이 풀립니다.</p>
     <dl class="ctl" id="ovCtl"></dl>
     <div class="result" id="ovResult" hidden>
       <div><span id="rWaveL">도달 페이즈</span><b id="rWave">0</b></div>
@@ -3017,10 +3030,10 @@ function renderKeys() {
   const S = skillSet(), K = ['Q', 'E', 'R'];
   $('keys').innerHTML = '<span><kbd>WASD</kbd><kbd>방향키</kbd>이동</span><span><kbd>좌클릭</kbd><kbd>F</kbd>' + CLS.hits + '연격</span>'
     + S.map((s, i) => `<span><kbd>${K[i]}${s[4] ? ' 길게' : ''}</kbd>${s[1]}</span>`).join('')
-    + '<span><kbd>Space</kbd>회피</span><span><kbd>Shift</kbd>달리기</span><span><kbd>ESC</kbd>메뉴</span>';
+    + '<span><kbd>Space</kbd>회피</span><span><kbd>Shift</kbd>달리기</span><span><kbd>G</kbd>카드 획득</span><span><kbd>ESC</kbd>메뉴</span>';
   $('ovCtl').innerHTML = '<dt><kbd>WASD</kbd> <kbd>방향키</kbd></dt><dd>이동 · 방향키로 움직이면 가까운 적을 자동 조준</dd><dt><kbd>좌클릭</kbd> <kbd>F</kbd></dt><dd>기본 공격 ' + CLS.hits + '연격</dd>'
     + S.map((s, i) => `<dt><kbd>${K[i]}</kbd>${s[4] ? ' 길게' : ''}</dt><dd><b>${s[1]}</b> · ${s[3]}</dd>`).join('')
-    + '<dt><kbd>Space</kbd></dt><dd>회피(구르는 동안 무적)</dd><dt><kbd>Shift</kbd></dt><dd>누르고 있으면 달리기</dd>';
+    + '<dt><kbd>Space</kbd></dt><dd>회피(구르는 동안 무적)</dd><dt><kbd>Shift</kbd></dt><dd>누르고 있으면 달리기</dd><dt><kbd>G</kbd></dt><dd>증강 카드 획득 · 구매 (카드 가까이에서)</dd>';
   document.querySelectorAll('.pad[data-slot]').forEach(p => { p.textContent = S[p.dataset.slot][2]; });
   $('ultName').textContent = S[2][1];
   document.documentElement.style.setProperty('--core', '#' + (CORE_HEX[classId] ?? 0xffd29a).toString(16).padStart(6, '0'));
@@ -3028,7 +3041,7 @@ function renderKeys() {
 let classId = 'spear'; try { const c = localStorage.getItem('arcLancerClass'); if (CLASSES[c]) classId = c; } catch (e) {}
 let CLS = CLASSES[classId];
 const ATK_STATES = new Set(['sweep1', 'sweep2', 'sweep3', 'thrust', 'pierce', 'throw', 'straight', 'smash', 'combo']);
-const atkMul = () => ATK_STATES.has(P.state) ? CLS.spd : 1;
+const atkMul = () => ATK_STATES.has(P.state) ? CLS.spd * (GAME ? GAME.aspdMul() : 1) : 1; // class attack speed × this run's items
 const matWood = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.7, metalness: 0.05 });
 const matSteel = new THREE.MeshStandardMaterial({ color: 0x6d7078, roughness: 0.32, metalness: 0.9, envMapIntensity: 0.8 });
 const matBrass = new THREE.MeshStandardMaterial({ color: 0xa8843e, roughness: 0.35, metalness: 0.9, envMapIntensity: 0.8 });
@@ -3294,6 +3307,7 @@ const FEEL = {
 };
 const ULT_CD = 7;
 const FULL_CD = 30; // seconds between full charges, counted from the release (a cancelled one costs nothing)
+const skillCdMul = () => (GAME ? GAME.cdMul() : 1); // this run's items (모래시계): every skill cooldown above is scaled by it
 const FULL_T = 3, VULN = 1.1; // lancer: seconds to a full charge; damage taken while charging or while the spear is away
 const charging = () => P.state === 'charge' || P.state === 'full';
 const hurtMul = () => P.state === 'full' || (P.spearOut && wheel && wheel.ten) ? VULN : 1;
@@ -3353,7 +3367,7 @@ function doAction(a) {
     setState('throw', DUR.throw); P.chainTimer = 0;
     Snd.servo(0, 0.8, 1.2);
   } else if (a === 'ult') {
-    Snd.play('draw', 0.5); Snd.play('yell', 0.6); setState('ult', DUR.ult); P.ultCd = ULT_CD; P.inv = DUR.ult + 0.1;
+    Snd.play('draw', 0.5); Snd.play('yell', 0.6); setState('ult', DUR.ult); P.ultCd = P.ultMax = ULT_CD * skillCdMul(); P.inv = DUR.ult + 0.1;
     Snd.servo(0, 0.5, 1.4); Snd.crackle(0, 0.3, 0.07);
     flareFX(PM.chest.getWorldPosition(new V3()), 1.5, 0.42, 0.25);
   } else if (a === 'dash') {
@@ -3361,6 +3375,7 @@ function doAction(a) {
     P.relDir.copy(mv.lengthSq() > 0.01 ? mv.normalize() : fwd(P.facing));
     P.facing = Math.atan2(P.relDir.x, P.relDir.z); // the roll is a forward roll: face where it goes
     setState('dash', NC ? ROLL_T : DUR.dash); P.inv = NC ? 0.3 : 0.34; P.dashCd = 0.5; // a new class dives into a forward roll (about 1.9 m)
+    GAME?.onDodge(); // this run's items (잔상 깃털)
     if (!Snd.play('dash', 0.25, rand(1.25, 1.4))) Snd.whoosh(0, 0.18, 1200, 400, 0.22); Snd.servo(0, 1.4, 0.6);
     smokeFX(P.pos.clone().setY(0.2), 3, 0.3, 0.9);
   } else if (a === 'straight') {
@@ -3396,14 +3411,14 @@ function lineTarget(f, len, width) {
 
 function releaseFull() {
   const lvl = P.charge; footRing.release(); stopCharge(); P.groundHit = false;
-  P.attackYaw = P.facing; P.relLevel = lvl; setState('smash', DUR.smash); P.ultCd = FULL_CD;
+  P.attackYaw = P.facing; P.relLevel = lvl; setState('smash', DUR.smash); P.ultCd = P.ultMax = FULL_CD * skillCdMul();
   if (lvl >= 1) Snd.duck(0.13 / atkMul()); else Snd.servo(0, 0.7, 1.2);
 }
 function releaseCharge() {
   const lvl = P.charge; footRing.release(); stopCharge(); P.groundHit = false;
   P.attackYaw = P.facing;
   if (lvl < 0.25) { setState('thrust', DUR.thrust); P.relLevel = 0; Snd.servo(0, 1.1); Snd.whoosh(0.03, 0.15, 900, 3200, 0.22); return; }
-  P.relLevel = lvl; setState('pierce', DUR.pierce); P.chgCd = FEEL.CHARGE_CD; // no more endless boss-breaking charges
+  P.relLevel = lvl; setState('pierce', DUR.pierce); P.chgCd = P.chgMax = FEEL.CHARGE_CD * skillCdMul(); // no more endless boss-breaking charges
   if (lvl >= 0.9) Snd.duck(0.13 / atkMul()); else Snd.servo(0, 0.7, 1.2); // a full charge goes silent just before it lands
 }
 
@@ -3462,9 +3477,9 @@ function damageEnemy(e, dmg, dir, power, part) {
     if (time - glanceT > 0.08) { glanceT = time; Snd.metal(0.22); }
     return false;
   }
-  dmg *= CLS.dmg * (GAME ? GAME.atkMul() : 1); // class damage × the forged weapon (1 with the starting weapon)
-  const crit = Math.random() < CRIT_CHANCE;
-  if (crit) { dmg *= CRIT_MULT; impactFlash(); }
+  dmg *= CLS.dmg * (GAME ? GAME.atkMul() * GAME.bossMul(e) : 1); // class damage × the forged weapon × this run's items (1 with none)
+  const crit = Math.random() < (GAME ? GAME.critChance(CRIT_CHANCE) : CRIT_CHANCE);
+  if (crit) { dmg *= GAME ? GAME.critMult(CRIT_MULT) : CRIT_MULT; impactFlash(); }
   dmgNumber(e, dmg, crit);
   e.hp -= dmg; e.flash = crit ? 0.13 : 0.09; e.hitId = (e.hitId || 0) + 1; e.heat = Math.min(1.4, e.heat + 0.35 + power * 0.06);
   // game feel: squash the body at the moment of impact (held through the hit-stop), then spring back with a stretch
@@ -3502,6 +3517,7 @@ function damageEnemy(e, dmg, dir, power, part) {
 function killEnemy(e, dir) {
   e.dead = true;
   if (e.kind === 'monster') { GAME.killMonster(e, dir); return; } // the body stays for carving
+  GAME?.onKill(e); // this run's items (흡혈 성배) and a coin now and then
   disposeEnemy(e);
   const c = e.pos.clone().setY(1.1 * e.scale);
   burst(c, null, 70, 10, 0.6, 3, 0.9);
@@ -3950,7 +3966,7 @@ function updatePlayer(dt) {
   // stepping backward or sideways away from the aim is slower than running forward, so the feet keep up
   let back = 1;
   if (mv.lengthSq() > 0.01) back = 1 - 0.42 * clamp((angDiff(P.facing, Math.atan2(mv.x, mv.z)) - 1.2) / 0.85, 0, 1);
-  P.wantV.copy(mv).multiplyScalar(6.2 * mul * back);
+  P.wantV.copy(mv).multiplyScalar(6.2 * mul * back * (GAME ? GAME.moveMul() : 1)); // this run's items (바람 장화)
   // on ice the walk only drifts toward where you steer, and keeps going after you let go
   const inside = POOL.length > 0 && !hub && st !== 'dead' && inPool(P.pos);
   P.slip = inside && inRegion('snow'); P.wade = inside && inRegion('coast');
@@ -4800,22 +4816,29 @@ function updateRaid(dt) {
     if (q.master) { // a summoned knight: only while its master stands
       if (q.master.dead || raid.clear || !running) continue;
       const k = makeLancer(false, q.x, q.z); if (k) { k.summoned = true; k.hp = k.maxHp = 60; }
-    } else spawnEnemy(q.type, q.x, q.z);
+    } else { const e = spawnEnemy(q.type, q.x, q.z); if (e && q.hpMul) { e.hp = e.maxHp = Math.round(e.hp * q.hpMul); } } // a deeper fight room: tougher commons
   }
   if (!running || hub || !RUN || !RUN.room) return;
   raid.time += dt;
   if (RUN.hunt) { GAME.huntUpdate(dt); return; } // a hunt runs its own flow (game/hunt.js)
+  if (RUN.kind === 'dungeon') GAME?.runUpdate(dt); // floor items and coins, item timers, the run HUD (game/)
   if (raid.clear) {
     if (raid.clearT < 50) {
       raid.clearT += dt;
       if (raid.mode === 'boss' && raid.clearT > 2.2) { raid.clearT = 99; running = false; showVictory(); }
       // a room boss down: the augment cards rise once the banner has had its moment
-      else if (raid.mode === 'mini' && raid.clearT > 1.4 && P.state !== 'dead') { raid.clearT = 99; if (AUGMENTS) openCards(); }
+      else if (raid.mode === 'elite' && raid.clearT > 1.4 && P.state !== 'dead') { raid.clearT = 99; if (AUGMENTS) openCards(); }
     }
     return;
   }
   if (!raid.spawned) { raid.spawnT -= dt; if (raid.spawnT <= 0) { raid.spawned = true; spawnRoom(); } return; }
-  if (raid.mode === 'mini' && !introBusy && enemies.length === 0 && spawnQueue.length === 0 && P.state !== 'dead') roomCleared();
+  if ((raid.mode === 'elite' || raid.mode === 'fight') && !introBusy && enemies.length === 0 && spawnQueue.length === 0 && P.state !== 'dead') {
+    // a fight room: the next wave rises a beat after the last one falls; the room clears after the last wave
+    if (raid.mode === 'fight' && raid.waves && raid.waveI < raid.waves.length - 1) {
+      raid.waveGap = (raid.waveGap ?? 0.9) - dt;
+      if (raid.waveGap <= 0) { raid.waveGap = null; raid.waveI++; spawnWave(); }
+    } else roomCleared();
+  }
 }
 
 /* ---------------- dungeon: rooms on a grid ----------------
@@ -4838,17 +4861,22 @@ const MINIS = [
 ];
 const MINI_PHASE_AT = 0.5;
 const shuffled = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+/* 로그라이크 2단계(12/23): 8~10 rooms — start, 4–5 'fight', one 'elite' (the mid-boss: coins + three augment cards in
+   the room), one 'shop' (cards on plinths, sealed until the mid-boss falls), 0–1 hidden 'secret' room and the 'boss'.
+   game/systems/rooms.js picks the count and the kinds; without the modules every room is an elite room, as before.
+   The boss door opens once every fight and elite room is clear. */
 function genDungeon() {
-  const K = (x, y) => x + ',' + y;
-  for (let tries = 0; tries < 200; tries++) {
+  const K = (x, y) => x + ',' + y, want = GAME ? GAME.roomCount() : DUN_ROOMS;
+  for (let tries = 0; tries < 300; tries++) {
     const rooms = {}, list = [];
     const add = (x, y, p, dir) => {
-      const r = { key: K(x, y), x, y, doors: {}, depth: p ? p.depth + 1 : 0, type: 'mini', cleared: false, visited: false, seen: false };
+      const r = { key: K(x, y), x, y, doors: {}, depth: p ? p.depth + 1 : 0, type: 'elite', cleared: false, visited: false, seen: false };
       rooms[r.key] = r; list.push(r);
       if (p) { p.doors[dir] = r.key; r.doors[OPP[dir]] = p.key; }
+      return r;
     };
     add(0, 0, null);
-    for (let guard = 0; list.length < DUN_ROOMS && guard < 400; guard++) {
+    for (let guard = 0; list.length < want && guard < 800; guard++) {
       const p = list[Math.floor(Math.random() * list.length)];
       const dir = 'NSEW'[Math.floor(Math.random() * 4)], nx = p.x + DIRS[dir][0], ny = p.y + DIRS[dir][1];
       if (rooms[K(nx, ny)] || Object.keys(p.doors).length >= 3) continue;
@@ -4856,34 +4884,38 @@ function genDungeon() {
       if (Object.values(DIRS).filter(([a, b]) => rooms[K(nx + a, ny + b)]).length > 1) continue;
       add(nx, ny, p, dir);
     }
-    if (list.length < DUN_ROOMS) continue;
+    if (list.length < want) continue;
     const ends = list.filter(r => r.depth > 0 && Object.keys(r.doors).length === 1).sort((a, b) => b.depth - a.depth);
-    if (!ends.length || ends[0].depth < 3) continue;
+    if (!ends.length || ends[0].depth < (want > 8 ? 4 : 3)) continue;
     ends[0].type = 'boss';
     Object.assign(list[0], { type: 'start', cleared: true });
-    // rooms differ in size; the boss arena is the largest
+    if (GAME && !GAME.assignRooms(list)) continue; // too few deep rooms for the mix: grow another map
+    GAME?.placeSecret(rooms, list, add, DIRS, K); // 0–1 secret room behind a fight room's wall (로그라이크 2단계)
+    // rooms differ in size; the boss arena is the largest, the shop and the secret room are small
     const pool = shuffled(MINIS); let i = 0;
-    // more room bosses than rooms: the summoner is always among the ones that show up
-    const nMini = list.filter(r => r.type === 'mini').length, si = pool.findIndex(m => m.id === 'summoner');
-    if (si >= nMini) { const j = Math.floor(Math.random() * nMini); [pool[si], pool[j]] = [pool[j], pool[si]]; }
+    // more room bosses than elite rooms: the summoner is always among the ones that show up
+    const nMini = list.filter(r => r.type === 'elite').length, si = pool.findIndex(m => m.id === 'summoner');
+    if (nMini && si >= nMini) { const j = Math.floor(Math.random() * nMini); [pool[si], pool[j]] = [pool[j], pool[si]]; }
     for (const r of list) {
       // 12/21 about 1.2x bigger, with the camera pulled back
-      r.hw = r.type === 'boss' ? 18 : r.type === 'start' ? 11 : rand(12, 16);
-      r.hd = r.type === 'boss' ? 14 : r.type === 'start' ? 8.5 : rand(9, 12);
-      if (r.type === 'mini') r.mini = pool[i++ % pool.length];
+      r.hw = r.type === 'boss' ? 18 : r.type === 'start' ? 11 : r.type === 'shop' ? 10 : r.type === 'secret' ? 8 : rand(12, 16);
+      r.hd = r.type === 'boss' ? 14 : r.type === 'start' ? 8.5 : r.type === 'shop' ? 7.5 : r.type === 'secret' ? 6.5 : rand(9, 12);
+      if (r.type === 'elite') r.mini = pool[i++ % pool.length];
     }
     return { rooms, list };
   }
   throw new Error('dungeon generation failed');
 }
 let RUN = null;
-const minisLeft = () => RUN.list.filter(r => r.type === 'mini' && !r.cleared).length;
-const miniTotal = () => RUN.list.filter(r => r.type === 'mini').length;
+// rooms with a fight in them (일반 전투 + 엘리트): all of them must be cleared before the boss door opens
+const isFightRoom = r => r.type === 'fight' || r.type === 'elite';
+const fightsLeft = () => RUN.list.filter(r => isFightRoom(r) && !r.cleared).length;
+const fightTotal = () => RUN.list.filter(isFightRoom).length;
 function newRun() {
   const d = genDungeon();
   // kind: 'dungeon' | 'camp' | 'hunt' (game/systems/run.js). build = this run's own growth (items, coins…), never saved
   RUN = { kind: 'dungeon', region: regionId, rooms: d.rooms, list: d.list, cur: null, room: null, boss: BOSSES[0], build: GAME ? GAME.newBuild() : null };
-  score = 0; P.maxHp = CLS.hp + (GAME ? GAME.hpBonus() : 0); P.hp = P.maxHp; P.ultCd = 0;
+  score = 0; P.maxHp = CLS.hp + (GAME ? GAME.hpBonus() : 0); P.hp = P.maxHp; P.ultCd = 0; P.ultMax = P.chgMax = 0;
   raid = { mode: 'none', clear: true, clearT: 99, time: 0, spawnT: 0, spawned: true, chip: 1, depth: 0 };
 }
 
@@ -5450,14 +5482,14 @@ function buildRoom(r) {
   for (const s of ['N', 'S', 'E', 'W']) {
     const horiz = s === 'N' || s === 'S', L = (horiz ? hw : hd) + WALL_T;
     const off = horiz ? (s === 'N' ? -hd - WALL_T / 2 : hd + WALL_T / 2) : (s === 'W' ? -hw - WALL_T / 2 : hw + WALL_T / 2);
-    const parts = r.doors[s] ? [[-L, -DOOR_W / 2], [DOOR_W / 2, L]] : [[-L, L]];
+    const door = hasDoor(r, s), parts = door ? [[-L, -DOOR_W / 2], [DOOR_W / 2, L]] : [[-L, L]];
     wh = OPT.pixel && (s === 'N' || s === 'W') ? BACK_WALL_H : WALL_H;
-    if (r.doors[s] && wh > WALL_H && !open) { // lintel over the doorway
+    if (door && wh > WALL_H && !open) { // lintel over the doorway
       const li = new THREE.Mesh(new THREE.BoxGeometry(horiz ? DOOR_W : WALL_T, wh - 1.6, horiz ? WALL_T : DOOR_W), brickMat);
       li.position.set(horiz ? 0 : off, 1.6 + (wh - 1.6) / 2, horiz ? off : 0); li.castShadow = true; roomGroup.add(li);
     }
     if (!open) for (const [a, b] of parts) horiz ? box(b - a, WALL_T, (a + b) / 2, off) : box(WALL_T, b - a, off, (a + b) / 2);
-    if (!r.doors[s]) continue;
+    if (!door) continue;
     const g = new THREE.Group(); g.position.set(horiz ? 0 : off, 0, horiz ? off : 0); g.rotation.y = horiz ? 0 : Math.PI / 2; roomGroup.add(g);
     // local +z points into the room for N/W doors, -z for S/E
     const inward = s === 'N' || s === 'W' ? 1 : -1, gate = buildGate(g, inward, wh > WALL_H);
@@ -5468,16 +5500,24 @@ function buildRoom(r) {
   if (!OPT.pixel) for (const t of TORCH) t.g.visible = false;
   if (r.type === 'camp') { dressCamp(r); if (doorMesh.N) { doorMesh.N.k = 1; doorMesh.N.bars.visible = false; } } // the gate stands open
   else if (open) buildOutdoor(r); else if (OPT.pixel) dressRoom(r);
+  // the room's kind shows on the floor (game/systems/rooms.js): a pedestal ringed in gold, a red sigil for an elite
+  if (GAME && RUN.kind === 'dungeon') GAME.dressRoom(r, roomGroup);
+  if (r.type === 'shop' && SC.chest && !open) for (const x of [-2.4, 2.4]) { const c = scClone('chest'); c.position.set(x, 0, -r.hd + 0.7); roomGroup.add(c); }
 }
 function buildRoomIfAny() { if (RUN && RUN.room) buildRoom(RUN.room); }
-// 'open' once the room is clear; the boss door stays 'seal'ed while any mid-boss lives
+// a secret room's door is plain wall until it is found (game/systems/rooms.js updateSecret)
+const hasDoor = (r, s) => { const o = r.doors[s] && RUN.rooms[r.doors[s]]; return !!o && !(o.type === 'secret' && !o.found && r.type !== 'secret'); };
+const midbossDown = () => RUN.list.every(x => x.type !== 'elite' || x.cleared);
+// 'open' once the room is clear; the boss door stays 'seal'ed while any fight room is left, the shop's until the mid-boss falls
 function doorState(s) {
   const r = RUN.room, to = RUN.rooms[r.doors[s]];
   if (!r.cleared) return 'lock';
+  if (to.type === 'shop' && !midbossDown()) return 'seal';
   // a room boss just fell: the doors wait for the augment cards (leaving in that 1.4 s used to lose them for good)
-  if (raid.mode === 'mini' && raid.clear && raid.clearT < 50) return 'lock';
-  return to.type === 'boss' && minisLeft() > 0 ? 'seal' : 'open';
+  if (raid.mode === 'elite' && raid.clear && raid.clearT < 50) return 'lock';
+  return to.type === 'boss' && fightsLeft() > 0 ? 'seal' : 'open';
 }
+const sealNote = s => RUN.rooms[RUN.room.doors[s]].type === 'shop' ? '봉인된 상점 · 중간 보스를 쓰러뜨리면 열립니다' : `봉인된 문 · 정리하지 않은 전투 방 ${fightsLeft()}개가 남아 있어요`;
 function updateDoors(dt) {
   if (!RUN || !RUN.room) return;
   const wave = 0.5 + 0.5 * Math.sin(time * 3.4);
@@ -5487,7 +5527,7 @@ function updateDoors(dt) {
     if (st === 'open' && m.k === 0) { if (Snd.play('door', 0.5, 0.8)) Snd.play('latch', 0.6, 0.8); else Snd.thud(0.7); Snd.crackle(0, 0.5, 0.05); shake = Math.min(1, shake + 0.12); }
     if (st === 'open') m.k = Math.min(1, m.k + dt / 0.8);
     m.bars.visible = m.k < 1; m.bars.position.y = -m.drop * m.k * m.k;
-    m.seal.visible = boss && minisLeft() > 0; m.gem.material = m.seal.visible ? sealMat : lockMat;
+    m.seal.visible = (boss && fightsLeft() > 0) || (RUN.rooms[RUN.room.doors[s]].type === 'shop' && !midbossDown()); m.gem.material = m.seal.visible ? sealMat : lockMat;
     m.arrow.material = st !== 'open' ? ARROW.shut : boss ? ARROW.boss : ARROW.open;
   }
 }
@@ -5501,11 +5541,11 @@ function confine(p, rad, isPlayer) {
     const horiz = s === 'N' || s === 'S', sign = s === 'N' || s === 'W' ? -1 : 1, lim = (horiz ? r.hd : r.hw) - rad;
     const along = horiz ? p.x : p.z, v = horiz ? p.z : p.x;
     if (v * sign <= lim) continue;
-    const inGap = r.doors[s] && Math.abs(along) < DOOR_W / 2 - rad * 0.6;
+    const inGap = hasDoor(r, s) && Math.abs(along) < DOOR_W / 2 - rad * 0.6;
     if (isPlayer && inGap) {
       const st = doorState(s);
       if (st === 'open') { if (v * sign > lim + rad + 0.5) out = s; continue; }
-      if (st === 'seal' && time - sealHintT > 2.5) { sealHintT = time; toast(`봉인된 문 · 중간 보스 ${minisLeft()}명이 남아 있어요`); }
+      if (st === 'seal' && time - sealHintT > 2.5) { sealHintT = time; toast(sealNote(s)); }
     }
     if (horiz) p.z = sign * lim; else p.x = sign * lim;
   }
@@ -5558,43 +5598,77 @@ function resetRun(why, keepScene) {
   $('fade').classList.remove('on'); moving = false;
 }
 function enterRoom(key, from) {
+  // items and coins still on the floor stay with the room they were left in (game/systems/rooms.js) — noted before the floor is cleared
+  if (GAME && RUN.kind === 'dungeon' && RUN.room && RUN.room.key !== key) GAME.leaveRoom(RUN.room);
   const r = RUN.rooms[key]; RUN.cur = key; RUN.room = r; r.visited = true;
-  for (const s in r.doors) RUN.rooms[r.doors[s]].seen = true;
+  for (const s in r.doors) if (hasDoor(r, s)) RUN.rooms[r.doors[s]].seen = true;
   clearArena(); buildRoom(r);
   // arrive just inside the door we came through, facing into the room
   if (from) { const [dx, dz] = DIRS[from]; P.pos.set(dx * (r.hw - 1.4), 0, dz * (r.hd - 1.4)); P.facing = Math.atan2(-dx, -dz); }
   else { P.pos.set(0, 0, 0); P.facing = Math.PI; }
   P.kv.set(0, 0, 0); P.vel.set(0, 0, 0); P.walkV.set(0, 0, 0); P.inv = 0; P.charge = 0; setState('idle'); camTarget.copy(P.pos);
   const fight = !r.cleared;
-  Object.assign(raid, { mode: r.type, clear: !fight, clearT: 99, spawnT: r.type === 'boss' ? 1.0 : 0.7, spawned: !fight, chip: 1, barOf: null, depth: r.depth, boss: r.type === 'boss' ? RUN.boss : null });
-  wave = r.type === 'boss' ? 1 : `${miniTotal() - minisLeft()}/${miniTotal()}`;
-  $('stageL').textContent = r.type === 'boss' ? 'Phase' : '중간 보스';
+  Object.assign(raid, { mode: r.type, clear: !fight, clearT: 99, spawnT: r.type === 'boss' ? 1.0 : 0.7, spawned: !fight, chip: 1, barOf: null, depth: r.depth, boss: r.type === 'boss' ? RUN.boss : null, waves: null, waveI: 0, waveGap: null });
+  if (RUN.kind === 'dungeon') {
+    wave = r.type === 'boss' ? 1 : `${fightTotal() - fightsLeft()}/${fightTotal()}`;
+    $('stageL').textContent = r.type === 'boss' ? 'Phase' : '정리';
+    $('stageL').parentElement.hidden = true; // the run HUD (top-left) and the boss bar already say this; `wave` still counts for the pause title and tests
+    GAME?.enterRoom(r); // the cards still lying in this room (mid-boss · shop · secret room), never rolled twice
+  }
   $('overlay').hidden = true; $('pause').hidden = true; paused = false; $('pauseBtn').hidden = false;
   running = true; canvas.focus();
   renderMinimap();
-  if (r.type === 'start' && !from) { const T = REGIONS[RUN.region]; $('bannerT').textContent = T.enter; $('bannerS').textContent = (T.rule ? T.rule + ' · ' : '') + `중간 보스 ${miniTotal()}명을 쓰러뜨리면 보스의 봉인이 풀립니다`; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
+  const show = (t, s) => { $('bannerT').textContent = t; $('bannerS').textContent = s; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); };
+  if (r.type === 'start' && !from) { const T = REGIONS[RUN.region]; show(T.enter, (T.rule ? T.rule + ' · ' : '') + `전투 방 ${fightTotal() - 1}개와 중간 보스를 모두 정리하면 보스의 봉인이 풀립니다`); }
+  else if (r.type === 'shop') show('상점', GAME?.offerLeft(r) ? `카드에 다가가 살펴보고 코인으로 구매하세요 · 나가면 진열이 사라집니다` : '진열이 끝났습니다');
+  else if (r.type === 'secret') show('비밀 방', GAME?.offerLeft(r) ? '특별한 증강 카드 중 하나를 무료로 고르세요' : '비어 있습니다');
 }
 // the mid-boss takes the far side of the room from the door the player came in by; guards fan out around it
 function spawnRoom() {
   const r = RUN.room, far = new V3(-P.pos.x, 0, -P.pos.z).multiplyScalar(0.6);
   if (far.length() < 2) far.set(0, 0, -r.hd * 0.45);
   if (r.type === 'boss') { spawnEnemy('boss', far.x, far.z); return; }
-  const m = r.mini, early = r.depth <= 1;
+  if (r.type === 'fight') { raid.waves = GAME ? GAME.wavesFor(r) : [[{ type: 'sword' }, { type: 'sword' }], [{ type: 'brute' }]]; raid.waveI = 0; spawnWave(); return; }
+  // an elite room: one of the MINIS room bosses. Elite rooms start at depth 2: the shallow ones fight one phase
+  const m = r.mini, early = r.depth <= 2;
   makeLancer(false, far.x, far.z, { ...m, phases: early ? 1 : 2, kit: m.k1, kit2: m.k2, dmg: early ? 10 : 13,
-    hp: Math.round(m.hp * (early ? 0.7 : 1 + 0.1 * (r.depth - 2))) });
+    hp: Math.round(m.hp * (early ? 0.75 : 1 + 0.1 * (r.depth - 3))) });
   // no escorts: a room boss fights alone unless summoning is its own pattern (검은 깃발 군주)
-  $('bannerT').textContent = m.name; $('bannerS').textContent = early ? `초반 보스 · ${m.desc}` : `중간 보스 · 2 페이즈 · ${m.desc}`;
+  $('bannerT').textContent = m.name; $('bannerS').textContent = early ? `엘리트 · ${m.desc}` : `엘리트 · 2 페이즈 · ${m.desc}`;
   const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
   Snd.servo(0, 0.45, 1.5); Snd.play('drop', 0.45);
 }
+/* a fight room's wave: the commons rise one after another from the floor, spread over the far half of the room and never
+   right on top of the heroine. The second wave is announced; the first comes in with the room */
+function spawnWave() {
+  const r = RUN.room, list = raid.waves[raid.waveI] || [], n = list.length;
+  const base = Math.atan2(-P.pos.x, -P.pos.z) || 0;
+  list.forEach((q, i) => {
+    let x = 0, z = 0;
+    for (let k = 0; k < 12; k++) {
+      const a = base + (i - (n - 1) / 2) * 0.75 + rand(-0.25, 0.25), d = rand(0.45, 0.8);
+      x = clamp(Math.sin(a) * r.hw * d, -r.hw + 1.5, r.hw - 1.5); z = clamp(Math.cos(a) * r.hd * d, -r.hd + 1.5, r.hd - 1.5);
+      if (Math.hypot(x - P.pos.x, z - P.pos.z) > 4.5) break;
+    }
+    spawnQueue.push({ t: 0.15 + i * 0.22, type: q.type, x, z, hpMul: q.hpMul });
+  });
+  if (raid.waveI > 0) { $('bannerT').textContent = `웨이브 ${raid.waveI + 1}`; $('bannerS').textContent = '마지막 적들이 올라옵니다'; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); }
+  Snd.servo(0, 0.5, 1.2);
+}
 function roomCleared() {
   const r = RUN.room; r.cleared = true; raid.clear = true; raid.clearT = 0;
-  P.hp = Math.min(P.maxHp, P.hp + FIGHT_HEAL);
-  const left = minisLeft();
-  wave = `${miniTotal() - left}/${miniTotal()}`;
+  const heal = r.type === 'fight' ? Math.round(FIGHT_HEAL / 2) : FIGHT_HEAL;
+  P.hp = Math.min(P.maxHp, P.hp + heal);
+  const left = fightsLeft();
+  wave = `${fightTotal() - left}/${fightTotal()}`;
+  // the reward bursts out of the middle of the room and lands on the floor: walk over to take it (game/systems/rooms.js)
+  const got = RUN.kind === 'dungeon' && GAME ? GAME.onRoomClear(r) : null;
   $('bannerT').textContent = '방 정리';
-  $('bannerS').textContent = left ? `체력 +${FIGHT_HEAL} · 남은 중간 보스 ${left}` : `체력 +${FIGHT_HEAL} · 보스의 봉인이 풀렸습니다`;
-  const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  $('bannerS').textContent = `체력 +${heal}` + (got && got.coins ? ` · 코인 +${got.coins} · 증강 카드 ${got.cards}장` : '') + (left ? ` · 남은 전투 방 ${left}` : ' · 보스의 봉인이 풀렸습니다');
+  if (got && got.cards) $('bannerT').textContent = '중간 보스 격파';
+  // 12/25: cards rise in the middle of the room — the mid-boss banner goes up top, smaller and shorter, so it never sits on them
+  const b = $('banner'); b.classList.remove('show'); b.classList.toggle('up', !!(got && got.cards)); void b.offsetWidth; b.classList.add('show');
+  if (got && got.cards) { clearTimeout(roomCleared.upT); roomCleared.upT = setTimeout(() => b.classList.remove('up'), 1600); }
   if (!Snd.play('clear', 0.45)) Snd.ready(); renderMinimap();
 }
 function startRun() { resetRun('start'); resetFeel(); newRun(); enterRoom(RUN.list[0].key, null); }
@@ -5912,23 +5986,25 @@ addEventListener('keydown', e => {
 // minimap: rooms seen so far on their grid, the current room lit, the boss marked once found
 function renderMinimap() {
   const el = $('minimap'); if (!RUN || RUN.hunt) { el.hidden = true; return; } // a hunt arena is one open room: no map
-  const known = RUN.list.filter(r => r.visited || r.seen), CW = 22, CH = 15, GX = 28, GY = 21;
+  const known = RUN.list.filter(r => (r.visited || r.seen) && !(r.type === 'secret' && !r.found)), CW = 22, CH = 15, GX = 28, GY = 21;
   const xs = known.map(r => r.x), ys = known.map(r => r.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
   let html = '';
   for (const r of known) for (const s of ['E', 'S']) {
-    const o = r.doors[s] && RUN.rooms[r.doors[s]]; if (!o || !(o.visited || o.seen)) continue;
+    const o = r.doors[s] && RUN.rooms[r.doors[s]]; if (!o || !(o.visited || o.seen) || !known.includes(o)) continue;
     const x = (r.x - x0) * GX, y = (r.y - y0) * GY;
     html += s === 'E' ? `<s style="left:${x + CW}px;top:${y + CH / 2 - 1}px;width:${GX - CW}px;height:2px"></s>` : `<s style="left:${x + CW / 2 - 1}px;top:${y + CH}px;width:2px;height:${GY - CH}px"></s>`;
   }
   for (const r of known) {
-    const cls = ['mm', r.type, r.visited ? 'v' : '', r.cleared ? 'c' : '', r.key === RUN.cur ? 'cur' : ''].join(' ');
-    const label = r.type === 'boss' ? '보스' : r.type === 'start' ? '입구' : r.visited ? (r.cleared ? '정리됨' : r.mini.name) : '미탐색';
+    // a shop or secret room keeps its mark until its cards are gone (taken: 't')
+    const taken = (r.type === 'shop' || r.type === 'secret') && r.visited && GAME && !GAME.offerLeft(r) && r.key !== RUN.cur;
+    const cls = ['mm', r.type, r.visited ? 'v' : '', r.cleared ? 'c' : '', taken ? 't' : '', r.key === RUN.cur ? 'cur' : ''].join(' ');
+    const label = r.type === 'boss' ? '보스' : r.type === 'start' ? '입구' : r.type === 'shop' ? '상점' : r.type === 'secret' ? '비밀 방' : r.cleared ? '정리됨' : r.type === 'elite' ? (r.visited ? r.mini.name : '중간 보스') : '전투 방';
     html += `<i class="${cls}" style="left:${(r.x - x0) * GX}px;top:${(r.y - y0) * GY}px" title="${label}"></i>`;
   }
   el.querySelector('.mm-grid').innerHTML = html;
   el.querySelector('.mm-grid').style.width = (Math.max(...xs) - x0) * GX + CW + 'px';
   el.querySelector('.mm-grid').style.height = (Math.max(...ys) - y0) * GY + CH + 'px';
-  el.querySelector('.mm-cap').textContent = `중간 보스 ${miniTotal() - minisLeft()}/${miniTotal()}`;
+  el.querySelector('.mm-cap').textContent = `전투 방 ${fightTotal() - fightsLeft()}/${fightTotal()} · 전체 ${RUN.list.filter(r => r.visited).length}/${RUN.list.length}`;
   el.hidden = false;
 }
 // rival lancer: crouch-coil (Dash) before the thrust, held SlashA before the spin, LeapLand for the boss drop
@@ -6326,7 +6402,7 @@ function updateHUD(dt) {
     $('wave').textContent = wave; $('score').textContent = score.toLocaleString('ko-KR'); $('rtime').textContent = fmtTime(raid.time);
     $('ultTxt').textContent = P.ultCd > 0 ? `${Math.ceil(P.ultCd)}초` : '준비';
   }
-  $('ult').style.transform = `scaleX(${1 - P.ultCd / (skillSet()[2][0] === 'full' ? FULL_CD : ULT_CD)})`;
+  $('ult').style.transform = `scaleX(${1 - P.ultCd / (P.ultMax || (skillSet()[2][0] === 'full' ? FULL_CD : ULT_CD))})`;
   const cb = $('chargeBar'), full = P.state === 'full'; cb.hidden = !full;
   if (full) {
     PM.rig.root.getWorldPosition(_hp); _hp.y += 2.15; _hp.project(camera);
@@ -6334,7 +6410,7 @@ function updateHUD(dt) {
     cb.querySelector('s').style.transform = `scaleX(${P.charge})`; cb.classList.toggle('full', P.charge >= 1);
   }
   // the charge bar: how full while charging; after a release it refills dimly as the cooldown runs out
-  const cdK = P.chgCd > 0 ? 1 - P.chgCd / FEEL.CHARGE_CD : 0;
+  const cdK = P.chgCd > 0 ? 1 - P.chgCd / (P.chgMax || FEEL.CHARGE_CD) : 0;
   const cg = $('chg'), spent = P.chgCd > 0 && P.state !== 'charge';
   cg.style.transform = `scaleX(${P.state === 'charge' ? P.charge : spent ? cdK : 0})`;
   cg.classList.toggle('cd', spent); cg.classList.toggle('back', keyReadyT > 0);
@@ -6354,7 +6430,7 @@ function updateHUD(dt) {
     $('bossName').textContent = info.name;
     // early boss: one phase, no ticks · mid-boss: tick at 50%, "PHASE 1/2" · raid boss: ticks at 33/66%
     const n = info.mini ? 1 : boss ? boss.phaseN : 3;
-    $('bossPhase').textContent = info.monster ? (info.rage ? '분노' : '사냥 대상') : !info.mini ? `PHASE ${n}` : info.phases === 1 ? '초반 보스' : `중간 보스 · PHASE ${info.phaseN}/2`;
+    $('bossPhase').textContent = info.monster ? (info.rage ? '분노' : '사냥 대상') : !info.mini ? `PHASE ${n}` : info.phases === 1 ? '엘리트' : `엘리트 · PHASE ${info.phaseN}/2`;
     bb.classList.toggle('mini', info.mini); bb.classList.toggle('ph1', info.mini && info.phases === 1);
     bb.classList.toggle('mp2', info.mini && info.phaseN >= 2);
     bb.classList.toggle('p2', !info.mini && n === 2); bb.classList.toggle('p3', !info.mini && n >= 3);
@@ -6762,13 +6838,14 @@ function showPausePage(p) {
   disarm();
   const opt = p === 'opt';
   $('pMain').hidden = opt; $('pOptPage').hidden = !opt;
-  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : RUN && RUN.hunt ? `일시 정지 · ${RUN.hunt.name} · 쓰러짐 ${wave}` : raid.mode === 'boss' ? `일시 정지 · 보스 PHASE ${wave}` : `일시 정지 · 중간 보스 ${wave}`;
+  $('pEyebrow').textContent = opt ? '일시 정지 · 옵션' : RUN && RUN.hunt ? `일시 정지 · ${RUN.hunt.name} · 쓰러짐 ${wave}` : raid.mode === 'boss' ? `일시 정지 · 보스 PHASE ${wave}` : `일시 정지 · 전투 방 정리 ${wave}`;
   $('pRestart').dataset.label = RUN && RUN.hunt ? '퀘스트 다시 시작' : '새 원정 시작'; if (!$('pRestart').classList.contains('armed')) $('pRestart').textContent = $('pRestart').dataset.label;
   $('pQuit').dataset.label = RUN && RUN.hunt ? '퀘스트 포기 · 타이틀로' : '타이틀로 나가기'; if (!$('pQuit').classList.contains('armed')) $('pQuit').textContent = $('pQuit').dataset.label;
   $('pTitle').textContent = opt ? 'OPTIONS' : 'PAUSED';
   const owned = (RUN && RUN.cards) || [];
   $('pCards').hidden = opt || !owned.length;
   $('pCards').innerHTML = `<span>보유 증강 ${owned.length}</span>` + owned.map(c => `<i class="tier-${c.tier}">${c.name}</i>`).join('');
+  GAME?.renderPauseItems($('pItems'), opt); // this run's items, their effects and stacks (game/ui/runhud.js)
   (opt ? $('oSound') : $('pResume')).focus();
 }
 function pauseGame() {
@@ -6828,7 +6905,8 @@ function showVictory() {
   // the next region is picked for you; any region can still be chosen below
   const nx = REGION_IDS[REGION_IDS.indexOf(RUN.region) + 1];
   if (nx) pickRegion(nx);
-  $('ovText').textContent = '중간 보스를 모두 쓰러뜨리고 보스의 세 페이즈를 넘겼습니다. ' + (nx ? `다음 지역은 「${REGIONS[nx].name}」입니다.` : '지역을 골라 새 원정을 시작하세요.');
+  const b = RUN.build, nAug = b ? b.augs.reduce((t, id) => t + b.stacks[id], 0) : 0;
+  $('ovText').textContent = '원정 클리어 · 전투 방과 중간 보스를 정리하고 보스의 세 페이즈를 넘겼습니다. ' + (b ? `증강 ${b.augs.length}종 ${nAug}장으로 완성한 빌드. ` : '') + (nx ?`다음 지역 「${REGIONS[nx].name}」이 열렸습니다.` : '지역을 골라 새 원정을 시작하세요.');
   $('minimap').hidden = true;
   $('ovCtl').hidden = true; $('ovResult').hidden = false;
   $('rWaveL').textContent = '클리어 시간'; $('rWave').textContent = fmtTime(raid.time);
@@ -6838,7 +6916,7 @@ function showVictory() {
 }
 function showGameOver() {
   resetRun('dead', true);
-  $('rWaveL').textContent = raid.mode === 'boss' ? '보스 페이즈' : '중간 보스'; $('pauseBtn').hidden = true; $('minimap').hidden = true;
+  $('rWaveL').textContent = raid.mode === 'boss' ? '보스 페이즈' : '정리한 전투 방'; $('pauseBtn').hidden = true; $('minimap').hidden = true;
   if (score > best) { best = score; try { localStorage.setItem('arcLancerBest', String(best)); } catch (e) {} }
   GAME?.castleScore(score);
   $('ovEyebrow').textContent = '쓰러짐 · 전투 기록';
@@ -6860,14 +6938,16 @@ try {
     burst, chunksFX, smokeFX, flareFX, arcFX, streakFX, scorchFX, emitSpark, dmgNumber, shieldFX,
     glance(dir) { hitstop = Math.max(hitstop, FEEL.GLANCE_STOP); if (time - glanceT > 0.08) { glanceT = time; Snd.metal(0.22); } },
     get classId() { return classId; }, get CLS() { return CLS; }, get running() { return running; }, get time() { return time; },
-    get PM() { return PM; }, get RUN() { return RUN; }, get raid() { return raid; },
+    get PM() { return PM; }, get RUN() { return RUN; }, get raid() { return raid; }, get regionName() { return RUN && REGIONS[RUN.region] ? REGIONS[RUN.region].name : ''; },
     addShake: v => { shake = Math.min(1.2, shake + v); }, addHitstop: v => { hitstop = Math.max(hitstop, v); }, setSlowmo: v => { slowmo = Math.max(slowmo, v); },
     banner(t, s) { $('bannerT').textContent = t; $('bannerS').textContent = s; const b = $('banner'); b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); },
     $, CLASSES, pickClass, applyHeat, setState, toast, toTitle, startHunt: beginHunt, huntRespawn, endHunt, get paused() { return paused; },
     startRun: () => $('startBtn').click(), get regionId() { return regionId; }, // the hub's gate: same as the title's start (waits for the class body)
     showCamp, toScreen, CAMP_AT, get campOn() { return !!CAMP; }, campPad(px, py = 0) { if (CAMP) { CAMP.pad = px; CAMP.padY = py; } },
-    setWave(w, label) { wave = w; $('stageL').textContent = label; lastHud = ''; },
-    raidClear() { raid.clear = true; raid.clearT = 0; }
+    setWave(w, label) { wave = w; $('stageL').textContent = label; $('stageL').parentElement.hidden = false; lastHud = ''; },
+    raidClear() { raid.clear = true; raid.clearT = 0; },
+    // 로그라이크 2단계: 비밀방 벽이 무너질 때 방을 다시 지음 · 지도 · 카드 불꽃 색
+    rebuildRoom: () => { buildRoomIfAny(); }, renderMinimap: () => renderMinimap(), sparkTint: c => { SPARK_TINT = c; }
   });
 } catch (e) { console.warn('game modules not loaded', e); }
 
@@ -6923,7 +7003,8 @@ if (location.hash === '#test') window.__arc = { startPhase, miniPhase, Snd, impa
   // leftovers after a room change or a run's end (로그라이크 0단계 tests)
   get leftovers() { const rg = new Set(); roomGroup.traverse(o => o.geometry && rg.add(o.geometry)); return { roomGeo: rg.size, fx: FX.length, enemies: enemies.length, spawnQueue: spawnQueue.length, room: roomGroup.children.length, roomMats: roomMats.length, introBusy, cardOpen, camp: !!CAMP, wheel: !!wheel }; }, showCamp, showGameOver,
   // gameplay audit checks (12/21)
-  FEEL, doorState, rushHits, autoYaw, startRun, get spawnQueue() { return spawnQueue; }, get hitCombo() { return hitCombo; }, get feel() { return { shake, zoomPunch, hitstop, slowmo, kick: camKick.length(), redT: P.redT, dashCd: P.dashCd }; }, setShake: v => { shake = v; zoomPunch = v; camKick.set(v, 0, 0); P.redT = v; P.dashCd = v; },
+  FEEL, doorState, rushHits, autoYaw, startRun, get spawnQueue() { return spawnQueue; }, genDungeon, fightsLeft, // 로그라이크 1단계 tests
+  get paused() { return paused; }, get running() { return running; }, get hitCombo() { return hitCombo; }, get feel() { return { shake, zoomPunch, hitstop, slowmo, kick: camKick.length(), redT: P.redT, dashCd: P.dashCd }; }, setShake: v => { shake = v; zoomPunch = v; camKick.set(v, 0, 0); P.redT = v; P.dashCd = v; },
   // prologue + editor
   ED, TOON, hurtPlayer, flashFX, burst, hitFX, slashMarkFX, get bloom() { return bloom; }, get hub() { return hub; }, get LOOK() { return LOOK; }, openEditor, closeEditor, startPrologue, hubInteract, applyLook, renderPanel, setDraft, defaultLook,
   // VRoid test: load a VRM module, play as it, or stand it next to the current hero under the editor lights
